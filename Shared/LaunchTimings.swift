@@ -1,5 +1,9 @@
 import XCTest
 
+func milliseconds(_ start: DispatchTime) -> Double {
+    Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+}
+
 // Only fixed metric names and integer values enter the scheduled summary.
 @MainActor
 func recordBaseline(_ metric: String, value: Int) {
@@ -8,7 +12,7 @@ func recordBaseline(_ metric: String, value: Int) {
 
 @MainActor @discardableResult
 func recordBaseline(_ metric: String, since start: DispatchTime) -> Int {
-    let milliseconds = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
-    recordBaseline(metric, value: milliseconds)
-    return milliseconds
+    let elapsed = Int(milliseconds(start))
+    recordBaseline(metric, value: elapsed)
+    return elapsed
 }

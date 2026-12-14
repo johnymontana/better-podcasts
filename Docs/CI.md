@@ -20,6 +20,8 @@ run sheet](FlightTest.md#physical-run-sheet) open for independent release review
 The [launch and playback baselines](Baselines.md) cover local Discover, upgrade
 and playback during import. The weekly workflow keeps redacted timings for
 phone and tablet separately from the [hardware run sheet](Baselines.md#hardware-run-sheet-for-18).
+It also archives the [#24 ranking comparison](RankingEvaluation.md) across fresh,
+upgraded and empty libraries. Keep physical measurements and approval on #24.
 
 ## Run locally
 

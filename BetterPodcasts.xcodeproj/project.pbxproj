@@ -88,6 +88,7 @@
 		B5BDA03357B995297154BDA9 /* FixtureRSS.xml in Resources */ = {isa = PBXBuildFile; fileRef = 038A48CB1974A3D21E1B907B /* FixtureRSS.xml */; };
 		B6080525D260495896BC9EEF /* LiveMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7026F6D344800FB227005D /* LiveMediaTests.swift */; };
 		B6285CABC124AF3334D54E79 /* references.json in Resources */ = {isa = PBXBuildFile; fileRef = 942EF98789C9C11655F168BC /* references.json */; };
+		B83BCF005E3C563271029996 /* RankingEvaluationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F874F265D3D83725AED98053 /* RankingEvaluationTests.swift */; };
 		BA7D728D5552FB226D083A0B /* FixtureIsolationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E6D847ED55C2EC01139CEE /* FixtureIsolationTests.swift */; };
 		BC9BE31B7DB6E6201B75401B /* TranscriptRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB3288E11D813D8766ED4A3 /* TranscriptRepositoryTests.swift */; };
 		BDF71195111A940BA2729D52 /* TranscriptWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3FB37C3260172DA9D0B629 /* TranscriptWindows.swift */; };
@@ -251,6 +252,7 @@
 		F10A9752F9D60644CEBCA766 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F574E59698128129BC144989 /* Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playback.swift; sourceTree = "<group>"; };
 		F7222B714E0ABD5648E01A21 /* BetterPodcasts.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BetterPodcasts.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F874F265D3D83725AED98053 /* RankingEvaluationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankingEvaluationTests.swift; sourceTree = "<group>"; };
 		FCEE064B8B5EFDC295F83092 /* seed.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = seed.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -300,6 +302,7 @@
 				48BF687C6E98736FC8DAFC95 /* PassageSearchTests.swift */,
 				304F6AC361EB3A29DDB1622A /* PlaybackStartTests.swift */,
 				6F75B6B60F385DAF33B0D897 /* PlaylistEditingTests.swift */,
+				F874F265D3D83725AED98053 /* RankingEvaluationTests.swift */,
 				3DDE22C9B3EF02D35C07ACD4 /* SearchBenchmarkTests.swift */,
 				81712A74825C231CA596A412 /* SearchCorpusV1.json */,
 				EE21EA4CAA40FF2F8AE7DB20 /* SearchEligibilityTests.swift */,
@@ -706,6 +709,7 @@
 				0692633624394767DBA455F7 /* PassageSearchTests.swift in Sources */,
 				8BF03C1C4B6CC2B299FE1CCD /* PlaybackStartTests.swift in Sources */,
 				EF9EE036555C5EDE728D3DCF /* PlaylistEditingTests.swift in Sources */,
+				B83BCF005E3C563271029996 /* RankingEvaluationTests.swift in Sources */,
 				AF883C3D49C22548934F6AB2 /* SearchBenchmarkTests.swift in Sources */,
 				73879632EAD775D87A39D7EC /* SearchEligibilityTests.swift in Sources */,
 				6DECC33AECD0E4C42365F9E9 /* SharedRecommendationTests.swift in Sources */,
