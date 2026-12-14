@@ -7,6 +7,9 @@ final class AppModel {
     var policy: NetworkPolicy { services.policy }
     let answers: LocalAnswers
     let player: Playback
+    var artwork: ArtworkCache { player.artworkCache }
+    private(set) var artworkRevision = 0
+    @ObservationIgnored private var syncingArtwork: Task<Void, Never>?
     let downloads: Downloads
     var missingDownload: Episode?
     private(set) var catalog: [Podcast] = []
@@ -125,6 +128,7 @@ final class AppModel {
                              from: record.resumeAt, autoplay: false)
             }
             connectServices()
+            syncArtwork()
             await prepareSnapshot()
             await prepareDiscussion()
             await prepareSearch()
@@ -249,6 +253,20 @@ final class AppModel {
         catch { self.error = error.localizedDescription }
     }
 
+    // Thumbnail work never holds up a transfer, library save or playback start.
+    private func syncArtwork() {
+        let ready = downloads.manifest.compactMap { id, item -> Podcast? in
+            guard item.state == .ready, !item.pins.isEmpty,
+                  let record = library.records[id] else { return nil }
+            return shows[record.episode.showID]
+        }
+        syncingArtwork?.cancel()
+        syncingArtwork = Task { [weak self, artwork] in
+            await artwork.syncPins(Set(ready))
+            if !Task.isCancelled { self?.artworkRevision += 1 }
+        }
+    }
+
     private func connectServices() {
         player.onStart = { [weak self] in self?.handleStart($0, $1) }
         player.onPlay = { [weak self] in self?.play($0) }
@@ -261,6 +279,7 @@ final class AppModel {
             guard let self else { return }
             library.remember(episode)
             library.records[episode.id]?.downloaded = saved
+            syncArtwork()
         }
         player.onProgress = { [weak self] episode, position, duration in
             guard let self, library.currentID == episode.id, player.episode?.id == episode.id else { return }
