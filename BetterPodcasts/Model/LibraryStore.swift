@@ -5,6 +5,7 @@ import Relate
 struct LibraryStore: Sendable {
     let db: Database
     let taxonomy: TopicTaxonomy
+    let discussionPublication = DiscussionRepository.Publication()
 
     private init(db: Database, taxonomy: TopicTaxonomy) {
         self.db = db
@@ -137,6 +138,8 @@ struct LibraryStore: Sendable {
                         MATCH (p:Podcast {id: \(state.episode.showID)})
                         MERGE (e:Episode {id: \(id)}) ON CREATE SET e += \(try CypherValue(encoding: state.episode))
                         MERGE (p)-[:PUBLISHED]->(e)
+                        WITH e WHERE e.searchTitleV1 IS NULL
+                        \(SearchRepository.indexEpisode)
                         """)
                 }
                 // Progress and download completions may both start from the same

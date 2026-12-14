@@ -119,7 +119,7 @@ extension View {
             EpisodeView(episode: route.item)
         }
         .navigationDestination(for: DiscussionRoute.self) { route in
-            DiscussionView(id: route.id)
+            DiscussionView(id: route.id).id(app.discussionRevision)
         }
     }
 

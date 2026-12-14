@@ -139,7 +139,7 @@ extension EpisodeRepository {
     static let effectiveTopics: Statement = """
         OPTIONAL MATCH (e)-[direct:ABOUT]->(explicitTopic:Topic)
         OPTIONAL MATCH (p)-[fallback:ABOUT]->(showTopic:Topic)
-        WITH s, p, e, coalesce(explicitTopic, showTopic) AS topic,
+        WITH *, coalesce(explicitTopic, showTopic) AS topic,
              coalesce(direct.source, fallback.source) AS source, explicitTopic IS NULL AS inherited
         """
 

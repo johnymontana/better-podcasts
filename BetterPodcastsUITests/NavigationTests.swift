@@ -31,8 +31,8 @@ final class NavigationTests: XCTestCase {
         app.buttons["Arts"].tap()
         XCTAssertFalse(app.buttons["show.1050462261"].exists)
         app.buttons["Search"].firstMatch.tap()
-        app.textFields["Shows or creators"].tap()
-        app.textFields["Shows or creators"].typeText("Roman Mars")
+        app.textFields["Shows, episodes, comments"].tap()
+        app.textFields["Shows, episodes, comments"].typeText("Roman Mars")
         let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '99% Invisible'")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
@@ -177,7 +177,7 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
 
         app.buttons["Search"].firstMatch.tap()
-        let field = app.textFields["Shows or creators"]
+        let field = app.textFields["Shows, episodes, comments"]
         field.tap()
         field.typeText("Roman Mars")
         capture("Search by creator")
@@ -257,6 +257,55 @@ private extension XCTestCase {
             app.swipeUp()
         }
         XCTFail("Could not reach \(element)")
+    }
+}
+
+@MainActor
+final class SearchNavigationTests: XCTestCase {
+    func testRapidEditsFilterRecoveryAndComment() {
+        let app = openDiscover()
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Roman Mars" + String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "ferry\n")
+
+        let comment = app.buttons["comment.50877348.1050462261"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["show.394775318"].exists)
+        XCTAssertTrue(app.buttons[ferry].label.contains("Listing only"))
+        XCTAssertTrue(comment.label.contains("A reply mentions the ferry episode."))
+        capture("Episode and comment matches")
+
+        app.buttons["topic.arts"].tap()
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        XCTAssertFalse(comment.exists)
+        capture("Topic with no matches")
+        tap(app.buttons["Clear topic"], in: app)
+        tap(comment, in: app)
+        XCTAssertTrue(app.staticTexts["A reply mentions the ferry episode."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["parent.50876509"].exists)
+        capture("Matched reply")
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Morning ferry"].exists)
+    }
+
+    func testExactShowAndSourceAtLargeText() {
+        let app = openDiscover(largeText: true)
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Acquired\n")
+        XCTAssertTrue(app.buttons["show.1050462261"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        capture("Show and source with larger text")
+        tap(app.buttons["Read discussion"], in: app)
+        tap(app.buttons["reply.50877348"], in: app)
+        XCTAssertTrue(app.staticTexts["A reply mentions the ferry episode."].waitForExistence(timeout: 5))
+        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
+        tap(app.buttons["show.1050462261"], in: app)
+        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 5))
     }
 }
 

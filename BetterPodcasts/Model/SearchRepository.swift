@@ -1,0 +1,150 @@
+import Foundation
+import Relate
+
+struct SearchRepository: Sendable {
+    let store: LibraryStore
+
+    // One document per episode, even when the phrase occurs in both fields
+    // or the publisher repeats the same passage several times.
+    static let indexEpisode: Statement = """
+        SET e.searchTitleV1 = substring(coalesce(e.title, ''), 0, 512),
+            e.searchNotesV1 = substring(coalesce(e.summary, ''), 0, 4096)
+        """
+
+    func prepare() async throws {
+        try await store.db.write([
+            "CREATE FULLTEXT INDEX shows_v1 IF NOT EXISTS FOR (p:Podcast) ON EACH [p.title, p.author]",
+            "CREATE FULLTEXT INDEX episodes_v1 IF NOT EXISTS FOR (e:Episode) ON EACH [e.searchTitleV1, e.searchNotesV1]",
+            "CREATE FULLTEXT INDEX mentions_v1 IF NOT EXISTS FOR ()-[m:MENTIONS]-() ON EACH [m.context]"
+        ])
+        // Existing libraries may have stopped midway through the backfill.
+        while true {
+            try Task.checkCancellation()
+            let rows = try await store.db.write("""
+                MATCH (e:Episode) WHERE e.searchTitleV1 IS NULL OR e.searchNotesV1 IS NULL
+                WITH e LIMIT 128 \(Self.indexEpisode) RETURN e.id
+                """)
+            if rows.count < 128 { break }
+        }
+    }
+
+    struct EpisodeHit: Identifiable, Sendable {
+        let episode: Episode
+        let snippet: String?
+        var id: String { episode.id }
+    }
+
+    struct Comment: Identifiable, Sendable {
+        let post: Int
+        let showID: String
+        let snippet: String
+        var id: String { "\(post).\(showID)" }
+    }
+
+    fileprivate struct Revision: Decodable, Equatable, Sendable {
+        let catalog: String
+        let taxonomy: Int
+        let seed: String?
+        let feedRevision: String?
+        let discussion: String?
+    }
+
+    struct Cursor: Sendable, Equatable {
+        fileprivate let revision: Revision
+        fileprivate let term: String
+        fileprivate let topicID: String?
+        fileprivate let offset: Int
+    }
+
+    struct Page: Sendable {
+        var shows: [Podcast] = []
+        var episodes: [EpisodeHit] = []
+        var comments: [Comment] = []
+        var next: Cursor?
+    }
+
+    // Analyzed phrase only. Quotes, operators and wildcards in user text
+    // are literals. Keep the original punctuation for the name lookup.
+    func search(_ query: String, topicID: String? = nil, after: Cursor? = nil, limit: Int = 20) async throws -> Page {
+        try Task.checkCancellation()
+        let term = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
+        guard !term.isEmpty else { return Page() }
+        let indexed = term.rangeOfCharacter(from: .alphanumerics) != nil
+        let phrase = "\"" + term.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        let size = min(100, max(1, limit))
+        let offset = after?.offset ?? 0
+        let page = try await store.db.read { tx in
+            let revision = try tx.run("MATCH (s:Player) RETURN s LIMIT 1")
+                .single().decode(Revision.self, column: "s")
+            if let after, after.revision != revision || after.term != term || after.topicID != topicID {
+                throw EpisodeRepository.ExpiredCursor()
+            }
+            let window: Statement = try "SKIP \(offset) LIMIT \(size + 1)"
+            var topic: Statement = ""
+            if let topicID { topic = try "MATCH (p)-[:ABOUT]->(:Topic {id: \(topicID)})" }
+            let names: Statement = indexed ? try """
+                CALL db.index.fulltext.queryNodes('shows_v1', \(phrase)) YIELD node
+                WITH collect(node.id) AS matches
+                """ : "WITH [] AS matches"
+            let lower = term.lowercased()
+            let shows = try tx.run("""
+                \(names)
+                MATCH (s:Player), (p:Podcast)
+                WHERE p.catalog = s.catalog AND (p.id IN matches OR toLower(p.title) CONTAINS \(lower)
+                    OR toLower(p.author) CONTAINS \(lower))
+                \(topic)
+                RETURN p, toLower(p.title) = \(lower) OR toLower(p.author) = \(lower) AS exact
+                ORDER BY exact DESC, p.title, p.id \(window)
+                """)
+            var result = Page(shows: try shows.prefix(size).map { try $0.decode(Podcast.self, column: "p") })
+            var more = shows.count > size
+            if indexed {
+                var episodeTopic: Statement = ""
+                if let topicID { episodeTopic = try "\(EpisodeRepository.effectiveTopics) WHERE topic.id = \(topicID)" }
+                let episodes = try tx.run("""
+                    CALL db.index.fulltext.queryNodes('episodes_v1', \(phrase)) YIELD node AS e, score
+                    MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e)
+                    WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
+                    \(episodeTopic)
+                    RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, e.searchNotesV1 AS notes, score, e.id AS id
+                    ORDER BY score DESC, id \(window)
+                    """)
+                result.episodes = try episodes.prefix(size).map {
+                    try EpisodeHit(episode: $0.decode(Episode.self, column: "entry"),
+                                   snippet: Self.excerpt($0.get("notes"), matching: term))
+                }
+                let comments = try tx.run("""
+                    CALL db.index.fulltext.queryRelationships('mentions_v1', \(phrase)) YIELD relationship AS m, score
+                    MATCH (s:Player), (n:Post)-[m:MENTIONS]->(p:Podcast)
+                    WHERE p.catalog = s.catalog AND n.revision = s.discussion AND n.state = 'present'
+                    \(topic)
+                    RETURN n.id AS post, p.id AS showID, m.context AS context, score
+                    ORDER BY score DESC, post, showID \(window)
+                    """)
+                result.comments = try comments.prefix(size).map {
+                    let context: String = try $0.get("context")
+                    return try Comment(post: $0.get("post"), showID: $0.get("showID"),
+                                       snippet: Self.excerpt(context, matching: term) ?? String(context.prefix(160)))
+                }
+                more = more || episodes.count > size || comments.count > size
+            }
+            if more { result.next = Cursor(revision: revision, term: term, topicID: topicID, offset: offset + size) }
+            return result
+        }
+        try Task.checkCancellation()
+        return page
+    }
+
+    private static func excerpt(_ text: String, matching term: String) -> String? {
+        let literal = term.trimmingCharacters(in: .punctuationCharacters)
+        let words = term.split { !$0.isNumber && !$0.isLetter }
+        guard let match = text.localizedStandardRange(of: term)
+                ?? text.localizedStandardRange(of: literal)
+                ?? words.lazy.compactMap({ text.localizedStandardRange(of: String($0)) }).first
+        else { return nil }
+        let start = text.index(match.lowerBound, offsetBy: -48, limitedBy: text.startIndex) ?? text.startIndex
+        let end = text.index(start, offsetBy: 160, limitedBy: text.endIndex) ?? text.endIndex
+        return (start > text.startIndex ? "…" : "") + text[start..<end] + (end < text.endIndex ? "…" : "")
+    }
+}

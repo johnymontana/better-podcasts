@@ -20,6 +20,9 @@ final class AppModel {
     private(set) var episodes: EpisodeRepository?
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
+    var discussionRevision: String? { discussion?.store.discussionPublication.revision }
+    private(set) var search: SearchRepository?
+    private(set) var searchFailed = false
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
@@ -98,6 +101,7 @@ final class AppModel {
             connectServices()
             await prepareSnapshot()
             await prepareDiscussion()
+            await prepareSearch()
         } catch {
             startupError = error.localizedDescription
         }
@@ -122,6 +126,9 @@ final class AppModel {
 
     func prepareDiscussion() async {
         guard let store else { return }
+        // Drop cached excerpts before the publication transaction, including
+        // those in navigation stacks hidden behind another tab.
+        discussion = nil
         discussionFailed = false
         let repository = DiscussionRepository(store: store)
         do {
@@ -129,6 +136,18 @@ final class AppModel {
             discussion = repository
         } catch {
             discussionFailed = true
+        }
+    }
+
+    func prepareSearch() async {
+        guard let store else { return }
+        searchFailed = false
+        let repository = SearchRepository(store: store)
+        do {
+            try await repository.prepare()
+            search = repository
+        } catch {
+            searchFailed = true
         }
     }
 

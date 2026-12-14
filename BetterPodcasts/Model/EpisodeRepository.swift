@@ -105,7 +105,7 @@ struct EpisodeRepository: Sendable {
                 try tx.run("""
                     UNWIND \(batch.map(\.id)) AS id MATCH (e:Episode {id: id})
                     WHERE e.pendingSeed = \(current.id)
-                    \(raw: Self.foldPublished)
+                    \(Self.foldPublished)
                     """)
             }
             let staged = try tx.run("""
@@ -149,7 +149,7 @@ struct EpisodeRepository: Sendable {
         while true {
             let rows = try await store.db.write("""
                 MATCH (e:Episode {pendingSeed: \(revision)}) WITH e LIMIT \(limit)
-                \(raw: Self.foldPublished)
+                \(Self.foldPublished)
                 RETURN e.id
                 """)
             if rows.count < limit { return }
@@ -160,10 +160,15 @@ struct EpisodeRepository: Sendable {
         {id:e.id, showID:e.showID, title:e.nextTitle, summary:e.nextSummary, audioURL:e.nextURL,
          published:e.nextPublished, duration:e.nextDuration}
         """
-    private static let foldPublished = """
-        SET e += CASE WHEN e.seedOwned = true THEN \(pending) ELSE {} END, e.seed = e.pendingSeed
-        REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
-        """
+    private static var foldPublished: Statement {
+        get throws {
+            try """
+            SET e += CASE WHEN e.seedOwned = true THEN \(raw: pending) ELSE {} END, e.seed = e.pendingSeed
+            \(SearchRepository.indexEpisode)
+            REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
+            """
+        }
+    }
     static let isListed = Statement(
         "(e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed)))"
     )

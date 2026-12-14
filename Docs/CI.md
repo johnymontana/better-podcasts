@@ -112,7 +112,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 
 Compare the test attachments and the [Postcard mock](../DesignSpike/README.md#postcard-design-system)
 in light and dark on both device families. Production still uses the spotlight,
-native playlist editor and individual downloads. Search covers titles and creators.
+native playlist editor and individual downloads. See the [offline Search checks](#offline-text-search) for grouped results.
 There is no sample playback on a new install.
 
 Repeat on physical iPhone and iPad for the [flight test](https://github.com/johnymontana/better-podcasts/issues/18),
@@ -240,7 +240,39 @@ Use one new `BP_TEST_LIBRARY` UUID and `BP_TEST_MODE=fixtures` for these launche
    [#11](https://github.com/johnymontana/better-podcasts/issues/11). The same
    GUID moves from explicit `science` to inherited `business`. Unreviewed
    never becomes a selectable topic. Compare labels with the
-   [Search mock](../DesignSpike/Previews/search.png) when Search adds topic chips.
+   [Search mock](../DesignSpike/Previews/search.png) and repeat the correction with the Search topic chips.
+
+## Offline text search
+
+For [2D](https://github.com/johnymontana/better-podcasts/issues/11),
+[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) and
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), use the
+[production test command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/TextSearchTests -only-testing:BetterPodcastsUITests/SearchNavigationTests`.
+Require both suites to run and zero failures. Compare the
+[Search](../DesignSpike/Previews/search.png) and
+[thread](../DesignSpike/Previews/thread.png) references on iPhone and iPad.
+
+1. Use a fresh fixture library with `BP_TEST_FEED=offline`. Open Search
+   during preparation. Find Acquired or Roman Mars by name. From Acquired
+   open Read discussion, its first reply and the linked Morning ferry episode.
+   Use Back to check that the query survives.
+2. Type and immediately replace a creator’s name with **ferry**. Confirm one
+   **Listing only** episode and one discussion hit. Choose Arts, check the
+   empty state, then Clear topic. Open the comment and check its parent.
+   Return to Search and open the episode. Download it using the local fixture,
+   relaunch the same library and verify **Audio on this device**.
+3. The [store tests](../BetterPodcastsTests/TextSearchTests.swift) check a
+   corrected feed, a topic override, a retired show, repeated text, cancellation,
+   interrupted backfill and withdrawal before purge. When changing review data,
+   publish a revision that deletes the visible comment. Verify the previous
+   excerpt disappears from the open reader, its parent and the search list
+   before new results arrive.
+4. Repeat in dark appearance and at accessibility text sizes. With VoiceOver
+   and Reduce Motion, check selected topic, result type, audio state and Back
+   on disconnected hardware in [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+   The [December snapshot](../Data/Discussion/README.md) has no approved text.
+   The shared audio filter belongs to [#40](https://github.com/johnymontana/better-podcasts/issues/40).
 
 ## Live publishers
 
