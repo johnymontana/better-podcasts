@@ -5,13 +5,6 @@ import XCTest
 class EpisodeFixtureTests: XCTestCase {
     let show = "1050462261"
 
-    func temporaryStore() throws -> URL {
-        let folder = URL.temporaryDirectory.appending(component: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
-        return folder.appending(component: "test.rl")
-    }
-
     func catalog(_ name: String = "FixtureCatalog") throws -> Data {
         try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "json")))
     }

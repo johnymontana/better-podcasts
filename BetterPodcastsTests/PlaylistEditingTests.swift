@@ -4,13 +4,6 @@ import XCTest
 
 @MainActor
 final class PlaylistEditingTests: XCTestCase {
-    private func temporaryStore() throws -> URL {
-        let folder = URL.temporaryDirectory.appending(component: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
-        return folder.appending(component: "library.rl")
-    }
-
     private func open(_ url: URL, catalog: Data) async throws -> AppModel {
         let store = try await LibraryStore.open(at: url)
         let (shows, library) = try await store.load(catalog: catalog)

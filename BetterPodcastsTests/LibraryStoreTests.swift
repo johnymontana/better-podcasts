@@ -3,14 +3,16 @@ import Relate
 import XCTest
 @testable import BetterPodcasts
 
-final class LibraryStoreTests: XCTestCase {
-    private func temporaryStore() throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+extension XCTestCase {
+    func temporaryStore() throws -> URL {
+        let folder = URL.temporaryDirectory.appending(component: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
-        return folder.appendingPathComponent("test.rl")
+        return folder.appending(component: "test.rl")
     }
+}
 
+final class LibraryStoreTests: XCTestCase {
     func testLegacyLibrarySurvivesRepeatedUpgrade() async throws {
         let url = try temporaryStore()
         let fixture = try await LegacyLibraryFixture.write(to: url)
