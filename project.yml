@@ -54,7 +54,7 @@ targets:
   BetterPodcastsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [BetterPodcastsTests]
+    sources: [BetterPodcastsTests, Shared/LaunchTimings.swift]
     dependencies:
       - target: BetterPodcasts
     settings:
@@ -64,7 +64,7 @@ targets:
   BetterPodcastsUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [BetterPodcastsUITests]
+    sources: [BetterPodcastsUITests, Shared/LaunchTimings.swift]
     dependencies:
       - target: BetterPodcasts
     settings:

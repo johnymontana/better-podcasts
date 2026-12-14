@@ -4,7 +4,11 @@ import XCTest
 
 final class DiscussionRepositoryTests: EpisodeFixtureTests {
     private func counts(_ store: LibraryStore) async throws -> [String: Int] {
-        let rows = try await store.db.read("MATCH ()-[r]->() RETURN type(r) AS kind, count(*) AS total")
+        // Catalog loading also creates topic links, covered by TopicGraphTests.
+        let rows = try await store.db.read("""
+            MATCH ()-[r]->() WHERE type(r) <> 'ABOUT'
+            RETURN type(r) AS kind, count(*) AS total
+            """)
         var result: [String: Int] = [:]
         for row in rows { result[try row.get("kind")] = try row.get("total") }
         return result

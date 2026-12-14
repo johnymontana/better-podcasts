@@ -4,10 +4,16 @@ scheme=${1:?Provide the scheme}
 out=${2:?Provide a result directory}
 lane=${3:-isolated}
 selectors=()
+simulator="iPhone 17"
 if [[ $lane == live && $scheme == BetterPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
   selectors=(-only-testing:BetterPodcastsTests/LiveMediaTests
              -only-testing:BetterPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
-elif [[ $lane == isolated ]]; then
+elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) ]]; then
+  if [[ $lane == baseline ]]; then
+    simulator=${4:?Provide a simulator model}
+    selectors=(-only-testing:BetterPodcastsTests/LaunchBaselineTests
+               -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
+  fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
@@ -27,15 +33,15 @@ case "$scheme" in
   *) echo "Unknown scheme $scheme" >&2; exit 1 ;;
 esac
 
-device=$(xcrun simctl list devices available --json | jq -er '
-  .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][] | select(.name == "iPhone 17") | .udid') ||
-  { echo "Install an iPhone 17 simulator with iOS 26.5." >&2; exit 1; }
-echo "Testing $scheme on iPhone 17, iOS 26.5"
+device=$(xcrun simctl list devices available --json | jq -er --arg name "$simulator" '
+  .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][] | select(.name == $name) | .udid') ||
+  { echo "Install a $simulator simulator with iOS 26.5." >&2; exit 1; }
+echo "Testing $scheme on $simulator, iOS 26.5"
 xcrun simctl bootstatus "$device" -b
 bundle="$out/$scheme.xcresult"
 status=0
 xcodebuild -project "$project" -scheme "$scheme" \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+  -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
   -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
   -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} -quiet test || status=$?

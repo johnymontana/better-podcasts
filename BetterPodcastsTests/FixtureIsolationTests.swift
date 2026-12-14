@@ -47,6 +47,23 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertFalse(live.preferences.bool(forKey: "fixtureMarker"))
     }
 
+    func testBaselineFeedsStayIsolated() async throws {
+        let services = testServices(mode: "baseline")
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let shows = try BaselineFixture.shows()
+        XCTAssertEqual(Set(shows.map(\.feed)).count, 324)
+        let show = try XCTUnwrap(shows.first { $0.id != "1050462261" })
+        let results = try await FeedClient(fixtures: fixtures).episodes(for: show)
+        XCTAssertEqual(results.map(\.showID), [show.id])
+        XCTAssertEqual(fixtures.blocked, [:])
+        let spy = FixtureServices(isBaseline: true) { _ in }
+        do {
+            _ = try await spy.feed(from: URL(string: "https://fixtures.invalid/unknown.xml")!, response: .normal)
+            XCTFail("Unexpected feed accepted")
+        } catch FixtureServices.Service.feed {}
+        XCTAssertEqual(spy.blocked, [.feed: 1])
+    }
+
     func testLocalFeedsArtworkTransferAndPlayerItem() async throws {
         let services = testServices()
         let fixtures = try XCTUnwrap(services.fixtures)
