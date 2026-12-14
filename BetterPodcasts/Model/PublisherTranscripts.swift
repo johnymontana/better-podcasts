@@ -75,11 +75,7 @@ actor TranscriptRepository {
         source.alignedAudio = client.services.fixtures?.alignedAudio(for: source.hash)
         #endif
         let json = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
-        var folder = directory
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try folder.setResourceValues(values)
+        try AppServices.prepareBackupExcludedDirectory(directory)
         try Task.checkCancellation()
         let target = path(source)
         try bytes.write(to: target, options: .atomic)

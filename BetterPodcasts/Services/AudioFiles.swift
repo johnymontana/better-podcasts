@@ -33,14 +33,6 @@ actor AudioFiles {
 
     init(directory: URL) { self.directory = directory }
 
-    private nonisolated func prepare() throws {
-        var folder = directory
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try folder.setResourceValues(values)
-    }
-
     static func duration(of url: URL) async -> Double? {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let (duration, precise) = try? await asset.load(.duration, .providesPreciseDurationAndTiming),
@@ -49,7 +41,7 @@ actor AudioFiles {
     }
 
     func contents() throws -> [URL] {
-        try prepare()
+        try AppServices.prepareBackupExcludedDirectory(directory)
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     }
 
@@ -73,7 +65,7 @@ actor AudioFiles {
             throw URLError(.networkConnectionLost)
         }
         let ext = try Self.audioExtension(at: location)
-        try prepare()
+        try AppServices.prepareBackupExcludedDirectory(directory)
         let url = directory.appending(component: ".\(episode.id).\(taskID).\(ext)")
         try FileManager.default.moveItem(at: location, to: url)
         return url

@@ -65,6 +65,14 @@ struct AppServices: Sendable {
         artworkSession = .shared
     }
 
+    static func prepareBackupExcludedDirectory(_ directory: URL) throws {
+        var folder = directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+    }
+
     @concurrent
     static func freeSpace() async -> Int64? {
         let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(
