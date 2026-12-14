@@ -24,6 +24,8 @@ struct ShowView: View {
     @State private var source: String?
     @State private var next: EpisodeRepository.Cursor?
     @State private var request = UUID()
+    @State private var manualRefresh: Task<Void, Never>?
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var results: [Episode] {
@@ -89,8 +91,11 @@ struct ShowView: View {
                 }
                 if let failure {
                     VStack(alignment: .leading, spacing: 8) {
+                        if !episodes.isEmpty {
+                            Text("Episodes may be out of date.").font(.subheadline.bold())
+                        }
                         Text(failure).font(.subheadline).foregroundStyle(.secondary)
-                        Button("Try again") { Task { await refresh() } }
+                        Button("Try again") { _ = startManualRefresh() }
                     }
                 }
                 if !episodes.isEmpty {
@@ -122,63 +127,85 @@ struct ShowView: View {
         .toolbar {
             ShareLink(item: show.feed, subject: Text(show.title))
         }
-        .refreshable { await refresh() }
-        .task(id: app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty")) {
-            if app.snapshot != nil || !app.preparingSnapshot {
-                await refresh(readLocal: true)
+        .refreshable { await startManualRefresh().value }
+        .task(id: phase == .active ? app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty") : nil) {
+            if phase == .active, app.snapshot != nil || !app.preparingSnapshot {
+                await refresh(manual: false)
+            } else {
+                cancelRefresh()
             }
         }
+        .onDisappear { cancelRefresh() }
+    }
+
+    private func startManualRefresh() -> Task<Void, Never> {
+        let task = Task { await refresh(manual: true) }
+        manualRefresh = task
+        return task
+    }
+
+    private func cancelRefresh() {
+        request = UUID()
+        loading = false
+        manualRefresh?.cancel()
     }
 
     private func loadMore(after cursor: EpisodeRepository.Cursor) async {
+        let token = request
         do {
             guard let page = try await app.episodes?.page(showID: show.id, after: cursor),
-                  next?.id == cursor.id, next?.revision == cursor.revision else { return }
+                  request == token, next?.id == cursor.id, next?.revision == cursor.revision else { return }
             episodes += page.episodes
             next = page.next
+        } catch is EpisodeRepository.ExpiredCursor {
+            if request == token { await refresh(manual: false) }
         } catch {
-            failure = error.localizedDescription
+            if request == token { failure = error.localizedDescription }
         }
     }
 
-    private func refresh(readLocal: Bool = false) async {
-        guard !loading || readLocal else { return }
+    private func readLocal(_ token: UUID) async throws {
+        guard let page = try await app.episodes?.page(showID: show.id), request == token,
+              !Task.isCancelled else { throw CancellationError() }
+        episodes = page.episodes
+        next = page.next
+        if let revision = page.revision, !episodes.isEmpty {
+            if let checked = revision.checked {
+                source = "Publisher · \(checked.formatted(date: .abbreviated, time: .shortened))"
+            } else {
+                source = "Snapshot · \(revision.captured)"
+            }
+        } else {
+            episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
+                .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+            source = episodes.isEmpty ? nil : "From your library"
+        }
+    }
+
+    private func refresh(manual: Bool) async {
+        guard phase == .active, !Task.isCancelled else { return }
         let token = UUID()
         request = token
         loading = true
         failure = nil
         defer { if request == token { loading = false } }
-        if readLocal || episodes.isEmpty {
-            do {
-                if let page = try await app.episodes?.page(showID: show.id) {
-                    guard request == token, !Task.isCancelled else { return }
-                    episodes = page.episodes
-                    next = page.next
-                    if let revision = page.revision, !episodes.isEmpty {
-                        source = "Snapshot · \(revision.captured)"
-                    } else {
-                        episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
-                            .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
-                        source = episodes.isEmpty ? nil : "From your library"
-                    }
-                }
-            } catch {
-                guard request == token, !Task.isCancelled else { return }
-                failure = "Couldn’t read the local episode list."
-            }
-        }
         do {
-            let feed = try await FeedClient().episodes(for: show)
+            if !manual || episodes.isEmpty { try await readLocal(token) }
+            let update = try await app.refresh(show, manual: manual)
             guard request == token, !Task.isCancelled else { return }
-            episodes = feed
-            next = nil
-            source = "Publisher · \(Date.now.formatted(date: .abbreviated, time: .omitted))"
-            failure = nil
+            if update.revision != nil { try await readLocal(token) }
+            if let message = update.status.lastError {
+                if update.status.serverDeadline, let date = update.status.retry {
+                    failure = message + " Retry after \(date.formatted(date: .abbreviated, time: .shortened))."
+                } else {
+                    failure = message
+                }
+            } else if let date = update.status.checked {
+                source = "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
+            }
         } catch {
             guard request == token, !Task.isCancelled else { return }
-            failure = (error as? URLError)?.code == .notConnectedToInternet
-                ? "You’re offline. Reconnect to check for new episodes."
-                : error.localizedDescription
+            failure = "Couldn’t update the local episode list. Try again."
         }
     }
 }

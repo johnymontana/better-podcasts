@@ -18,6 +18,8 @@ final class AppModel {
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
+    private(set) var feedRevision: String?
+    private let feeds = FeedRefresh()
 
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var saved = Library()
@@ -164,24 +166,42 @@ final class AppModel {
         }
     }
 
+    func refresh(_ show: Podcast, manual: Bool) async throws -> FeedUpdate {
+        guard let episodes else { throw CancellationError() }
+        let update = try await feeds.refresh(show, in: episodes, manual: manual)
+        if let revision = update.revision, revision != feedRevision {
+            for episode in update.changed where library.records[episode.id] != nil {
+                saved.records[episode.id]?.episode = episode
+                library.records[episode.id]?.episode = episode
+            }
+            feedRevision = revision
+        }
+        return update
+    }
+
     func playLatest(_ show: Podcast) {
         latestRequest?.cancel()
         if fetchingLatest == show.id { fetchingLatest = nil; return }
         fetchingLatest = show.id
         latestRequest = Task {
+            defer { if !Task.isCancelled { fetchingLatest = nil } }
             do {
-                if let local = try await episodes?.latest(showID: show.id) {
+                let local = try await episodes?.latest(showID: show.id)
+                if let cached = local ?? library.records.values.map(\.episode)
+                    .filter({ $0.showID == show.id })
+                    .max(by: { ($0.published ?? .distantPast) < ($1.published ?? .distantPast) }) {
                     try Task.checkCancellation()
-                    play(local)
+                    play(cached)
                     return
                 }
-                let episodes = try await FeedClient().episodes(for: show)
+                let update = try await refresh(show, manual: true)
+                let latest = try await episodes?.latest(showID: show.id)
                 try Task.checkCancellation()
-                if let episode = episodes.first { play(episode) }
+                if let latest { play(latest) }
+                else { self.error = update.status.lastError ?? "No episodes available. Try again later." }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
-                fetchingLatest = nil
             }
         }
     }

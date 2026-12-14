@@ -50,6 +50,11 @@ final class CachedBrowseTests: XCTestCase {
         let retry = app.buttons["Try again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
+        XCTAssertTrue(app.staticTexts["Episodes may be out of date."].exists)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Stale listing and retry"
+        image.lifetime = .keepAlways
+        add(image)
         retry.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
@@ -64,5 +69,45 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertFalse(app.buttons["Download episode"].exists)
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+    }
+
+    func testPublishedListingSurvivesOfflinePullAndRetryAcrossRelaunch() {
+        let app = application(feed: "normal")
+        let play = app.buttons["Play Crossing the bay"]
+        let retry = app.buttons["Try again"]
+        let stale = app.staticTexts["Episodes may be out of date."]
+        open("394775318", in: app)
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        open("394775318", in: app)
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertFalse(stale.exists)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(stale.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.exists)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "normal"
+        open("394775318", in: app)
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        XCTAssertTrue(stale.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        let episode = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Crossing the bay'"
+        )).firstMatch
+        if !episode.isHittable { app.swipeUp() }
+        XCTAssertTrue(episode.waitForExistence(timeout: 5))
+        episode.tap()
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        play.tap()
+        XCTAssertTrue(app.buttons["Open player"].waitForExistence(timeout: 5))
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(episode.waitForExistence(timeout: 5))
     }
 }
