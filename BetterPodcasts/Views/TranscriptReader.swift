@@ -2,31 +2,35 @@ import SwiftUI
 
 struct TranscriptRoute: Hashable {
     let episode: Episode
+    var match: Transcript.Match?
 }
 
 struct TranscriptReader: View {
     @Environment(AppModel.self) private var app
     let episode: Episode
+    var match: Transcript.Match?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 14) {
-                    if let show = app.shows[episode.showID] {
-                        Cover(show: show, radius: 10).frame(width: 65).accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(episode.title).font(.beach(.title2)).foregroundStyle(Color.ink)
-                            .accessibilityAddTraits(.isHeader)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(spacing: 14) {
                         if let show = app.shows[episode.showID] {
-                            Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk)
+                            Cover(show: show, radius: 10).frame(width: 65).accessibilityHidden(true)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(episode.title).font(.beach(.title2)).foregroundStyle(Color.ink)
+                                .accessibilityAddTraits(.isHeader)
+                            if let show = app.shows[episode.showID] {
+                                Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk)
+                            }
                         }
                     }
+                    TranscriptSection(episode: episode, match: match, proxy: proxy, reading: true)
                 }
-                TranscriptSection(episode: episode, reading: true)
+                .padding(.horizontal, 22).padding(.vertical, 20)
+                .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 22).padding(.vertical, 20)
-            .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
         }
         .background(Color.sand.ignoresSafeArea())
         .navigationTitle("Transcript").navigationBarTitleDisplayMode(.inline)
@@ -36,6 +40,8 @@ struct TranscriptReader: View {
 struct TranscriptSection: View {
     @Environment(AppModel.self) private var app
     let episode: Episode
+    var match: Transcript.Match?
+    var proxy: ScrollViewProxy?
     var reading = false
 
     @State private var choices: [PublisherFile] = []
@@ -46,6 +52,17 @@ struct TranscriptSection: View {
     @State private var loaded = false
     @State private var unreadable = false
     @State private var confirming = false
+    @State private var duration: Double?
+    @State private var playing: Int?
+    @State private var invalid = false
+
+    private var mediaRevision: String? {
+        reading ? app.downloads.verifiedMedia(for: episode)?.revision : nil
+    }
+
+    private func aligned(_ source: Transcript.Source) -> Bool {
+        !invalid && (match == nil || match?.revision == source.revision) && source.isAligned(with: mediaRevision)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -75,6 +92,26 @@ struct TranscriptSection: View {
         .font(.subheadline).foregroundStyle(Color.mutedInk)
         .tint(.lagoon)
         .task(id: app.transcriptRevision) { await load() }
+        .task(id: mediaRevision) {
+            duration = nil
+            guard reading, let media = app.downloads.verifiedMedia(for: episode) else { return }
+            let seconds = await AudioFiles.duration(of: media.url)
+            guard !Task.isCancelled, mediaRevision == media.revision else { return }
+            duration = seconds
+        }
+        .onChange(of: document?.source.revision) {
+            if let match, document?.source.revision == match.revision {
+                proxy?.scrollTo(match.cue, anchor: .center)
+            }
+        }
+        .task(id: playing) {
+            guard let playing, let document else { return }
+            let started = await app.playPassage(episode, source: document.source, cue: playing)
+            if !Task.isCancelled {
+                invalid = !started
+                self.playing = nil
+            }
+        }
         .task(id: saving) {
             guard saving else { return }
             defer { saving = false }
@@ -105,6 +142,7 @@ struct TranscriptSection: View {
             choices = TranscriptRepository.choices(for: current)
             let saved = try await app.transcripts?.read(episode.id)
             try Task.checkCancellation()
+            invalid = false
             document = saved
             unreadable = false
         } catch {
@@ -151,33 +189,71 @@ struct TranscriptSection: View {
         Text(verbatim: source.publisher.url.host() ?? "").font(.footnote)
         Label("Text saved on this device", systemImage: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
         if reading {
-            if let media = app.downloads.verifiedMedia(for: episode) {
-                if !source.isAligned(with: media.revision) {
-                    Text("Reading only. Timing hasn’t been verified for this audio.").font(.footnote)
-                }
-            } else {
+            if match != nil && match?.revision != source.revision {
+                Text("Reading only. The saved text changed. Search again for the current passage.")
+            } else if source.publisher.format == .plain {
+                Text("Reading only. This transcript has no timestamps.")
+            } else if mediaRevision == nil {
                 Text("Reading only. Audio isn’t downloaded.").font(.footnote)
+            } else if !aligned(source) || duration == nil {
+                Text("Reading only. Timing hasn’t been verified for this audio. Dynamic ads can shift passages.")
+            } else {
+                Text("Tap a timed passage to play from that point.")
             }
         }
     }
 
     private func passages(_ document: Transcript) -> some View {
-        LazyVStack(alignment: .leading, spacing: 22) {
+        let length = aligned(document.source) ? duration : nil
+        return LazyVStack(alignment: .leading, spacing: 22) {
             ForEach(document.cues.indices, id: \.self) { index in
                 let cue = document.cues[index]
-                VStack(alignment: .leading, spacing: 8) {
-                    if let range = cue.range {
-                        Text((Double(range.lowerBound) / 1000).clock)
-                            .font(.subheadline.bold().monospacedDigit())
+                let time = cue.range.map { (Double($0.lowerBound) / 1000).clock }
+                let playable = Playback.LocalCue.fits(cue.range, in: length)
+                let span = document.highlight(match, in: index)
+                let label = VStack(alignment: .leading, spacing: 8) {
+                    if let time {
+                        HStack(spacing: 6) {
+                            if playable { Image(systemName: "play.circle.fill").accessibilityHidden(true) }
+                            Text(time).monospacedDigit()
+                        }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(playable ? Color.lagoon : Color.mutedInk)
                     }
-                    Text(verbatim: cue.text).font(.body).lineSpacing(5)
+                    if length != nil && !playable {
+                        Text("Reading only. This time is outside the downloaded recording.").font(.footnote)
+                    }
+                    Text(highlight(cue.text, span)).font(.body).lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(Color.ink).textSelection(.enabled)
+                        .foregroundStyle(Color.ink)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .background {
+                    if span != nil { RoundedRectangle(cornerRadius: 14).fill(Color.seaGlass).padding(-9) }
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(span == nil ? [] : .isSelected)
+                if playable, let time {
+                    Button { playing = index } label: { label }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Play from \(time), \(cue.text)")
+                        .accessibilityIdentifier("transcript.play.\(index)")
+                } else {
+                    label.textSelection(.enabled)
+                }
             }
         }
         .id(document.source.revision)
+    }
+
+    private func highlight(_ text: String, _ range: Range<String.Index>?) -> AttributedString {
+        var result = AttributedString(text)
+        if let range, let span = Range(range, in: result) {
+            result[span].inlinePresentationIntent = .stronglyEmphasized
+            result[span].backgroundColor = .sun.opacity(0.45)
+        }
+        return result
     }
 
     @ViewBuilder private var notes: some View {

@@ -532,9 +532,43 @@ three seconds. Both have 30 s at 16 kHz, the same byte count and enclosure.
 The original has an empty M4A padding box. Redownload with `BP_TEST_AUDIO=ad`
 to get the variant. Only the original and the English WebVTT have a reviewed
 digest pair in [FixtureServices](../BetterPodcasts/Services/FixtureServices.swift).
-The French track is readable without alignment evidence. The reader has no
-seek buttons yet. [#26](https://github.com/johnymontana/better-podcasts/issues/26)
-owns seeking and search.
+The French track remains readable without alignment evidence.
+
+## Transcript search and playback
+
+For [5B, #26](https://github.com/johnymontana/better-podcasts/issues/26),
+check [R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts)
+and [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) against
+[ADR-0027](adr/0027-transcript-passages.md). Add
+`-only-testing:BetterPodcastsTests/PassageSearchTests` and
+`-only-testing:BetterPodcastsUITests/TranscriptSeekTests` to the
+[production command](../AGENTS.md#build-and-verify) on both device families.
+Require passes in both classes and zero failures. The isolated pull request
+suite includes these tests. The temporary stores cover Unicode offsets,
+overlap, repeated ads, index capacity, compatible and disabled vectors,
+replacement, removal on reopen and the actual playback clock within one second.
+
+1. In [Postcard](../DesignSpike/README.md), use `-preview search` and
+   open Visa’s network effects at 12:40. Compare
+   [Search](../DesignSpike/Previews/search.png) and the
+   [reader](../DesignSpike/Previews/transcript.png) with the app’s local
+   tone fixture. Keep the typography, tint, highlighted words and spoken
+   time labels legible with larger text, dark appearance and Reduce Motion.
+2. Follow the [publisher fixture setup](#publisher-transcripts) with
+   `BP_TEST_FORBID_STREAMING=1`. Save English. Search for **high harbor tone**.
+   Check the transcript hit without audio, then **On this device** should
+   hide it. Check **All results**, the highlight and reading-only text.
+3. Download the episode and choose **Play Last**. Switch on Offline mode
+   and relaunch. Open the result and tap **0:13**. Confirm the high tone,
+   then **Now Playing → Transcript → 0:04** and confirm the low tone.
+   Repeat after replacing English with French. **Son grave** stays readable
+   and has no play control. Remove text, relaunch and repeat the search.
+4. Start again with English queued and downloaded. Search, then remove
+   the download in Offline before tapping the result. Confirm the reader
+   has no play button or streaming fallback and Up Next retains the item.
+   Repeat after redownloading the [shifted variant](#publisher-transcripts)
+   at the same URL. Verify the dynamic ad explanation and no play control,
+   even though **On this device** still finds the local episode.
 
 Keep [#29](https://github.com/johnymontana/better-podcasts/issues/29) open
 for real publisher coverage, connected request measurement, low storage,

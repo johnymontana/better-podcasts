@@ -81,12 +81,15 @@ actor TranscriptRepository {
         try bytes.write(to: target, options: .atomic)
         do {
             try Task.checkCancellation()
-            let rows = try await store.db.write("""
-                MATCH (:Podcast {id: \(episode.showID)})-[:PUBLISHED]->(e:Episode {id: \(episode.id)})
-                SET e.transcript = \(json), e.interacted = true
-                RETURN e.id
-                """)
-            guard !rows.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+            try await store.db.write { tx in
+                try IndexJob.discardTranscript(episode.id, in: tx)
+                let rows = try tx.run("""
+                    MATCH (:Podcast {id: \(episode.showID)})-[:PUBLISHED]->(e:Episode {id: \(episode.id)})
+                    SET e.transcript = \(json), e.interacted = true
+                    RETURN e.id
+                    """)
+                guard !rows.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+            }
         } catch {
             try? FileManager.default.removeItem(at: target)
             throw error
@@ -98,7 +101,10 @@ actor TranscriptRepository {
         guard writing.insert(id).inserted else { throw CocoaError(.fileWriteFileExists) }
         defer { writing.remove(id) }
         guard let prior = try await source(for: id) else { return }
-        try await store.db.write("MATCH (e:Episode {id: \(id)}) REMOVE e.transcript")
+        try await store.db.write { tx in
+            try IndexJob.discardTranscript(id, in: tx)
+            try tx.run("MATCH (e:Episode {id: \(id)}) REMOVE e.transcript")
+        }
         do { try FileManager.default.removeItem(at: path(prior)) }
         catch CocoaError.fileNoSuchFile { }
     }

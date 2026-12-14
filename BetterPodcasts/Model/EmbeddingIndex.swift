@@ -47,6 +47,7 @@ extension IndexJob {
             ])
         }
         let end = min(total, cursor + batchSize)
+        let topicStart = progress.total + (progress.transcriptCount ?? 0)
         let inputs = try await store.db.read("""
             MATCH (j:IndexJob {kind:'notes', revision:\(progress.revision)})
             CALL (j) {
@@ -56,7 +57,13 @@ extension IndexJob {
                 RETURN d.id AS key, d.kind AS kind, id AS source, d.language AS language,
                     d.text AS text, d.sourceHash AS hash
                 UNION ALL
-                UNWIND j.topics[\(max(0, cursor - progress.total))..\(max(0, end - progress.total))] AS id
+                UNWIND j.passages[\(max(0, cursor - progress.total))..\(max(0, end - progress.total))] AS id
+                MATCH (e:Episode)-[:HAS_PASSAGE]->(d:Passage {id:id})
+                WHERE \(SearchRepository.isPublishedTranscript)
+                RETURN d.id AS key, d.kind AS kind, e.id AS source, d.language AS language,
+                    d.text AS text, d.sourceHash AS hash
+                UNION ALL
+                UNWIND j.topics[\(max(0, cursor - topicStart))..\(max(0, end - topicStart))] AS id
                 MATCH (t:Topic {id:id}) WHERE t.revision = j.taxonomy
                 RETURN 'topic:' + id AS key, 'topic' AS kind, id AS source, 'en' AS language,
                     t.label AS text, null AS hash
@@ -93,9 +100,17 @@ extension IndexJob {
     }
 
     func commit(_ batch: VectorBatch, to next: inout IndexProgress, in tx: Transaction) throws {
-        guard let total = next.vectorTotal, total - next.total + (try Self.usage(in: tx)).passages <= cap else {
+        guard let total = next.vectorTotal, total - next.total - (next.transcriptCount ?? 0) + (try Self.usage(in: tx)).passages <= cap else {
             throw ChangedSource()
         }
+        let obsolete = try tx.run("""
+            UNWIND \(CypherValue.list(batch.items)) AS item
+            WITH item WHERE item.kind = 'transcript'
+            OPTIONAL MATCH (e:Episode)-[:HAS_PASSAGE]->(d:Passage {id:item.id})
+            WITH item, d, e WHERE d IS NULL OR NOT (\(SearchRepository.isPublishedTranscript))
+            RETURN item.id
+            """)
+        guard obsolete.isEmpty else { throw ChangedSource() }
         if !batch.skipped.isEmpty {
             try tx.run("UNWIND \(batch.skipped) AS id MATCH (v:EnglishVector {id:id}) DELETE v")
         }
@@ -175,11 +190,12 @@ extension EmbeddingIndex {
                 MATCH (s:Player), (v:EnglishVector)
                 \(search)
                 WHERE v.revision = \(revision) AND v.space = \(fingerprint) AND (\(eligible))
-                    AND ((v.kind = 'notes' AND EXISTS {
+                    AND ((v.kind IN ['notes','transcript'] AND EXISTS {
                         MATCH (owner:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id:v.sourceID})
                             -[:HAS_PASSAGE]->(d:Passage {id:v.id})
                         WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
-                            AND \(SearchRepository.isPublishedNote) AND d.sourceHash = v.sourceHash
+                            AND d.kind = v.kind AND d.sourceHash = v.sourceHash
+                            AND ((\(SearchRepository.isPublishedNote)) OR (\(SearchRepository.isPublishedTranscript)))
                     }) OR (v.kind = 'topic' AND EXISTS {
                         MATCH (t:Topic {id:v.sourceID}) WHERE t.revision = s.taxonomy
                     }))

@@ -40,6 +40,17 @@ struct Transcript: Sendable {
 
     let source: Source
     let cues: [Cue]
+    let offsets: [Int]
+
+    init(source: Source, cues: [Cue]) {
+        self.source = source
+        self.cues = cues
+        var offset = 0
+        offsets = cues.map { cue in
+            defer { offset += cue.text.utf16.count + 1 }
+            return offset
+        }
+    }
 
     static let byteLimit = 2 * 1024 * 1024
 
