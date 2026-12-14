@@ -16,6 +16,17 @@ final class FixtureIsolationTests: XCTestCase {
         return services
     }
 
+    private func openDownloads(_ services: AppServices, shows: [Podcast]) async throws -> Downloads {
+        let url = try XCTUnwrap(services.databaseURL)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let store = try await LibraryStore.open(at: url)
+        let (_, library) = try await store.load(catalog: JSONEncoder().encode(shows))
+        let downloads = Downloads(services: services)
+        try await downloads.restore(store: store, library: library)
+        downloads.setTransfersAllowed(true)
+        return downloads
+    }
+
     private func catalog() throws -> [Podcast] {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "FixtureCatalog", withExtension: "json"))
         return try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
@@ -59,13 +70,19 @@ final class FixtureIsolationTests: XCTestCase {
         let cover = await ArtworkCache(services: services).image(for: shows[0])
         XCTAssertNotNil(cover)
         let episode = try XCTUnwrap(episodes.first)
-        let downloads = Downloads(services: services)
-        downloads.onError = { XCTFail($0) }
-        downloads.start(episode)
-        let file = try XCTUnwrap(downloads.localURL(for: episode))
-        XCTAssertEqual(file.deletingLastPathComponent(), services.downloadsDirectory)
-        XCTAssertEqual(Downloads(services: services).localURL(for: episode), file)
-        XCTAssertNil(Downloads(services: testServices()).localURL(for: episode))
+        let file: URL
+        do {
+            let downloads = try await openDownloads(services, shows: shows)
+            downloads.onError = { XCTFail($0) }
+            downloads.start(episode)
+            await downloads.waitForIdle()
+            file = try XCTUnwrap(downloads.localURL(for: episode))
+            XCTAssertEqual(file.deletingLastPathComponent(), services.downloadsDirectory)
+        }
+        let downloads = try await openDownloads(services, shows: shows)
+        XCTAssertEqual(downloads.localURL(for: episode), file)
+        let independent = try await openDownloads(testServices(), shows: shows)
+        XCTAssertNil(independent.localURL(for: episode))
 
         let player = AVPlayer()
         let playback = Playback(player: player, services: services)
@@ -123,10 +140,11 @@ final class FixtureIsolationTests: XCTestCase {
         }
         let image = await ArtworkCache(services: services).image(for: show)
         XCTAssertNil(image)
-        let transfers = Downloads(services: services)
+        let transfers = try await openDownloads(services, shows: [show])
         var errorMessage: String?
         transfers.onError = { errorMessage = $0 }
         transfers.start(episode)
+        await transfers.waitForIdle()
         XCTAssertEqual(errorMessage, FixtureServices.Service.backgroundTransfer.localizedDescription)
         XCTAssertNil(transfers.progress(for: episode))
         XCTAssertNil(transfers.localURL(for: episode))

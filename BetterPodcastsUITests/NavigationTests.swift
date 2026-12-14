@@ -131,6 +131,10 @@ final class NavigationTests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved'")).firstMatch.tap()
             XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Remove download"].exists)
+            app.buttons["Offline"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons.matching(identifier: "Remove download").count, 1)
+            capture("On this device")
         }
     }
 }

@@ -4,7 +4,9 @@ import UIKit
 
 @MainActor
 final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
-    private static var completion: (() -> Void)?
+    // The system can deliver downloads without first displaying a window.
+    static let model = AppModel()
+    private static var completions: [() -> Void] = []
 
     func application(
         _ application: UIApplication,
@@ -12,35 +14,32 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         completionHandler: @escaping () -> Void
     ) {
         guard identifier == AppServices.current.sessionID else { return completionHandler() }
-        Self.completion = completionHandler
+        Self.completions.append(completionHandler)
+        Task {
+            await Self.model.load()
+            if Self.model.startupError != nil { Self.finishEvents() }
+        }
     }
 
     static func finishEvents() {
-        let handler = completion
-        completion = nil
-        handler?()
+        let handlers = completions
+        completions.removeAll()
+        for handler in handlers { handler() }
     }
 }
 
-// The main delegate queue serializes file moves, cancellation and the observable state.
-// A background session owns the actual transfer, including while the app is suspended.
 @MainActor @Observable
-final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
+final class Downloads: NSObject, URLSessionDownloadDelegate {
     static let shared = Downloads()
     private let services: AppServices
-    private var files: [String: URL] = [:]
-    private var active: [String: URLSessionDownloadTask] = [:]
-    private var fractions: [Int: Double] = [:]
-    @ObservationIgnored private var cancelled: Set<Int> = []
-    @ObservationIgnored private var changes: [(Episode, Bool)] = []
-    @ObservationIgnored var onChange: ((Episode, Bool) -> Void)? {
-        didSet {
-            guard let onChange else { return }
-            let pending = changes
-            changes.removeAll()
-            for (episode, saved) in pending { onChange(episode, saved) }
-        }
-    }
+    private let files: AudioFiles
+    private(set) var manifest: [String: DownloadManifest] = [:]
+    @ObservationIgnored private var store: LibraryStore?
+    @ObservationIgnored private var records: [String: ListeningRecord] = [:]
+    @ObservationIgnored private var active: [String: URLSessionDownloadTask] = [:]
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var allowed = false
+    @ObservationIgnored var onChange: ((Episode, Bool) -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
 
     @ObservationIgnored private lazy var session: URLSession = {
@@ -53,177 +52,329 @@ final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
         }
         #endif
         config.httpMaximumConnectionsPerHost = 3
-        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 
     init(services: AppServices = .current) {
         self.services = services
+        files = AudioFiles(directory: services.downloadsDirectory)
         super.init()
-        let contents = try? FileManager.default.contentsOfDirectory(
-            at: services.downloadsDirectory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-        )
-        for url in contents ?? [] {
-            files[url.deletingPathExtension().lastPathComponent] = url
-        }
-        #if DEBUG
-        // Never reattach to a background session in the unit host or fixture app.
-        if services.fixtures != nil { return }
-        #endif
-        Task {
-            for case let task as URLSessionDownloadTask in await session.allTasks where task.state == .running {
-                guard let episode = metadata(for: task), files[episode.id] == nil else {
-                    task.cancel()
-                    continue
-                }
-                if let other = active[episode.id], other.taskIdentifier != task.taskIdentifier {
-                    task.cancel()
-                } else {
-                    active[episode.id] = task
-                    fractions[task.taskIdentifier] = task.progress.fractionCompleted
-                }
-            }
+    }
+
+    // Preserve callback order across awaits. A finish-events barrier includes validation,
+    // filesystem work and the Relate commit, even when the system delivered all at once.
+    private func enqueue(_ action: @escaping @MainActor () async throws -> Void) {
+        let previous = work
+        work = Task {
+            await previous?.value
+            do { try await action() }
+            catch { onError?("Couldn’t update downloads. Check storage and try again.") }
         }
     }
 
-    func localURL(for episode: Episode) -> URL? { files[episode.id] }
+    func waitForIdle() async { await work?.value }
+
+    private func tasks() async -> [URLSessionDownloadTask] {
+        #if DEBUG
+        if services.fixtures != nil { return [] }
+        #endif
+        return await session.allTasks.compactMap { $0 as? URLSessionDownloadTask }
+    }
+
+    @discardableResult
+    func restore(store: LibraryStore, library: Library) async throws -> [String: ListeningRecord] {
+        self.store = store
+        records = library.records
+        manifest = try await store.downloadManifest()
+        // Install the barrier before attaching the delegate. No callbacks can overtake restore.
+        let restoring = Task { try await reconcile(tasks: tasks()) }
+        work = Task { _ = await restoring.result }
+        try await restoring.value
+        return records
+    }
+
+    func setTransfersAllowed(_ permitted: Bool) {
+        allowed = permitted
+        for task in active.values {
+            if permitted, task.state == .suspended { task.resume() }
+            if !permitted, task.state == .running { task.suspend() }
+        }
+    }
+
+    func localURL(for episode: Episode) -> URL? {
+        verifiedMedia(for: episode)?.url
+    }
+
+    func verifiedMedia(for episode: Episode) -> (url: URL, revision: String)? {
+        guard let item = manifest[episode.id], item.state == .ready, let audio = item.audio else { return nil }
+        let url = files.final(episode, ext: audio.ext)
+        // Cheap metadata probe at use. Only the file actor reads or decodes the bytes.
+        guard (try? VerifiedAudio.Stamp(url)) == audio.stamp else {
+            enqueue { [self] in
+                guard manifest[episode.id] == item else { return }
+                try await verify(url, for: episode, item: item)
+            }
+            return nil
+        }
+        return (url, audio.revision)
+    }
 
     func progress(for episode: Episode) -> Double? {
-        guard let task = active[episode.id] else { return nil }
-        return fractions[task.taskIdentifier] ?? 0
+        guard let item = manifest[episode.id], item.state == .pending else { return nil }
+        guard let total = item.expectedBytes, total > 0 else { return 0 }
+        return min(1, Double(item.receivedBytes) / Double(total))
     }
 
-    func start(_ episode: Episode) {
-        guard active[episode.id] == nil, files[episode.id] == nil else { return }
-        do {
+    private func commit(_ item: DownloadManifest, for episode: Episode) async throws {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        let ready = item.state == .ready
+        let flagChanged = records[episode.id]?.downloaded != ready
+        if manifest[episode.id] == item, !flagChanged { return }
+        try await store.saveDownload(item, for: episode)
+        manifest[episode.id] = item
+        records[episode.id, default: ListeningRecord(episode: episode)].downloaded = ready
+        if flagChanged { onChange?(episode, ready) }
+    }
+
+    func start(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
+        enqueue { [self] in
+            // Retry local verification first, particularly after the device was locked.
+            if let previous = manifest[episode.id], previous.state == .failed || previous.state == .ready {
+                if let stage = try await stagedFile(for: episode, item: previous) {
+                    try await verify(stage, for: episode, item: previous)
+                    if let failed = manifest[episode.id], failed.state == .failed, failed.taskID != nil {
+                        if let retry = failed.retry { onError?(retry) }
+                        return
+                    }
+                } else if let audio = previous.audio {
+                    try await verify(files.final(episode, ext: audio.ext), for: episode, item: previous)
+                }
+            }
+            var item = manifest[episode.id] ?? DownloadManifest(state: .missing, pins: [])
+            item.pins.insert(pin)
+            if item.state == .pending || item.state == .ready {
+                try await commit(item, for: episode)
+                return
+            }
+            guard allowed else {
+                onError?("Downloads are paused. Allow transfers and try again.")
+                return
+            }
+            item = DownloadManifest(state: .pending, pins: item.pins)
             #if DEBUG
             if let fixtures = services.fixtures {
-                let clip = try fixtures.audio(from: episode.audioURL, for: .backgroundTransfer)
-                let root = services.downloadsDirectory.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                let temporary = root.appending(component: UUID().uuidString)
-                try FileManager.default.copyItem(at: clip, to: temporary)
-                defer { try? FileManager.default.removeItem(at: temporary) }
-                let response = HTTPURLResponse(url: episode.audioURL, statusCode: 200, httpVersion: nil,
-                                               headerFields: ["Content-Type": "audio/mp4"])
-                try save(episode, response: response, at: temporary)
+                item.taskID = -1
+                try await commit(item, for: episode)
+                do {
+                    let clip = try fixtures.audio(from: episode.audioURL, for: .backgroundTransfer)
+                    let stage = try await files.stageFixture(clip, episode: episode, taskID: -1)
+                    try await verify(stage, for: episode, item: item)
+                } catch {
+                    try await fail(episode, item: item, error: error)
+                }
                 return
             }
             #endif
-            // URLSession keeps the description with the task across process launches.
             let description = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
             let task = session.downloadTask(with: episode.audioURL)
             task.taskDescription = description
+            item.taskID = task.taskIdentifier
+            do { try await commit(item, for: episode) }
+            catch { task.cancel(); throw error }
             active[episode.id] = task
-            task.resume()
-        } catch {
-            onError?(error.localizedDescription)
+            if allowed { task.resume() }
         }
     }
 
-    func cancel(_ episode: Episode) {
-        guard let task = active.removeValue(forKey: episode.id) else { return }
-        cancelled.insert(task.taskIdentifier)
-        fractions[task.taskIdentifier] = nil
-        task.cancel()
+    func cancel(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
+        remove(episode, pin: pin)
     }
 
-    func remove(_ episode: Episode) {
-        cancel(episode)
-        guard let url = files[episode.id] else { return }
+    func remove(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
+        enqueue { [self] in
+            guard var item = manifest[episode.id], item.pins.remove(pin) != nil else { return }
+            if item.pins.isEmpty {
+                if let stage = try await stagedFile(for: episode, item: item) { try await files.remove(stage) }
+                if let audio = item.audio {
+                    try await files.remove(files.final(episode, ext: audio.ext))
+                }
+                active.removeValue(forKey: episode.id)?.cancel()
+                item = DownloadManifest(state: .missing, pins: [], retry: "Tap Download to save this episode again.")
+            }
+            try await commit(item, for: episode)
+        }
+    }
+
+    private func fail(_ episode: Episode, item: DownloadManifest, error: Error,
+                      stage: URL? = nil, alert: Bool = true) async throws {
+        var item = item
+        item.state = .failed
+        var retryStage = false
+        switch error {
+        case POSIXError.ENOENT, CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile:
+            item.state = .missing
+            item.retry = "The audio is missing. Tap Download to try again."
+        case POSIXError.ENOSPC, CocoaError.fileWriteOutOfSpace, URLError.cannotWriteToFile:
+            retryStage = true
+            item.retry = "Free some storage, then tap Download to try again."
+        case POSIXError.EACCES, POSIXError.EPERM, CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission:
+            retryStage = true
+            item.retry = "Can’t access this file. Unlock the device and try again."
+        #if DEBUG
+        case let blocked as FixtureServices.Service:
+            item.retry = blocked.localizedDescription
+        #endif
+        default:
+            item.retry = "Couldn’t verify the download. Check the connection and tap Download to retry."
+        }
+        // A final rename may fail after decoding. Keep the owned stage for a retry.
+        if !retryStage || stage == nil {
+            item.taskID = nil
+            if let stage { try? await files.remove(stage) }
+        }
+        try await commit(item, for: episode)
+        if alert, let reason = item.retry { onError?(reason) }
+    }
+
+    private func verify(_ url: URL, for episode: Episode, item: DownloadManifest) async throws {
+        let audio: VerifiedAudio
         do {
-            try FileManager.default.removeItem(at: url)
-            files[episode.id] = nil
-            notify(episode, saved: false)
+            audio = try await files.verify(url, for: episode, expected: item.expectedBytes, previous: item.audio)
         } catch {
-            onError?(error.localizedDescription)
+            let stage = url.lastPathComponent.hasPrefix(".") ? url : nil
+            try await fail(episode, item: item, error: error, stage: stage, alert: item.state == .pending)
+            return
+        }
+        let ready = DownloadManifest(state: .ready, pins: item.pins, receivedBytes: audio.stamp.bytes,
+                                     expectedBytes: audio.stamp.bytes, audio: audio)
+        try await commit(ready, for: episode)
+    }
+
+    private func stagedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
+        guard let taskID = item.taskID else { return nil }
+        return try await files.contents().first { $0.deletingPathExtension().lastPathComponent == ".\(episode.id).\(taskID)" }
+    }
+
+    func reconcile(tasks: [URLSessionDownloadTask]) async throws {
+        let paths: [URL]
+        do {
+            paths = try await files.contents()
+        } catch {
+            // An inaccessible downloads folder must not prevent opening the library.
+            for (id, record) in records where record.downloaded || manifest[id]?.state == .ready {
+                try await fail(record.episode, item: manifest[id] ?? DownloadManifest(state: .failed),
+                               error: error, alert: false)
+            }
+            onError?("Can’t access downloads. Check storage and unlock the device, then try again.")
+            paths = []
+        }
+        let byName = Dictionary(grouping: paths, by: { $0.deletingPathExtension().lastPathComponent })
+        active.removeAll()
+        for task in tasks where task.state == .running || task.state == .suspended {
+            guard let episode = Self.metadata(for: task), active[episode.id] == nil,
+                  manifest[episode.id] == nil || manifest[episode.id]?.taskID == task.taskIdentifier else {
+                task.cancel()
+                continue
+            }
+            if !allowed, task.state == .running { task.suspend() }
+            active[episode.id] = task
+            if records[episode.id] == nil { records[episode.id] = ListeningRecord(episode: episode) }
+        }
+        for (id, record) in records {
+            let episode = record.episode
+            let task = active[id]
+            let final = byName[id]?.first
+            guard manifest[id] != nil || record.downloaded || task != nil || final != nil else { continue }
+            var item = manifest[id] ?? DownloadManifest(state: .pending, taskID: task?.taskIdentifier)
+            guard !item.pins.isEmpty else { continue }
+            let stage = item.taskID.flatMap { byName[".\(id).\($0)"]?.first }
+            if let url = stage ?? final {
+                active.removeValue(forKey: id)?.cancel()
+                try await verify(url, for: episode, item: item)
+            } else if let task {
+                item.state = .pending
+                item.retry = nil
+                item.receivedBytes = max(item.receivedBytes, task.countOfBytesReceived)
+                if task.countOfBytesExpectedToReceive > 0 { item.expectedBytes = task.countOfBytesExpectedToReceive }
+                try await commit(item, for: episode)
+                if allowed, task.state == .suspended { task.resume() }
+            } else if item.state == .pending, item.taskID != nil {
+                // A completion already enqueued by the delegate may still own this task ID.
+                item.state = .failed
+                item.retry = "Download interrupted. Tap Download to retry."
+                try await commit(item, for: episode)
+            } else if item.state != .failed {
+                try await fail(episode, item: item, error: POSIXError(.ENOENT), alert: false)
+            }
         }
     }
 
-    private func notify(_ episode: Episode, saved: Bool) {
-        if let onChange { onChange(episode, saved) }
-        else { changes.append((episode, saved)) }
-    }
-
-    private func metadata(for task: URLSessionTask) -> Episode? {
+    nonisolated private static func metadata(for task: URLSessionTask) -> Episode? {
         guard let json = task.taskDescription else { return nil }
         return try? JSONDecoder().decode(Episode.self, from: Data(json.utf8))
     }
 
-    func urlSession(
+    func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
+        enqueue { [self] in
+            // A pre-manifest background task may finish before allTasks reports it.
+            let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: taskID)
+            guard item.taskID == taskID else {
+                if case .success(let url) = result { try await files.remove(url) }
+                return
+            }
+            active[episode.id] = nil
+            switch result {
+            case .success(let url): try await verify(url, for: episode, item: item)
+            case .failure(let error): try await fail(episode, item: item, error: error)
+            }
+        }
+    }
+
+    func progress(_ episode: Episode, taskID: Int, written: Int64, expected: Int64) {
+        enqueue { [self] in
+            guard var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
+                  written > item.receivedBytes else { return }
+            let stride = expected > 0 ? max(1, expected / 100) : 1_048_576
+            guard item.receivedBytes == 0 || written - item.receivedBytes >= stride || written == expected else { return }
+            item.receivedBytes = written
+            if expected > 0 { item.expectedBytes = expected }
+            try await commit(item, for: episode)
+        }
+    }
+
+    nonisolated func urlSession(
         _ session: URLSession, downloadTask task: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
-        guard totalBytesExpectedToWrite > 0, !cancelled.contains(task.taskIdentifier) else { return }
-        let fraction = min(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite), 1)
-        if fraction - (fractions[task.taskIdentifier] ?? 0) >= 0.01 {
-            fractions[task.taskIdentifier] = fraction
+        guard let episode = Self.metadata(for: task) else { return }
+        DispatchQueue.main.async {
+            self.progress(episode, taskID: task.taskIdentifier, written: totalBytesWritten,
+                          expected: totalBytesExpectedToWrite)
         }
     }
 
-    func urlSession(
+    nonisolated func urlSession(
         _ session: URLSession, downloadTask task: URLSessionDownloadTask, didFinishDownloadingTo location: URL
     ) {
-        guard !cancelled.contains(task.taskIdentifier), let episode = metadata(for: task),
-              files[episode.id] == nil, active[episode.id].map({ $0.taskIdentifier == task.taskIdentifier }) ?? true
-        else { return }
-
-        do {
-            // The temporary file is only guaranteed to exist during this callback.
-            try save(episode, response: task.response, at: location)
-        } catch {
-            onError?("Couldn’t download “\(episode.title)”. \(error.localizedDescription)")
+        guard let episode = Self.metadata(for: task) else { return }
+        let result = Result {
+            try files.stage(location, episode: episode, taskID: task.taskIdentifier, response: task.response,
+                            expected: task.countOfBytesExpectedToReceive)
         }
+        DispatchQueue.main.async { self.received(episode, taskID: task.taskIdentifier, result: result) }
     }
 
-    private func save(_ episode: Episode, response: URLResponse?, at location: URL) throws {
-        let ext = try Self.audioExtension(for: response, at: location)
-        var directory = services.downloadsDirectory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
-        let url = directory.appending(component: episode.id).appendingPathExtension(ext)
-        try FileManager.default.moveItem(at: location, to: url)
-        files[episode.id] = url
-        notify(episode, saved: true)
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, let episode = Self.metadata(for: task) else { return }
+        DispatchQueue.main.async { self.received(episode, taskID: task.taskIdentifier, result: .failure(error)) }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        fractions[task.taskIdentifier] = nil
-        guard cancelled.remove(task.taskIdentifier) == nil, let episode = metadata(for: task) else { return }
-        if active[episode.id]?.taskIdentifier == task.taskIdentifier { active[episode.id] = nil }
-        if let error, (error as? URLError)?.code != .cancelled {
-            onError?("Couldn’t download “\(episode.title)”. \(error.localizedDescription)")
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            self.enqueue {
+                defer { DownloadAppDelegate.finishEvents() }
+                try await self.reconcile(tasks: self.tasks())
+            }
         }
-    }
-
-    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        DownloadAppDelegate.finishEvents()
-    }
-
-    private static func audioExtension(for response: URLResponse?, at url: URL) throws -> String {
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        let mime = http.mimeType?.lowercased() ?? ""
-        guard mime.hasPrefix("audio/") || ["", "application/octet-stream", "binary/octet-stream", "video/mp4", "application/mp4"].contains(mime) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        // Podcast CDNs frequently use extensionless URLs or application/octet-stream.
-        // Inspect the container, so even a 200 error page cannot become a download.
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        let header = try file.read(upToCount: 16) ?? Data()
-        guard header.count >= 12 else { throw URLError(.cannotDecodeContentData) }
-        if header.starts(with: "ID3".utf8) { return "mp3" }
-        if header.dropFirst(4).starts(with: "ftyp".utf8) { return "m4a" }
-        if header.starts(with: "fLaC".utf8) { return "flac" }
-        if header.starts(with: "RIFF".utf8) { return "wav" }
-        if header.starts(with: "FORM".utf8) { return "aiff" }
-        if header.starts(with: "caff".utf8) { return "caf" }
-        if header[0] == 0xff, header[1] & 0xe0 == 0xe0 {
-            return header[1] & 0xf6 == 0xf0 ? "aac" : "mp3"
-        }
-        throw URLError(.cannotDecodeContentData)
     }
 }
