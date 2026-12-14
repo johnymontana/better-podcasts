@@ -256,6 +256,23 @@ private extension XCTestCase {
         XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
     }
 
+    func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons["Playlists"].tap()
+        app.buttons["New Playlist"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText(name)
+        alert.buttons["Create"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+        app.buttons["Add episodes"].tap()
+    }
+
+    func openPreparedPlaylist(_ app: XCUIApplication, named name: String) {
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Prepare Up Next"], in: app)
+        app.buttons[name].firstMatch.tap()
+    }
+
     func openAcquiredEndorsement(_ app: XCUIApplication) {
         app.buttons["Search"].firstMatch.tap()
         let field = app.textFields["Shows, episodes, comments"]
@@ -853,26 +870,18 @@ final class PlayerJourneyTests: XCTestCase {
         app.buttons["show.394775318"].tap()
         app.buttons["Episode options"].firstMatch.tap()
         app.buttons["Play Last"].tap()
-        app.buttons["Library"].firstMatch.tap()
-        app.buttons["Playlists"].tap()
-        app.buttons["New Playlist"].tap()
-        let alert = app.alerts.firstMatch
-        alert.textFields.firstMatch.typeText("Ferries")
-        alert.buttons["Create"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ferries'")).firstMatch.tap()
-        app.buttons["Add episodes"].tap()
+        openNewPlaylistPicker(app, named: "Ferries")
         app.buttons["Morning ferry"].tap()
         app.buttons["Crossing the bay"].tap()
         app.buttons["Add"].tap()
+        let alert = app.alerts.firstMatch
         for action in ["Play", "Shuffle"] {
             app.buttons[action].tap()
             XCTAssertTrue(app.alerts["Replace Up Next?"].waitForExistence(timeout: 5))
             alert.buttons["Cancel"].tap()
             XCTAssertFalse(app.buttons["Open player"].exists)
         }
-        app.buttons["Offline"].firstMatch.tap()
-        tap(app.buttons["Prepare Up Next"], in: app)
-        app.buttons["Ferries"].firstMatch.tap()
+        openPreparedPlaylist(app, named: "Ferries")
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
         XCTAssertTrue(app.staticTexts["2 of 2 ready"].firstMatch.waitForExistence(timeout: 8))
@@ -1157,14 +1166,7 @@ final class FlightTests: XCTestCase {
         ]
         app.launch()
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
-        app.buttons["Library"].firstMatch.tap()
-        app.buttons["Playlists"].tap()
-        app.buttons["New Playlist"].tap()
-        let alert = app.alerts.firstMatch
-        alert.textFields.firstMatch.typeText("Flight")
-        alert.buttons["Create"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Flight'")).firstMatch.tap()
-        app.buttons["Add episodes"].tap()
+        openNewPlaylistPicker(app, named: "Flight")
         let field = app.textFields["Episode or show"]
         field.tap()
         field.typeText("Acquired\n")
@@ -1179,11 +1181,6 @@ final class FlightTests: XCTestCase {
         app.buttons["Download episode"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 8))
 
-        func openFlight() {
-            app.buttons["Offline"].firstMatch.tap()
-            tap(app.buttons["Prepare Up Next"], in: app)
-            app.buttons["Flight"].firstMatch.tap()
-        }
         func checkFlight(_ count: Int, minutes: Int) {
             let progress = app.progressIndicators["Available offline"].firstMatch
             let value = NSPredicate(format: "value == %@", "\(count) of 3 ready")
@@ -1191,7 +1188,7 @@ final class FlightTests: XCTestCase {
             wait(for: [ready], timeout: 8)
             XCTAssertTrue(app.staticTexts["\(minutes) min at 1×"].firstMatch.exists)
         }
-        openFlight()
+        openPreparedPlaylist(app, named: "Flight")
         checkFlight(1, minutes: 1)
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
@@ -1202,7 +1199,7 @@ final class FlightTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
-        openFlight()
+        openPreparedPlaylist(app, named: "Flight")
         checkFlight(2, minutes: 1)
         tap(app.buttons["Retry missing items"], in: app)
         checkFlight(3, minutes: 2)
@@ -1218,7 +1215,7 @@ final class FlightTests: XCTestCase {
         checkOfflineMode(app, on: true)
         app.buttons["Done"].tap()
         openAcquiredEndorsement(app)
-        openFlight()
+        openPreparedPlaylist(app, named: "Flight")
         checkFlight(3, minutes: 2)
         capture("Cold launch with all three files")
         tap(app.buttons["Play"], in: app)
@@ -1267,7 +1264,7 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 12))
         XCTAssertTrue(mini.label.contains("Local episode 1"))
         XCTAssertEqual(mini.value as? String, time)
-        openFlight()
+        openPreparedPlaylist(app, named: "Flight")
         checkFlight(2, minutes: 1)
         XCTAssertTrue(app.staticTexts["Missing audio · Local episode 3"].exists)
         checkQueue()
@@ -1288,7 +1285,7 @@ final class FlightTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
         XCTAssertFalse(mini.exists)
-        openFlight()
+        openPreparedPlaylist(app, named: "Flight")
         checkFlight(2, minutes: 1)
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
@@ -1322,11 +1319,6 @@ final class TripJourneyTests: XCTestCase {
 
     func testPartialPlaylistRelaunchRetryAndPlayOffline() {
         let app = openDiscover(feed: "normal", download: "partial")
-        func offlinePlaylist() {
-            app.buttons["Offline"].firstMatch.tap()
-            tap(app.buttons["Prepare Up Next"], in: app)
-            app.buttons["Island hopping"].firstMatch.tap()
-        }
         func checkProgress(_ ready: Int) {
             let progress = app.progressIndicators["Available offline"].firstMatch
             let changed = expectation(for: NSPredicate(format: "value == %@", "\(ready) of 2 ready"), evaluatedWith: progress)
@@ -1339,19 +1331,12 @@ final class TripJourneyTests: XCTestCase {
         XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 5))
         capture("Show window")
         app.buttons["Done"].tap()
-        app.buttons["Library"].firstMatch.tap()
-        app.buttons["Playlists"].tap()
-        app.buttons["New Playlist"].tap()
-        let alert = app.alerts.firstMatch
-        alert.textFields.firstMatch.typeText("Island hopping")
-        alert.buttons["Create"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Island hopping'")).firstMatch.tap()
-        app.buttons["Add episodes"].tap()
+        openNewPlaylistPicker(app, named: "Island hopping")
         app.buttons["Morning ferry"].tap()
         app.buttons["Crossing the bay"].tap()
         app.buttons["Add"].tap()
         XCTAssertTrue(app.buttons["Make available offline"].waitForExistence(timeout: 5))
-        offlinePlaylist()
+        openPreparedPlaylist(app, named: "Island hopping")
         checkProgress(0)
         capture("Trip preview")
         tap(app.buttons["Make available offline"], in: app)
@@ -1363,7 +1348,7 @@ final class TripJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        offlinePlaylist()
+        openPreparedPlaylist(app, named: "Island hopping")
         checkProgress(1)
         tap(app.buttons["Retry missing items"], in: app)
         checkProgress(2)
