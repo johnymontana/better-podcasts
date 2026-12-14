@@ -69,13 +69,12 @@ actor ArtworkCache {
 
     private func store(_ data: Data, key: String) {
         let keep = pinned.contains(key)
-        var directory = keep ? services.pinnedArtworkDirectory : services.artworkDirectory
+        let directory = keep ? services.pinnedArtworkDirectory : services.artworkDirectory
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if keep {
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try directory.setResourceValues(values)
+                try AppServices.prepareBackupExcludedDirectory(directory)
+            } else {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             try data.write(to: directory.appending(component: key), options: .atomic)
         } catch {

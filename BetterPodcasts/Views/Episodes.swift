@@ -458,6 +458,7 @@ struct EpisodeView: View {
                 Text(episode.summary.isEmpty ? "No description available." : episode.summary)
                     .lineSpacing(3).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                TranscriptSection(episode: episode)
                 if let show { DiscussionSource(show: show, episodeID: episode.id) }
             }
             .foregroundStyle(Color.ink)

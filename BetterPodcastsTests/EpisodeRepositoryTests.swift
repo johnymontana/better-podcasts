@@ -200,10 +200,21 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         XCTAssertFalse(page.episodes.isEmpty)
         let links = try await store.db.read("MATCH (:Podcast)-[:PUBLISHED]->(e:Episode) RETURN e.id")
         XCTAssertEqual(links.count, snapshot.episodes.count)
+        // ADR-0005 and scripts/starter-catalog omit publisher text. Refresh
+        // supplies the fixture note used by offline search without changing IDs.
+        XCTAssertTrue(snapshot.episodes.allSatisfy { $0.summary.isEmpty && $0.publisherFiles == nil })
         let fixture = try await EpisodeRepository.Seed.bundled()
+        let seed = try XCTUnwrap(fixture?.episodes.first)
+        XCTAssertEqual(fixture?.episodes.count, 1)
+        XCTAssertEqual(seed.summary, "")
+        XCTAssertNil(seed.publisherFiles)
+        XCTAssertNil(seed.publisherTags)
         let shows = try JSONDecoder().decode([Podcast].self, from: catalog())
         let parsed = try await FeedClient().episodes(for: shows[0])
-        XCTAssertEqual(fixture?.episodes, parsed)
+        let refreshed = Episode(id: seed.id, showID: seed.showID, title: seed.title,
+                                summary: "At the lighthouse before sunrise.", audioURL: seed.audioURL,
+                                published: seed.published, duration: seed.duration)
+        XCTAssertEqual(parsed, [refreshed])
     }
 }
 

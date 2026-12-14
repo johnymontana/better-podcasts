@@ -23,6 +23,41 @@ struct Episode: Identifiable, Codable, Hashable, Sendable {
     let published: Date?
     let duration: Double
     var publisherTags: [String]?
+    var publisherFiles: PublisherFiles?
+    var transcripts: [PublisherFile]? { publisherFiles?.contents.transcripts }
+    var chapters: PublisherFile? { publisherFiles?.contents.chapters }
+}
+
+// Relate node properties cannot contain nested maps. Keep this bounded
+// group of publisher-owned references together as a single JSON string.
+struct PublisherFiles: Codable, Hashable, Sendable {
+    struct Contents: Codable, Hashable, Sendable {
+        var transcripts: [PublisherFile] = []
+        var chapters: PublisherFile?
+    }
+
+    var contents: Contents
+
+    init?(_ contents: Contents) {
+        guard !contents.transcripts.isEmpty || contents.chapters != nil else { return nil }
+        self.contents = contents
+    }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        contents = try JSONDecoder().decode(Contents.self, from: Data(value.utf8))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(String(decoding: JSONEncoder().encode(contents), as: UTF8.self))
+    }
+}
+
+struct PublisherFile: Codable, Hashable, Sendable {
+    let url: URL
+    let mime: String
+    let language: String
 }
 
 struct Playlist: Identifiable, Equatable, Sendable {

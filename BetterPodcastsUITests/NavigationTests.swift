@@ -229,7 +229,7 @@ final class PostcardShellTests: XCTestCase {
 private extension XCTestCase {
     func openDiscover(
         largeText: Bool = false, feed: String = "offline", download: String = "normal",
-        discussion: String? = nil, model: String? = nil
+        discussion: String? = nil, model: String? = nil, transcript: String? = nil
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -241,6 +241,7 @@ private extension XCTestCase {
         ]
         app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
         app.launchEnvironment["BP_TEST_MODEL"] = model
+        app.launchEnvironment["BP_TEST_TRANSCRIPT"] = transcript
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
@@ -739,6 +740,81 @@ private extension XCTestCase {
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)
         return app
+    }
+}
+
+@MainActor
+final class TranscriptReaderTests: XCTestCase {
+    private func openEpisode(_ app: XCUIApplication) {
+        tap(app.buttons["show.394775318"], in: app)
+        let item = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Who Owns the Ocean?'"
+        )).firstMatch
+        tap(item, in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+    }
+
+    private func assertReader(_ app: XCUIApplication) {
+        XCTAssertTrue(app.navigationBars["Transcript"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Publisher transcript · English"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["fixtures.invalid"].exists)
+        XCTAssertTrue(app.staticTexts["Text saved on this device"].exists)
+        let passage = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS '0:04' AND label CONTAINS 'Low harbor tone'"
+        )).firstMatch
+        if !passage.exists { app.swipeUp() }
+        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(passage.elementType, .button)
+    }
+
+    func testSaveRelaunchReadAndRemoveWithoutAudio() {
+        let app = openDiscover(feed: "transcripts")
+        openEpisode(app)
+        tap(app.buttons["Save text for offline reading"], in: app)
+        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Not downloaded"].exists)
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        openEpisode(app)
+        tap(app.buttons["Read transcript"], in: app)
+        assertReader(app)
+        XCTAssertTrue(app.staticTexts["Reading only. Audio isn’t downloaded."].exists)
+        capture("Offline text · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        app.buttons["Remove saved text"].tap()
+        app.buttons["Remove text"].tap()
+        XCTAssertTrue(app.staticTexts["Episode notes"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        openEpisode(app)
+        tap(app.buttons["Transcript"], in: app)
+        XCTAssertTrue(app.staticTexts["Turn off Offline mode to save text."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Episode notes"].exists)
+        XCTAssertFalse(app.buttons["Remove saved text"].exists)
+        capture("Notes after deletion")
+    }
+
+    func testPlayerOpensSameReaderAndFailedSaveCanRetry() {
+        let app = openDiscover(feed: "transcripts", transcript: "fail-once")
+        openEpisode(app)
+        tap(app.buttons["Save text for offline reading"], in: app)
+        tap(app.buttons["Retry"], in: app)
+        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
+        app.swipeDown()
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        tap(app.buttons["Play Who Owns the Ocean?"], in: app)
+        tap(app.buttons["Open player"], in: app)
+        tap(app.buttons["Transcript"], in: app)
+        assertReader(app)
+        XCTAssertFalse(app.staticTexts["Reading only. Audio isn’t downloaded."].exists)
+        capture("Transcript from Now Playing")
     }
 }
 

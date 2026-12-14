@@ -89,7 +89,7 @@ bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"
 
 - [FixtureIsolationTests](../BetterPodcastsTests/FixtureIsolationTests.swift)
   expects zero blocked requests in normal operation. Its negative control supplies
-  an unknown URL to the feed client, artwork loader, background transfer, player
+  an unknown URL to the feed client, transcript client, artwork loader, background transfer, player
   and SwiftUI open action. Check for one denial each, no transfer or player item
   and a discarded link. Outside that control, any denial terminates the test app
   with only the service name. Keep new network paths behind the same checks.
@@ -419,6 +419,50 @@ host and channel roles, then check corrections and removals under the same GUID.
    dark appearance. Repeat offline on hardware with VoiceOver and Reduce
    Motion, listening for the role, show count and linked episode titles.
    Record guest results separately in [#29](https://github.com/johnymontana/better-podcasts/issues/29).
+
+## Publisher transcripts
+
+For [5A, #25](https://github.com/johnymontana/better-podcasts/issues/25),
+check [R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts)
+and [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
+Use the [app test command](../AGENTS.md#build-and-verify) on iPhone and iPad
+with both selectors, `-only-testing:BetterPodcastsTests/TranscriptRepositoryTests`
+and `-only-testing:BetterPodcastsUITests/TranscriptReaderTests`. Require at
+least one pass per class and zero failures. These run in the isolated CI target.
+
+1. Start with a new `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and
+   `BP_TEST_FEED=transcripts`. Open Discover → 99% Invisible →
+   Who Owns the Ocean? → Save text for offline reading. Confirm that audio
+   still says **Not downloaded**. For a transfer failure start a fresh library
+   with `BP_TEST_TRANSCRIPT=fail-once`, then tap **Retry**.
+2. Turn on Offline mode. Relaunch with the same UUID and `BP_TEST_FEED=offline`.
+   Open the episode and **Read transcript**. Compare the cover, serif title,
+   source, language, saved state, muted noninteractive times and body spacing
+   with the [Postcard reader](../DesignSpike/Previews/transcript.png).
+   Check dark appearance, accessibility text sizes, Reduce Motion and spoken
+   labels for time and text. Confirm **Remove saved text → Remove text**.
+   Reopen the episode and check the fallback notes.
+3. On a fresh library save English, download the fixture and play it. Open
+   Now Playing → Transcript. Replace with French. Reopen offline to check
+   the selected language. Delete text and confirm the same local file,
+   position and playlist membership. Test interrupted and oversized writes
+   in the temporary store. Inspect only test outcomes and synthetic captures.
+
+The original synthetic AAC has 440 Hz at 4–6 s and 880 Hz at 13–15 s.
+`FixtureAd.m4a` inserts a 660 Hz tone at 2–5 s and delays both cues by
+three seconds. Both have 30 s at 16 kHz, the same byte count and enclosure.
+The original has an empty M4A padding box. Redownload with `BP_TEST_AUDIO=ad`
+to get the variant. Only the original and the English WebVTT have a reviewed
+digest pair in [FixtureServices](../BetterPodcasts/Services/FixtureServices.swift).
+The French track is readable without alignment evidence. The reader has no
+seek buttons yet. [#26](https://github.com/johnymontana/better-podcasts/issues/26)
+owns seeking and search.
+
+Keep [#29](https://github.com/johnymontana/better-podcasts/issues/29) open
+for real publisher coverage, connected request measurement, low storage,
+protection after reboot, actual VoiceOver and disconnected hardware runs on
+both device families. Record the build, device, OS, connectivity and outcome.
+Keep publisher text and listening history out of evidence.
 
 ## Live publishers
 

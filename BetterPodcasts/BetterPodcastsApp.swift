@@ -122,6 +122,9 @@ extension View {
         .navigationDestination(for: DetailRoute<Episode>.self) { route in
             EpisodeView(episode: route.item)
         }
+        .navigationDestination(for: TranscriptRoute.self) { route in
+            TranscriptReader(episode: route.episode)
+        }
         .navigationDestination(for: GuestRoute.self) { route in
             GuestsView(person: route.id, topicID: route.topicID)
         }

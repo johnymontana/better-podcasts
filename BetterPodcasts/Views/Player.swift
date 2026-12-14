@@ -88,6 +88,11 @@ struct PlayerView: View {
                                 PlayerTimeline(player: player).id(player.seekSession).padding(.top, 16)
                                 transport.padding(.vertical, 18)
                                 footer(episode)
+                                NavigationLink(value: TranscriptRoute(episode: episode)) {
+                                    Label("Transcript", systemImage: "text.alignleft")
+                                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
+                                        .background(Color.seaGlass, in: Capsule())
+                                }.padding(.top, 8)
                                 if let until = player.sleepUntil {
                                     Label {
                                         Text("Pauses at \(until, style: .time)")

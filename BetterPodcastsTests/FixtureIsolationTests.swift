@@ -148,6 +148,9 @@ final class FixtureIsolationTests: XCTestCase {
         } catch let service as FixtureServices.Service {
             XCTAssertEqual(service, .feed)
         }
+        XCTAssertThrowsError(try spy.transcript(from: url)) { error in
+            XCTAssertEqual(error as? FixtureServices.Service, .transcript)
+        }
         let image = await ArtworkCache(services: services).image(for: show)
         XCTAssertNil(image)
         let (_, transfers) = try await openDownloads(services, catalog: JSONEncoder().encode([show]))
