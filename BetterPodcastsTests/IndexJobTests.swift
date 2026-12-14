@@ -124,6 +124,17 @@ final class IndexJobTests: EpisodeFixtureTests {
         XCTAssertEqual(Set(fallback), ["a", "b", "c", "d", "e"])
     }
 
+    func testOtherPassageKindCannotSuppressNotesBackfill() async throws {
+        let store = try await fill(temporaryStore())
+        let job = IndexJob(store: store, cap: 1)
+        _ = try await finish(job, job.start(selected: ["e"], manual: [], pinned: []))
+        // A transcript can match both the text and revision without supplying a notes hit.
+        try await store.db.write("MATCH (d:Passage {sourceID:'e'}) SET d.kind = 'transcript'")
+        try await SearchRepository(store: store).prepare()
+        let matches = try await search(store)
+        XCTAssertTrue(matches.contains("e"))
+    }
+
     func testRebuildCorrectionDeletionAndMissingDerivedData() async throws {
         let store = try await fill(temporaryStore())
         let job = IndexJob(store: store, cap: 2, batchSize: 1)

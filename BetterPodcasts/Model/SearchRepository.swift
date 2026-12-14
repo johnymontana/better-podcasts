@@ -4,14 +4,26 @@ import Relate
 struct SearchRepository: Sendable {
     let store: LibraryStore
 
-    // Keep bounded fallback text until the published passage takes over.
-    static let indexEpisode: Statement = """
-        SET e.searchTitleV1 = substring(coalesce(e.title, ''), 0, 512),
-            e.searchNotesV1 = CASE WHEN e.searchNotesV1 = '' AND EXISTS {
-                MATCH (owner:Player), (e)-[:HAS_PASSAGE]->(d:Passage {kind:'notes'})
-                WHERE d.revision = owner.notesRevision AND d.text = substring(e.summary, 0, 4096)
-            } THEN '' ELSE substring(coalesce(e.summary, ''), 0, 4096) END
+    private static let isPublishedNote: Statement = """
+        d.kind = 'notes' AND d.revision = owner.notesRevision AND d.text = substring(e.summary, 0, 4096)
         """
+
+    private static var hasPublishedNote: Statement {
+        get throws {
+            try "EXISTS { MATCH (owner:Player), (e)-[:HAS_PASSAGE]->(d:Passage) WHERE \(isPublishedNote) }"
+        }
+    }
+
+    // Keep bounded fallback text until the published passage takes over.
+    static var indexEpisode: Statement {
+        get throws {
+            try """
+            SET e.searchTitleV1 = substring(coalesce(e.title, ''), 0, 512),
+                e.searchNotesV1 = CASE WHEN e.searchNotesV1 = '' AND \(hasPublishedNote)
+                    THEN '' ELSE substring(coalesce(e.summary, ''), 0, 4096) END
+            """
+        }
+    }
 
     func prepare() async throws {
         try await store.db.write([
@@ -24,11 +36,8 @@ struct SearchRepository: Sendable {
         while true {
             try Task.checkCancellation()
             let rows = try await store.db.write("""
-                MATCH (s:Player), (e:Episode) WHERE e.searchTitleV1 IS NULL OR e.searchNotesV1 IS NULL
-                    OR (e.searchNotesV1 = '' AND e.summary <> '' AND NOT EXISTS {
-                        MATCH (e)-[:HAS_PASSAGE]->(d:Passage)
-                        WHERE d.revision = s.notesRevision AND d.text = substring(e.summary, 0, 4096)
-                    })
+                MATCH (e:Episode) WHERE e.searchTitleV1 IS NULL OR e.searchNotesV1 IS NULL
+                    OR (e.searchNotesV1 = '' AND e.summary <> '' AND NOT \(Self.hasPublishedNote))
                 WITH e LIMIT 128 \(Self.indexEpisode) RETURN e.id
                 """)
             if rows.count < 128 { break }
@@ -82,9 +91,8 @@ struct SearchRepository: Sendable {
             RETURN node AS e, score
             UNION ALL
             CALL db.index.fulltext.queryNodes('notes_v1', \(phrase)) YIELD node AS d, score
-            MATCH (state:Player), (e:Episode)-[:HAS_PASSAGE]->(d)
-            WHERE d.revision = state.notesRevision AND d.kind = 'notes'
-                AND d.text = substring(e.summary, 0, 4096)
+            MATCH (owner:Player), (e:Episode)-[:HAS_PASSAGE]->(d)
+            WHERE \(isPublishedNote)
             RETURN e, score
         }
         WITH e, max(score) AS score
