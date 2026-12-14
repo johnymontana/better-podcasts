@@ -249,3 +249,51 @@ Keep titles, media URLs, library files and listening history out of diagnostics.
 5. Repeat with larger text, VoiceOver, dark appearance and Reduce Motion. Check
    the spoken download, progress, cancel and remove actions. On both devices
    verify that the available count matches the files that actually play.
+
+## Offline artwork
+
+[3E · #17](https://github.com/johnymontana/better-podcasts/issues/17) covers
+[D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog),
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
+[ADR-0020](adr/0020-offline-artwork.md) describes the artwork key and retention rules.
+The same show ID and catalog artwork URL select one thumbnail up to 512 pixels
+across. The Offline cover count is separate from verified audio readiness.
+An unavailable cover leaves a title initial in the app and a headphones icon
+in the artwork supplied to system controls.
+
+~~~sh
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -parallel-testing-enabled NO test \
+  -only-testing:BetterPodcastsTests/OfflineArtworkTests \
+  -only-testing:BetterPodcastsUITests/ArtworkJourneyTests
+~~~
+
+Require nonzero counts and zero failures per selector. Repeat on iPad. The
+[unit tests](../BetterPodcastsTests/OfflineArtworkTests.swift) hold back the
+first image during a track change, inspect system metadata and count fixture
+requests. They also remove disposable files before reopening a prepared library.
+The [UI test](../BetterPodcastsUITests/NavigationTests.swift) uses the plain
+fixture cover with larger text. Compare Discover → [show](../DesignSpike/Previews/show.png),
+[Offline](../DesignSpike/Previews/offline.png) → On this device and the mini
+player → [Now Playing](../DesignSpike/Previews/player.png) with
+[Postcard](../DesignSpike/README.md#postcard-design-system).
+
+For [#18](https://github.com/johnymontana/better-podcasts/issues/18), repeat
+on a physical phone and tablet with a disposable library. Record build, device,
+OS, connectivity, counts and observed results. Keep media details and listening
+history out of traces and reports.
+
+1. On Wi-Fi, use Instruments to confirm an uncached cover makes a request.
+   Prepare two shows with distinct covers and put one episode in two prepared
+   playlists. Delete one list. Verify a single retained cover and playable audio.
+2. Enable Offline mode, wait for the paused status and cold launch with Wi-Fi
+   still available. Follow the route above. Lock the phone during playback and
+   rapidly switch between shows with the media controls. After each confirmed
+   start, match title and cover. Check for zero new image requests. Repeat in
+   Airplane Mode. Verify playback continues with one missing thumbnail.
+3. Back online, delay the first uncached cover with a slow connection and skip
+   to the next show before it arrives. Confirm no stale cover replaces the new
+   selection while locked. Repeat with dark appearance, larger text, VoiceOver
+   and Reduce Motion. Playback controls must remain usable in each case.

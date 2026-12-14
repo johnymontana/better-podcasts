@@ -67,9 +67,10 @@ final class FixtureServices: Sendable {
         return try Data(contentsOf: file(name, "xml"))
     }
 
-    func artwork(from url: URL) throws -> Data {
+    func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         starts.withLock { $0[.artwork, default: 0] += 1 }
         guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
+        if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }
 

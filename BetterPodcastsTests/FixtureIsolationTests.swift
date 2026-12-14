@@ -37,6 +37,7 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(Set(all.compactMap(\.databaseURL)).count, all.count)
         XCTAssertEqual(Set(all.map(\.downloadsDirectory)).count, all.count)
         XCTAssertEqual(Set(all.map(\.artworkDirectory)).count, all.count)
+        XCTAssertEqual(Set(all.map(\.pinnedArtworkDirectory)).count, all.count)
         XCTAssertEqual(Set(all.map(\.sessionID)).count, all.count)
         first.preferences.set(true, forKey: "fixtureMarker")
         let id = try XCTUnwrap(first.databaseURL?.deletingLastPathComponent().lastPathComponent)

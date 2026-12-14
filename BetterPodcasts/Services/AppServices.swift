@@ -9,12 +9,16 @@ struct AppServices: Sendable {
     let databaseURL: URL?
     let downloadsDirectory: URL
     let artworkDirectory: URL
+    var pinnedArtworkDirectory: URL {
+        downloadsDirectory.deletingLastPathComponent().appending(component: "PinnedArtwork", directoryHint: .isDirectory)
+    }
     let sessionID: String
     let catalogName: String
     private let artworkSession: URLSession
 
     #if DEBUG
     var fixtures: FixtureServices?
+    var artworkResponse: (@Sendable () async throws -> Data)?
     var retractPair = false
     #endif
 
@@ -74,9 +78,11 @@ struct AppServices: Sendable {
     func artworkData(from url: URL) async throws -> Data {
         try await policy.request {
             #if DEBUG
-            if let fixtures { return try fixtures.artwork(from: url) }
+            if let fixtures { return try await fixtures.artwork(from: url, response: artworkResponse) }
             #endif
-            return try await artworkSession.data(from: url).0
+            let (data, response) = try await artworkSession.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            return data
         }
     }
 }

@@ -234,10 +234,11 @@ private struct TripPanel: View {
                         var count = 0
                         for id in shows {
                             guard !Task.isCancelled else { return }
-                            if await ArtworkCache.shared.cachedCover(id) != nil { count += 1 }
+                            if let show = app.shows[id], await app.artwork.cachedCover(show) != nil { count += 1 }
                         }
-                        covers = count
+                        if !Task.isCancelled { covers = count }
                     }
+                    .id(app.artworkRevision)
             }
             if let plan {
                 Button("Remove pin", role: .destructive) { removing = true }.frame(minHeight: 44)

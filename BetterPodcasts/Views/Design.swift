@@ -36,53 +36,18 @@ struct PostcardTitle: View {
     }
 }
 
-actor ArtworkCache {
-    static let shared = ArtworkCache()
-    private let images = NSCache<NSURL, UIImage>()
-    private let services: AppServices
-
-    init(services: AppServices = .current) {
-        self.services = services
-        images.totalCostLimit = 36 * 1024 * 1024
-        try? FileManager.default.createDirectory(at: services.artworkDirectory, withIntermediateDirectories: true)
-    }
-
-    func cachedCover(_ id: String) -> UIImage? {
-        let file = services.artworkDirectory.appending(component: id)
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return UIImage(data: data)
-    }
-
-    func image(for podcast: Podcast) async -> UIImage? {
-        let url = podcast.artwork
-        if let cached = images.object(forKey: url as NSURL) { return cached }
-        let file = services.artworkDirectory.appending(component: podcast.id)
-        let image: UIImage
-        if let cached = cachedCover(podcast.id) {
-            image = cached
-        } else {
-            guard let data = try? await services.artworkData(from: url),
-                  let result = UIImage(data: data) else { return nil }
-            image = result
-            try? data.write(to: file, options: .atomic)
-        }
-        let prepared = await image.byPreparingForDisplay() ?? image
-        images.setObject(prepared, forKey: url as NSURL, cost: Int(image.size.width * image.size.height) * 4)
-        return prepared
-    }
-}
-
 struct Cover: View {
+    @Environment(AppModel.self) private var app
     let show: Podcast
     var radius: CGFloat = 14
-    @State private var artwork: UIImage?
+    @State private var artwork: (show: Podcast, image: UIImage)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Color.clear.aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let artwork {
-                    Image(uiImage: artwork).resizable().scaledToFill()
+                if let artwork, artwork.show == show {
+                    Image(uiImage: artwork.image).resizable().scaledToFill()
                 } else {
                     ZStack {
                         Color.lagoon.opacity(0.13)
@@ -92,10 +57,9 @@ struct Cover: View {
             }
             .clipShape(shape)
             .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.7) }
-            .task(id: show.artwork) {
-                artwork = nil
-                let image = await ArtworkCache.shared.image(for: show)
-                if !Task.isCancelled { artwork = image }
+            .task(id: show) {
+                let image = await app.artwork.image(for: show)
+                if !Task.isCancelled { artwork = image.map { (show, $0) } }
             }
             .accessibilityHidden(true)
     }

@@ -1088,6 +1088,50 @@ final class DiscoveryJourneyTests: XCTestCase {
 }
 
 @MainActor
+final class ArtworkJourneyTests: XCTestCase {
+    func testPreparedCoverAfterOfflineRelaunch() {
+        let app = openDiscover(feed: "normal")
+        app.buttons["show.1050462261"].tap()
+        tap(app.buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Play Last"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 of 1 covers cached'"))
+            .firstMatch.waitForExistence(timeout: 5))
+        app.swipeUp()
+        capture("Prepared cover in On this device")
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        let show = app.buttons["show.1050462261"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        capture("Offline Discover")
+        tap(show, in: app)
+        XCTAssertTrue(app.buttons["Follow"].waitForExistence(timeout: 5))
+        capture("Offline show")
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        tap(app.buttons["Play Morning ferry"], in: app)
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 6))
+        XCTAssertTrue(mini.label.contains("Morning ferry"))
+        capture("On this device and mini player")
+        mini.tap()
+        let play = app.buttons["Player play or pause"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(play.label, "Pause")
+        capture("Offline Now Playing")
+        tap(play, in: app)
+        XCTAssertEqual(play.label, "Play")
+    }
+}
+
+@MainActor
 final class TripJourneyTests: XCTestCase {
     func testCancelPendingQueueAtLargeText() {
         let app = openDiscover(largeText: true, feed: "normal", download: "hanging")

@@ -32,6 +32,7 @@ final class Playback {
     private var resumeAfterInterruption = false
     private var lastSave = Date.distantPast
     private var pendingSeek: UUID?
+    let artworkCache: ArtworkCache
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
     private let sleep: @MainActor (Duration) async throws -> Void
@@ -48,6 +49,7 @@ final class Playback {
          sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.sleep = sleep
         self.services = services
+        artworkCache = ArtworkCache(services: services)
         self.player = player
         #if DEBUG
         if services.databaseURL != nil { player.isMuted = true }
@@ -104,6 +106,8 @@ final class Playback {
         guard autoplay else {
             setSleepTimer(minutes: nil)
             // Restoring on launch is metadata-only, even for a verified download.
+            artworkTask?.cancel()
+            artwork = nil
             unload()
             self.episode = episode
             self.show = show
@@ -198,12 +202,12 @@ final class Playback {
         lastSave = .now
         artworkTask?.cancel()
         artwork = nil
-        loadArtwork(pending.show.artwork)
+        loadArtwork(pending.show, episodeID: pending.episode.id)
         onStart?(pending.id, .started)
     }
 
     func stopRemoteWork() {
-        artworkTask?.cancel()
+        // NetworkPolicy cancels the shared fetch. A local cover can still finish.
         if let attempt, attempt.localURL == nil {
             player.currentItem?.asset.cancelLoading()
             cancelStart()
@@ -225,6 +229,7 @@ final class Playback {
         episode = nil
         show = nil
         artworkTask?.cancel()
+        artwork = nil
         setSleepTimer(minutes: nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
@@ -530,11 +535,11 @@ final class Playback {
         remoteTargets.append((command, token))
     }
 
-    private func loadArtwork(_ url: URL) {
-        guard services.policy.allowsNetwork else { return }
-        artworkTask = Task { [weak self, services] in
-            guard let data = try? await services.artworkData(from: url), !Task.isCancelled,
-                  let image = UIImage(data: data), let self else { return }
+    private func loadArtwork(_ show: Podcast, episodeID: String) {
+        artworkTask = Task { [weak self, artworkCache] in
+            let cover = await artworkCache.image(for: show)
+            guard !Task.isCancelled, let self, self.episode?.id == episodeID, self.show == show,
+                  let image = cover ?? UIImage(systemName: "headphones") else { return }
             self.artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
             self.updateNowPlaying()
         }
