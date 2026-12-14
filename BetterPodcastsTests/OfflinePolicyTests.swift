@@ -5,8 +5,8 @@ import XCTest
 @testable import BetterPodcasts
 
 @MainActor
-final class OfflinePolicyTests: XCTestCase {
-    private func services(holding: Bool = false) -> AppServices {
+extension XCTestCase {
+    func offlineServices(holding: Bool = false) -> AppServices {
         let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString,
                                                  "BP_TEST_DOWNLOAD": holding ? "hanging" : "normal"])
         addTeardownBlock {
@@ -16,18 +16,21 @@ final class OfflinePolicyTests: XCTestCase {
         return services
     }
 
+    func waitUntilOffline(_ app: AppModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while app.policy.state == .stopping, .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.policy.state, .offline)
+    }
+}
+
+@MainActor
+final class OfflinePolicyTests: XCTestCase {
     private func interrupt(_ type: AVAudioSession.InterruptionType) {
         NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(), userInfo: [
                 AVAudioSessionInterruptionTypeKey: type.rawValue,
                 AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
             ])
-    }
-
-    private func waitUntilOffline(_ app: AppModel) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while app.policy.state == .stopping, .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(app.policy.state, .offline)
     }
 
     private func prepare(_ services: AppServices, episode: Episode) async throws -> Library {
@@ -46,7 +49,7 @@ final class OfflinePolicyTests: XCTestCase {
     }
 
     func testColdLaunchWithPausedRemoteAndStaleRunningTask() async throws {
-        let first = services()
+        let first = offlineServices()
         let seed = try await EpisodeRepository.Seed.bundled(services: first)
         let episode = try XCTUnwrap(seed?.episodes.first)
         let prior = try await prepare(first, episode: episode)
@@ -99,7 +102,7 @@ final class OfflinePolicyTests: XCTestCase {
     }
 
     func testTransitionWaitsForLateFeedWithoutChangingPublisherStatus() async throws {
-        let services = services()
+        let services = offlineServices()
         let app = AppModel(services: services)
         await app.load()
         let repository = try XCTUnwrap(app.episodes)
@@ -145,7 +148,7 @@ final class OfflinePolicyTests: XCTestCase {
     }
 
     func testOnlyEligibleTransfersResumeAndCanceledCallbacksStayCanceled() async throws {
-        let services = services(holding: true)
+        let services = offlineServices(holding: true)
         let app = AppModel(services: services)
         await app.load()
         let fixtures = try XCTUnwrap(services.fixtures)
@@ -177,13 +180,14 @@ final class OfflinePolicyTests: XCTestCase {
     }
 
     func testInterruptedStreamStopsAndVerifiedPlaybackContinues() async throws {
-        let services = services()
+        let services = offlineServices()
         let app = AppModel(services: services)
         await app.load()
         let seed = try await EpisodeRepository.Seed.bundled(services: services)
         let episode = try XCTUnwrap(seed?.episodes.first)
         let fixtures = try XCTUnwrap(services.fixtures)
         XCTAssertTrue(app.play(episode))
+        try await waitForPlayback(app.player)
         app.player.seek(to: 7)
         interrupt(.began)
         XCTAssertFalse(app.player.isPlaying)
@@ -202,6 +206,7 @@ final class OfflinePolicyTests: XCTestCase {
         await app.downloads.waitForIdle()
         XCTAssertNotNil(app.downloads.localURL(for: episode))
         app.player.play()
+        try await waitForPlayback(app.player)
         XCTAssertTrue(app.player.isPlaying)
         app.setOffline(true)
         try await waitUntilOffline(app)

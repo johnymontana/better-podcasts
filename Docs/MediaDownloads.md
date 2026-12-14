@@ -88,6 +88,48 @@ states and the recovery actions, and Reduce Motion.
    stays paused. Check explicit playback, then repeat with **Turn off and
    download**. Relaunch disconnected and verify the resulting file plays.
 
+## Queue recovery
+
+[3C · #15](https://github.com/johnymontana/better-podcasts/issues/15) protects
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
+[ADR-0013](adr/0013-confirmed-playback.md) ties queue advancement to actual
+playback after the resume seek. Compare [Postcard Library](../DesignSpike/Previews/library.png)
+and [Now Playing](../DesignSpike/Previews/player.png) with the production
+route Offline → Offline mode → Library → Up Next. Use the missing second
+episode in place of the prototype’s “Who Owns the Ocean?”.
+
+~~~sh
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -parallel-testing-enabled NO test \
+  -only-testing:BetterPodcastsTests/PlaybackStartTests \
+  -only-testing:BetterPodcastsUITests/QueueRecoveryTests
+~~~
+
+Require both test classes to run and pass. The unit tests checkpoint and
+reopen real temporary libraries after failures, cancellations, a retry,
+reordering and completion. The UI test uses a fresh UUID, baseline local
+clips 1 and 3, and a missing clip 2. Its fixture refuses any stream request
+with `BP_TEST_FORBID_STREAMING=1`. Retry should preserve the queue while
+clip 2 is missing. Skip should move to clip 3. Downloading the missing file
+requires an explicit return online. Press Play again to listen.
+
+For [#18](https://github.com/johnymontana/better-podcasts/issues/18) repeat on
+physical iPhone and iPad. Record build, OS, connectivity and observed results
+without retaining media details or listening data.
+
+1. Prepare three queued episodes with only the first and third downloaded.
+   Seek into the first, pause, reorder twice and relaunch in Airplane Mode.
+   Verify the position and exact order before resuming.
+2. Let the first item finish as you press Next on the lock screen. Confirm
+   one completion and one recovery prompt, no new history entry and both
+   remaining items in place. Skip once, interrupt playback, then resume.
+3. Repeat on a connected device with Offline mode enabled. Check for zero
+   remote player starts. Restore a temporarily inaccessible file and choose
+   Retry. Expect one start at its prior position. Check larger text, VoiceOver
+   action labels, Reduce Motion and dark appearance on both devices.
+
 ## Physical release check
 
 Assign this run to [#18](https://github.com/johnymontana/better-podcasts/issues/18).

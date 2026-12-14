@@ -124,16 +124,31 @@ extension View {
     }
 
     func errorAlert(_ app: AppModel) -> some View {
-        alert("Not downloaded", isPresented: Binding(
-            get: { app.missingDownload != nil }, set: { if !$0 { app.missingDownload = nil } }),
-              presenting: app.missingDownload) { episode in
-            Button("Turn off and download") {
-                app.setOffline(false)
-                app.download(episode)
-            }.disabled(app.policy.state == .stopping)
-            Button("Stay offline", role: .cancel) {}
+        alert(app.playbackError == nil ? "Not downloaded" : "Playback stopped", isPresented: Binding(
+            get: { app.missingDownload != nil || app.playbackError != nil }, set: { _ in }),
+              presenting: app.missingDownload ?? app.failedStart?.episode) { episode in
+            if app.failedStart != nil {
+                Button("Retry") { app.retryPlayback() }
+                if app.canSkipFailure {
+                    Button("Skip") { app.skipFailedPlayback() }
+                }
+            }
+            if app.missingDownload != nil {
+                Button("Turn off and download") {
+                    app.dismissPlaybackFailure()
+                    app.setOffline(false)
+                    app.download(episode)
+                }.disabled(app.policy.state == .stopping)
+            }
+            Button(app.missingDownload == nil ? "Cancel" : "Stay offline", role: .cancel) {
+                app.dismissPlaybackFailure()
+            }
         } message: { episode in
-            Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it.")
+            if let error = app.playbackError {
+                Text("“\(episode.title)” couldn’t play. Your place is saved. \(error)")
+            } else {
+                Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it.")
+            }
         }
         .alert("Changes weren’t saved", isPresented: Binding(
             get: { app.saveFailed }, set: { _ in })

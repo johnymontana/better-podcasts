@@ -70,6 +70,7 @@ final class LaunchBaselineTests: XCTestCase {
             let playback = Playback(player: player, services: services)
             defer { playback.pause() }
             playback.start(clip, show: show, localURL: nil, from: 0)
+            try await waitForPlayback(playback)
             let deadline = ContinuousClock.now + .seconds(10)
             while playback.position < 0.4, playback.isPlaying, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(50))

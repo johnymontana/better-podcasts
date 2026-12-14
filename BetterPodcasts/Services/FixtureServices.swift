@@ -72,6 +72,9 @@ final class FixtureServices: Sendable {
 
     func audio(from url: URL, for service: Service) throws -> URL {
         starts.withLock { $0[service, default: 0] += 1 }
+        if service == .playerItem, ProcessInfo.processInfo.environment["BP_TEST_FORBID_STREAMING"] == "1" {
+            throw deny(service)
+        }
         guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
         return try file("FixtureClip", "m4a")
     }
