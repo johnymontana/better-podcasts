@@ -50,6 +50,17 @@ jobs:
       - name: Require discovery regressions and report keyword timings
         if: matrix.scheme == 'BetterPodcasts'
         run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --discovery
+      - name: Require the offline search benchmark
+        if: ${{ !cancelled() && matrix.scheme == 'BetterPodcasts' }}
+        run: bash scripts/ci/export-search.sh "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" "$RUNNER_TEMP/search-baseline.json"
+      - name: Save judged search results
+        if: ${{ !cancelled() && matrix.scheme == 'BetterPodcasts' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: search-baseline
+          path: ${{ runner.temp }}/search-baseline.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Report counts, failures and skips
         if: '!cancelled()'
         run: |
