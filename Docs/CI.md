@@ -435,6 +435,39 @@ For [2E · #12](https://github.com/johnymontana/better-podcasts/issues/12), see 
 assertions, large-text journey and keyword p95 measurements. The
 [hardware checks](DiscoveryChecks.md#hardware-checks-for-18) remain with #18.
 
+## Similar episodes
+
+For [4D · #22](https://github.com/johnymontana/better-podcasts/issues/22), run
+the [production command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/SimilarEpisodeTests -only-testing:BetterPodcastsUITests/SimilarityJourneyTests`.
+Require a nonzero count for each and no failures. The isolated PR lane checks
+both UI journeys. Compare [Postcard](../DesignSpike/README.md#postcard-design-system)
+with `-preview episode` on iPhone and iPad. Production opens the suggestions
+on a separate screen to make room for the [Search filters](#manual-episode-filters).
+[ADR-0026](adr/0026-similar-episodes.md) describes the local evidence.
+
+1. Start with fresh [fixtures](#isolated-player-tests), `BP_TEST_DISCUSSION=pair`,
+   `BP_TEST_MODEL=disabled` and normal feeds. Download Crossing the bay from
+   Hardcore History. Enable Offline mode and relaunch the same library with
+   `BP_TEST_FEED=offline`, `BP_TEST_FORBID_STREAMING=1` and `BP_TEST_REQUEST_COUNTS=1`.
+2. For [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea), open
+   Morning ferry → More like this. Enter **crossing**, choose On this device
+   and History, then in Filters require shared recommendations with Acquired
+   and unfinished episodes. Check the two supporters. Open item 50876509 and
+   return. Expect the same restrictions, phrase and download.
+3. For [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline), play
+   and pause the result. Remove the file in Offline. Return to the suggestions
+   and verify the empty state. Choose Search all results. Confirm Listing only,
+   no playback, Offline mode still enabled and zero fixture requests in Filters.
+4. Repeat from the episode’s ellipsis at accessibility large with dark appearance,
+   VoiceOver and Reduce Motion. Check the reason, download status and Play label.
+   For a topic example, launch a fresh baseline library with
+   `BP_TEST_MODE=baseline` and `BP_TEST_FEED=offline`. Open Acquired’s first local
+   episode and expand Shared topic. Expect Business and show-level evidence.
+   Verify actual disconnection and spoken labels on hardware for
+   [#18](https://github.com/johnymontana/better-podcasts/issues/18). Semantic
+   ranking stays in evaluation for [#24](https://github.com/johnymontana/better-podcasts/issues/24).
+
 ## Verified guests
 
 For [5D](https://github.com/johnymontana/better-podcasts/issues/28) and

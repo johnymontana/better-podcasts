@@ -1,10 +1,21 @@
 import SwiftUI
 
+struct SimilarRoute: Hashable {
+    let episode: Episode
+}
+
 struct SearchView: View {
     @Environment(AppModel.self) private var app
-    @State private var query = SearchRepository.Query()
+    let seed: Episode?
+    @State private var query: SearchRepository.Query
     @State private var editing = false
     @State private var appliedTerm: String?
+    @State private var ranking = AppModel.RankedSearch()
+
+    init(seed: Episode? = nil) {
+        self.seed = seed
+        _query = State(initialValue: .init(seedShowID: seed?.showID, seedEpisodeID: seed?.id))
+    }
 
     private var summary: String {
         var labels = query.topicIDs.sorted().map { id in
@@ -25,16 +36,21 @@ struct SearchView: View {
     private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var questionShow: Podcast? {
-        guard term.hasSuffix("?") else { return nil }
+        guard seed == nil, term.hasSuffix("?") else { return nil }
         return app.catalog.first { question(for: $0).localizedCaseInsensitiveCompare(term) == .orderedSame }
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PostcardTitle(title: "Search")
-                SearchField(text: $query.term, prompt: "Shows, episodes, comments")
-                if appliedTerm != term && SearchIntent.recognizes(term) {
+                if let seed {
+                    Text(seed.title).font(.beach(.title)).accessibilityAddTraits(.isHeader)
+                    SearchField(text: $query.term, prompt: "Filter similar episodes")
+                } else {
+                    PostcardTitle(title: "Search")
+                    SearchField(text: $query.term, prompt: "Shows, episodes, comments")
+                }
+                if seed == nil, appliedTerm != term && SearchIntent.recognizes(term) {
                     IntentReview(controls: query) { filters in
                         appliedTerm = filters.term
                         query = filters
@@ -50,7 +66,9 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.interactively)
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle(seed == nil ? "" : "More like this")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(seed == nil ? .hidden : .visible, for: .navigationBar)
         .onChange(of: term) { if appliedTerm != term { appliedTerm = nil } }
         .sheet(isPresented: $editing) { EpisodeFilters(query: $query) }
     }
@@ -76,15 +94,15 @@ struct SearchView: View {
             }
             Spacer()
             if !summary.isEmpty {
-                Button("Clear filters") { query = .init(term: query.term) }
+                Button("Clear filters") { query = .init(term: query.term, seedEpisodeID: seed?.id) }
             }
         }
         .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         if !summary.isEmpty {
             Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
         }
-        AnswerPreference()
-        if term.isEmpty && summary.isEmpty {
+        if seed == nil { AnswerPreference() }
+        if seed == nil && term.isEmpty && summary.isEmpty {
             if let show = app.catalog.featured.first {
                 suggestion(question(for: show), icon: "bubble.left.and.bubble.right")
             }
@@ -107,12 +125,12 @@ struct SearchView: View {
     }
 
     private var episodeOnly: Bool {
-        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil || query.showID != nil
+        seed != nil || query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil || query.showID != nil
             || query.topicIDs.count > 1 || (term.isEmpty && !query.topicIDs.isEmpty)
     }
 
     private func results(show: Podcast? = nil, hasGuests: Bool = false) -> some View {
-        SearchResults(query: $query, term: show?.title ?? term, question: show == nil ? nil : term,
+        SearchResults(query: $query, ranking: ranking, term: show?.title ?? term, question: show == nil ? nil : term,
                       episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(app.snapshot?.id).id(app.feedRevision)
@@ -222,6 +240,7 @@ private struct SearchResults: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @Binding var query: SearchRepository.Query
+    let ranking: AppModel.RankedSearch
     let term: String
     let question: String?
     private var topicID: String? { query.topicIDs.first }
@@ -265,8 +284,15 @@ private struct SearchResults: View {
             if !page.episodes.isEmpty {
                 heading("Episodes")
                 ForEach(page.episodes) { hit in
-                    if !query.localOnly || app.downloads.localURL(for: hit.episode) != nil {
-                        episode(hit)
+                    let local = app.downloads.localURL(for: hit.episode) != nil
+                    if !query.localOnly || local {
+                        HStack {
+                            episode(hit, local: local)
+                            if query.seedEpisodeID != nil && local {
+                                PlayButton(episode: hit.episode, localOnly: true)
+                            }
+                        }
+                        if let match = hit.sharedTopic { sharedTopic(match) }
                         if let seed = query.seedShowID, let show = app.shows[seed],
                            let other = app.shows[hit.episode.showID], !hit.supporters.isEmpty {
                             SupporterEvidence(show: show, other: other, supporters: hit.supporters)
@@ -320,8 +346,9 @@ private struct SearchResults: View {
             do {
                 if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
                 if episodeOnly {
-                    let hits = try await repository.ranked(query, library: app.library,
-                                                           downloads: app.downloads, limit: size + 1)
+                    let hits = try await ranking.run(query) { bounded in
+                        try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
+                    }
                     try Task.checkCancellation()
                     page.episodes = Array(hits.prefix(size))
                     hasMore = hits.count > size
@@ -351,15 +378,28 @@ private struct SearchResults: View {
         Text(text).font(.beach(.title2)).accessibilityAddTraits(.isHeader)
     }
 
-    private func episode(_ hit: SearchRepository.EpisodeHit) -> some View {
+    private func sharedTopic(_ match: SearchRepository.SharedTopic) -> some View {
+        DisclosureGroup {
+            Text(match.origin.inherited ? "Starting episode · Show topic" : "Starting episode · Publisher tag")
+            Text(match.inherited ? "Suggested episode · Show topic" : "Suggested episode · Publisher tag")
+        } label: {
+            Label("Shared topic · \(match.origin.topic.label)", systemImage: "tag")
+                .fontWeight(.semibold).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+        }
+        .font(.subheadline)
+    }
+
+    private func episode(_ hit: SearchRepository.EpisodeHit, local: Bool) -> some View {
         let item = hit.episode
-        let local = app.downloads.localURL(for: item) != nil
         return NavigationLink(value: DetailRoute(item)) {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.title).font(.headline)
                     if let show = app.shows[item.showID] { Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk) }
                     EpisodeFacts(episode: item).font(.caption)
+                    if let reason = hit.recommendationReason {
+                        Text(reason).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                    }
                     if let snippet = hit.snippet { Text(snippet).font(.subheadline) }
                     Label(local ? "Audio on this device" : "Listing only", systemImage: local ? "checkmark.circle" : "doc.text")
                         .font(.footnote.weight(.medium)).foregroundStyle(local ? Color.lagoon : Color.mutedInk)
@@ -371,5 +411,12 @@ private struct SearchResults: View {
         }
         .multilineTextAlignment(.leading).buttonStyle(.plain)
         .accessibilityIdentifier("episode." + hit.id)
+    }
+}
+
+extension SearchRepository.EpisodeHit {
+    var recommendationReason: String? {
+        guard !supporters.isEmpty else { return nil }
+        return SupporterEvidence.reason(supporters.count)
     }
 }

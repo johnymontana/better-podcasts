@@ -233,9 +233,7 @@ struct RecommendedShows: View {
                 }
                 ForEach(results) { result in
                     if let other = app.shows[result.id] {
-                        let count = result.supporters.count
-                        let reason = count == 1 ? "1 person recommended both" : "\(count) people recommended both"
-                        DiscussionShowLink(show: other, detail: reason)
+                        DiscussionShowLink(show: other, detail: SupporterEvidence.reason(result.supporters.count))
                             .accessibilityIdentifier("recommended." + other.id)
                         SupporterEvidence(show: show, other: other, supporters: result.supporters)
                     }
@@ -276,6 +274,10 @@ struct SupporterEvidence: View {
                 .foregroundStyle(Color.lagoon)
                 .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
         }
+    }
+
+    nonisolated static func reason(_ count: Int) -> String {
+        count == 1 ? "1 person recommended both shows" : "\(count) people recommended both shows"
     }
 
     private func evidence(for supporter: DiscussionRepository.Supporter) -> some View {
