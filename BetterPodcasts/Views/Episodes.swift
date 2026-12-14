@@ -52,16 +52,7 @@ struct ShowView: View {
                 }
                 FollowButton(show: show).font(.headline)
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
-                Link(destination: show.discussion) {
-                    HStack(spacing: 8) {
-                        Text("Y").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 21, height: 21).background(.orange, in: RoundedRectangle(cornerRadius: 4))
-                        Text("Read the Hacker News discussion").font(.subheadline.weight(.medium))
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.footnote)
-                    }.padding(12).foregroundStyle(.primary)
-                        .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 13))
-                }
+                DiscussionSource(show: show)
                 let controls = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                     : AnyLayout(HStackLayout())
@@ -440,6 +431,7 @@ struct EpisodeView: View {
                 Text(episode.summary.isEmpty ? "No description available." : episode.summary)
                     .lineSpacing(3).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let show { DiscussionSource(show: show, episodeID: episode.id) }
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)

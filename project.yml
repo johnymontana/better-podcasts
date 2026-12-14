@@ -23,6 +23,7 @@ targets:
         excludes: [Info.plist]
       - path: StarterCatalog/StarterCatalog.json
       - path: StarterCatalog/StarterManifest.json
+      - path: Data/Discussion/2026-12-14/seed.json
     dependencies:
       - package: relate
         product: Relate

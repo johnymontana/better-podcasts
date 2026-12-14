@@ -230,7 +230,7 @@ private struct CatalogGrid: View {
                     Label("List", systemImage: "list.bullet").tag(true)
                 }
                 Divider()
-                Link("View Ask HN discussion", destination: URL(string: "https://news.ycombinator.com/item?id=50876124")!)
+                Link("View Ask HN discussion", destination: Podcast.discussionURL(DiscussionRepository.story))
             } label: {
                 Image(systemName: "slider.horizontal.3")
             }.accessibilityLabel("Sort and layout")
