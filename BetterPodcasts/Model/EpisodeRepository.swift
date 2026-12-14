@@ -30,6 +30,9 @@ struct EpisodeRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed? {
+            #if DEBUG
+            if services.fixtures?.isBaseline == true { return try BaselineFixture.seed() }
+            #endif
             struct Manifest: Decodable { let outputSHA256: String }
             let prefix = services.catalogName == "Catalog" ? "Starter" : "FixtureStarter"
             guard let catalog = Bundle.main.url(forResource: prefix + "Catalog", withExtension: "json"),

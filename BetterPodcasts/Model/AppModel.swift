@@ -82,7 +82,12 @@ final class AppModel {
     }
 
     @concurrent
-    private static func catalogData(at url: URL) async throws -> Data { try Data(contentsOf: url) }
+    private static func catalogData(at url: URL) async throws -> Data {
+        #if DEBUG
+        if AppServices.current.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
+        #endif
+        return try Data(contentsOf: url)
+    }
 
     func prepareDiscussion() async {
         guard let store else { return }

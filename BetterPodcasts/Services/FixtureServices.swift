@@ -14,11 +14,13 @@ final class FixtureServices: Sendable {
         case normal, topics, malformed, slow(Duration), offline
     }
 
+    let isBaseline: Bool
     private let attempts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
+    init(isBaseline: Bool = false, onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
+        self.isBaseline = isBaseline
         self.onBlocked = onBlocked
     }
 
@@ -39,7 +41,10 @@ final class FixtureServices: Sendable {
         switch url.absoluteString {
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
         case "https://fixtures.invalid/atom.xml": name = "FixtureAtom"
-        default: throw deny(.feed)
+        default:
+            guard isBaseline, try BaselineFixture.shows().contains(where: { $0.feed == url })
+            else { throw deny(.feed) }
+            name = "FixtureRSS"
         }
         try Task.checkCancellation()
         switch response {

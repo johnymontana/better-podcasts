@@ -27,7 +27,7 @@ struct AppServices: Sendable {
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             let live = environment["BP_TEST_MODE"] == "live"
-            fixtures = live ? nil : FixtureServices()
+            fixtures = live ? nil : FixtureServices(isBaseline: environment["BP_TEST_MODE"] == "baseline")
             catalogName = live ? "Catalog" : "FixtureCatalog"
             artworkSession = URLSession(configuration: .ephemeral)
             return
