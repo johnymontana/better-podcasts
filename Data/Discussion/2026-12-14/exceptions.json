@@ -1,0 +1,388 @@
+{
+  "catalogReview": [
+    {
+      "post": 50881146,
+      "show": "120315823"
+    },
+    {
+      "post": 50883070,
+      "show": "1042631089"
+    },
+    {
+      "post": 50888791,
+      "show": "1545953110"
+    },
+    {
+      "post": 50877239,
+      "show": "842818711"
+    },
+    {
+      "post": 50882426,
+      "show": "1056312052"
+    },
+    {
+      "post": 50885102,
+      "show": "6831799358"
+    },
+    {
+      "post": 50887601,
+      "show": "1677842672"
+    },
+    {
+      "post": 50887799,
+      "show": "1754592060"
+    },
+    {
+      "post": 50888069,
+      "show": "1836497887"
+    },
+    {
+      "post": 50888196,
+      "show": "1547740313"
+    }
+  ],
+  "exclusions": [
+    {
+      "post": 50876124,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 96
+    },
+    {
+      "post": 50876629,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 73
+    },
+    {
+      "post": 50876656,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 38
+    },
+    {
+      "post": 50877028,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 4
+    },
+    {
+      "post": 50877198,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50877239,
+      "reason": "network-or-show",
+      "show": "842818711",
+      "start": 18
+    },
+    {
+      "post": 50877348,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 57
+    },
+    {
+      "post": 50877348,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 136
+    },
+    {
+      "post": 50879558,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50879774,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 74
+    },
+    {
+      "post": 50879778,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50879786,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 11
+    },
+    {
+      "post": 50880012,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 392
+    },
+    {
+      "post": 50880153,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 71
+    },
+    {
+      "post": 50880168,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 260
+    },
+    {
+      "post": 50880627,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50881146,
+      "reason": "interview-only",
+      "show": "120315823",
+      "start": 302
+    },
+    {
+      "post": 50881310,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 76
+    },
+    {
+      "post": 50881968,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50881976,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50882105,
+      "reason": "ambiguous-plural",
+      "show": "1777363835",
+      "start": 13
+    },
+    {
+      "post": 50882350,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 528
+    },
+    {
+      "post": 50882395,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 5
+    },
+    {
+      "post": 50882426,
+      "reason": "short-name",
+      "show": "1056312052",
+      "start": 8
+    },
+    {
+      "post": 50882488,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50882726,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50882726,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 114
+    },
+    {
+      "post": 50882726,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 289
+    },
+    {
+      "post": 50882726,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 352
+    },
+    {
+      "post": 50883046,
+      "reason": "host-only",
+      "show": "173001861",
+      "start": 231
+    },
+    {
+      "post": 50883046,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 704
+    },
+    {
+      "post": 50883046,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 971
+    },
+    {
+      "post": 50883070,
+      "reason": "host-only",
+      "show": "1042631089",
+      "start": 153
+    },
+    {
+      "post": 50883912,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 372
+    },
+    {
+      "post": 50884112,
+      "reason": "host-only",
+      "show": "1515786216",
+      "start": 57
+    },
+    {
+      "post": 50884181,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 232
+    },
+    {
+      "post": 50884491,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 39
+    },
+    {
+      "post": 50884639,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 25
+    },
+    {
+      "post": 50884831,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 54
+    },
+    {
+      "post": 50884990,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 1
+    },
+    {
+      "post": 50885102,
+      "reason": "self-promotion",
+      "show": "6831799358",
+      "start": 239
+    },
+    {
+      "post": 50885918,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 0
+    },
+    {
+      "post": 50886000,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 972
+    },
+    {
+      "post": 50886976,
+      "reason": "host-only",
+      "show": "1515786216",
+      "start": 7
+    },
+    {
+      "post": 50887601,
+      "reason": "host-only",
+      "show": "1677842672",
+      "start": 312
+    },
+    {
+      "post": 50887799,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 52
+    },
+    {
+      "post": 50887799,
+      "reason": "host-spelling",
+      "show": "1754592060",
+      "start": 485
+    },
+    {
+      "post": 50887799,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 542
+    },
+    {
+      "post": 50887799,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 558
+    },
+    {
+      "post": 50887799,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 1327
+    },
+    {
+      "post": 50887893,
+      "reason": "unresolved-or-outside-catalog",
+      "show": null,
+      "start": 29
+    },
+    {
+      "post": 50888069,
+      "reason": "host-or-title",
+      "show": "1836497887",
+      "start": 0
+    },
+    {
+      "post": 50888196,
+      "reason": "host-or-title",
+      "show": "1547740313",
+      "start": 50
+    },
+    {
+      "post": 50888370,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 231
+    },
+    {
+      "post": 50888662,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 33
+    },
+    {
+      "post": 50888779,
+      "reason": "series-or-episode",
+      "show": "1561990291",
+      "start": 1037
+    },
+    {
+      "post": 50888791,
+      "reason": "host-only",
+      "show": "1545953110",
+      "start": 15
+    }
+  ]
+}

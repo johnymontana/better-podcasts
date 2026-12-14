@@ -1,0 +1,28 @@
+{
+  "catalogReview": [
+    {
+      "post": 50880143,
+      "show": "430333725"
+    }
+  ],
+  "exclusions": [
+    {
+      "post": 50877348,
+      "reason": "independent-evidence-required",
+      "show": null,
+      "start": 21
+    },
+    {
+      "post": 14,
+      "reason": "absent-author",
+      "show": "1050462261",
+      "start": 0
+    },
+    {
+      "post": 16,
+      "reason": "unknown-alias",
+      "show": null,
+      "start": 0
+    }
+  ]
+}

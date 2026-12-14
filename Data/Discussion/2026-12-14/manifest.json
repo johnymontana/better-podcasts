@@ -1,0 +1,25 @@
+{
+  "catalogSHA256": "730bb38927c0440947402b88d516713274770bf625c78cd123f480c0ed344d4b",
+  "catalogShows": 324,
+  "commentPositions": 454,
+  "distinctAuthors": 357,
+  "outputs": {
+    "exceptions.json": "1153d54907961f6fabf485163f63569d9acb398dea4ddea517294f1b8efec2cc",
+    "seed.json": "3cbdad3fc29eca35bcdef8bdbb33da2f69f4229a498b57baf3de98ad96dc0d04"
+  },
+  "parserVersion": 1,
+  "rawTextsReleased": 0,
+  "releasedMentions": 0,
+  "reviewSHA256": "73ba29d86b6e3ad6d04fbb1c0df4bcf84aeeebc5cc76679da12b095ac35df95c",
+  "reviewSpans": {
+    "candidate": 536,
+    "quarantine": 57
+  },
+  "revision": "e2f863d92ad0a5f5e29736b0059391f1de0c0537c2da39ab6654812e6ba179b4",
+  "snapshotDate": "2026-12-14",
+  "sourceSHA256": "b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09",
+  "states": {
+    "present": 455
+  },
+  "story": 50876124
+}
