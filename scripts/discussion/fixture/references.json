@@ -1,0 +1,17 @@
+[
+  {
+    "post": 50876509, "show": "1050462261",
+    "episodeID": "7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11",
+    "verified": true, "publisher": "https://fixtures.invalid/rss.xml#ferry"
+  },
+  {
+    "post": 50876597, "show": "394775318",
+    "episodeID": "84756046875613499f36ddb24cbf69c011ce5fa632408f57a9271367922179ba",
+    "verified": true, "publisher": "https://fixtures.invalid/atom.xml#urn:local:crossing"
+  },
+  {
+    "post": 50877348, "show": "1050462261",
+    "episodeID": "7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11",
+    "verified": false, "publisher": "https://fixtures.invalid/rss.xml#ferry"
+  }
+]

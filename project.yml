@@ -54,7 +54,12 @@ targets:
   BetterPodcastsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [BetterPodcastsTests, Shared/LaunchTimings.swift]
+    sources:
+      - BetterPodcastsTests
+      - Shared/LaunchTimings.swift
+      - scripts/discussion/fixture/expected/seed.json
+      - scripts/discussion/fixture/withdrawn.json
+      - scripts/discussion/fixture/references.json
     dependencies:
       - target: BetterPodcasts
     settings:

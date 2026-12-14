@@ -2,8 +2,8 @@ import Relate
 import XCTest
 @testable import BetterPodcasts
 
-final class DiscussionRepositoryTests: EpisodeFixtureTests {
-    private func counts(_ store: LibraryStore) async throws -> [String: Int] {
+extension EpisodeFixtureTests {
+    func counts(_ store: LibraryStore) async throws -> [String: Int] {
         // Catalog loading also creates topic links, covered by TopicGraphTests.
         let rows = try await store.db.read("""
             MATCH ()-[r]->() WHERE type(r) <> 'ABOUT'
@@ -13,7 +13,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         for row in rows { result[try row.get("kind")] = try row.get("total") }
         return result
     }
+}
 
+final class DiscussionRepositoryTests: EpisodeFixtureTests {
     func testInterruptedRevisionPurgesEvidenceAndPreservesListeningState() async throws {
         let url = try temporaryStore()
         let original = try await DiscussionRepository.Seed.bundled()
