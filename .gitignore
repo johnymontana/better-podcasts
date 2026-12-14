@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Generated Relate vault state and views. Author the Markdown and ontology only.
+/Docs/.relate*
+/Docs/index.md
+/Docs/adr/index.md
+/Docs/log.md

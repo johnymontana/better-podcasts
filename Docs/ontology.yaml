@@ -1,0 +1,34 @@
+# Developer decision log only. The iOS app uses a separate library graph.
+schema: https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json
+id: better-podcasts-decisions
+version: "1"
+
+nodes:
+  adr:
+    label: adr
+    properties:
+      name: { type: STRING, key: true }
+      area: { type: STRING }
+      date: { type: STRING }
+      status: { type: STRING }
+      status_note: { type: STRING }
+      tags: { type: LIST<STRING> }
+      title: { type: STRING }
+      body: { type: STRING }
+    extensions:
+      indexes:
+        adr_area: { type: RANGE, labels: [adr], properties: [area] }
+        adr_status: { type: RANGE, labels: [adr], properties: [status] }
+        adr_date: { type: RANGE, labels: [adr], properties: [date] }
+        adr_title: { type: FULLTEXT, labels: [adr], properties: [title] }
+        adr_body: { type: FULLTEXT, labels: [adr], properties: [body] }
+
+relationships:
+  references:
+    type: REFERENCES
+    from: { node: adr }
+    to: { node: adr }
+  supersedes:
+    type: SUPERSEDES
+    from: { node: adr }
+    to: { node: adr }

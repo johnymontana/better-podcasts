@@ -1,0 +1,244 @@
+import SwiftUI
+
+struct ShowScreen: View {
+    @Environment(Demo.self) private var demo
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let name: String
+    @State private var localOnly = false
+
+    private var following: Bool { demo.follows.contains(name) }
+    private var episodes: [Episode] { demo.showEpisodes(name) }
+    private var visible: [Episode] { episodes.filter { !localOnly || demo.isLocal($0) } }
+
+    var body: some View {
+        DetailPage(title: "Show") {
+            if let first = episodes.first {
+                let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) :
+                    AnyLayout(HStackLayout(alignment: .center, spacing: 18))
+                layout {
+                    Cover(episode: first, size: 116).shadow(color: .black.opacity(0.1), radius: 9, y: 5)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(first.category.uppercased()).font(.caption.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                        Text(name).font(.beach(.title)).accessibilityAddTraits(.isHeader)
+                        Text(first.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) { demo.toggleFollow(name) }
+                } label: {
+                    PrimaryLabel(following ? "Following" : "Follow show", icon: following ? "checkmark" : "plus")
+                }.accessibilityHint(following ? "Unfollow this show" : "Add this show to Library")
+            }
+            if let source = Sources.forShow(name) { SourceLink(source: source) }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Episodes").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                Picker("Available episodes", selection: $localOnly) {
+                    Text("All episodes").tag(false)
+                    Text("On this device").tag(true)
+                }.pickerStyle(.segmented)
+                ForEach(visible) { EpisodeRow(episode: $0) }
+                if visible.isEmpty {
+                    Text("No downloads yet. Switch to All episodes to choose what to take with you.")
+                        .foregroundStyle(Color.mutedInk)
+                }
+            }
+            if let other = partner {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Also recommended").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                    RelatedShow(episode: other)
+                    NavigationLink { DiscussionScreen(name: name) } label: {
+                        Label("See who recommended both", systemImage: "person.2")
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }.foregroundStyle(Color.lagoon)
+                }
+            }
+        }
+    }
+
+    private var partner: Episode? {
+        guard Sources.forShow(name)?.post == 50876509 else { return nil }
+        return demo.shows.first { $0.show != name && Sources.forShow($0.show)?.post == 50876509 }
+    }
+}
+
+struct EpisodeScreen: View {
+    @Environment(Demo.self) private var demo
+    let episode: Episode
+    @State private var localOnly = false
+    private var active: Bool { demo.current == episode && demo.playing }
+    private var local: Bool { demo.isLocal(episode) }
+    private var saved: Bool { demo.saved.contains(episode.id) }
+    private var playLabel: String {
+        if active { return "Pause" }
+        if demo.offline && !local { return "Unavailable offline" }
+        let progress = demo.progress[episode.id] ?? 0
+        return progress > 0 && progress < 1 ? "Resume" : "Play"
+    }
+
+    var body: some View {
+        DetailPage(title: "Episode") {
+            VStack(spacing: 12) {
+                Cover(episode: episode, size: 156).shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+                Text(episode.title).font(.beach(.title)).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                NavigationLink(value: ShowLink(name: episode.show)) {
+                    HStack(spacing: 5) {
+                        Text(episode.show)
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
+                }.font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44).padding(.vertical, -8)
+                Text("\(episode.date)  ·  \(episode.minutes) min  ·  \(local ? "Downloaded" : "\(episode.mb) MB")")
+                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+            }.frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                Button {
+                    if active { demo.togglePlayback() } else { demo.play(episode) }
+                } label: { PrimaryLabel(playLabel, icon: active ? "pause.fill" : "play.fill") }
+                action(saved ? "Remove bookmark" : "Bookmark", saved ? "bookmark.fill" : "bookmark") {
+                    demo.toggleSave(episode)
+                }
+                action(local ? "Remove download" : "Download", local ? "checkmark.circle.fill" : "arrow.down.circle") {
+                    demo.toggleDownload(episode)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(episode.summary).lineSpacing(3)
+                NavigationLink { TranscriptScreen(episode: episode) } label: {
+                    Label("Transcript", systemImage: "text.alignleft").font(.headline).frame(minHeight: 44)
+                }.foregroundStyle(Color.lagoon)
+            }
+            if let source = Sources.forShow(episode.show) { SourceLink(source: source) }
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("More like this").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                    Text(reason).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Toggle("On this device", isOn: $localOnly)
+                    let matches = suggestions.filter { !localOnly || demo.isLocal($0) }
+                    ForEach(matches) { EpisodeRow(episode: $0) }
+                    if matches.isEmpty { Text("No matching downloads.").foregroundStyle(Color.mutedInk) }
+                }
+            }
+        }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { EpisodeMenu(episode: episode) } }
+    }
+
+    private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: symbol).font(.title3).frame(width: 48, height: 48)
+                .foregroundStyle(Color.lagoon).background(Color.seaGlass, in: Circle())
+        }.accessibilityLabel(title)
+    }
+
+    private var sea: Set<String> { ["beach", "tide", "maps", "port", "sea"] }
+    private var reason: String {
+        sea.contains(episode.id) ? "Shared theme · Life along the coast" : "More in \(episode.category)"
+    }
+    private var suggestions: [Episode] {
+        Array(demo.episodes.filter {
+            $0 != episode && (sea.contains(episode.id) ? sea.contains($0.id) : $0.category == episode.category)
+        }.prefix(3))
+    }
+}
+
+private struct SourceLink: View {
+    let source: Sources
+    var body: some View {
+        NavigationLink { DiscussionScreen(name: source.name) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.subheadline.bold())
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }.foregroundStyle(Color.lagoon)
+                Text(source.excerpt).foregroundStyle(Color.ink).lineSpacing(2)
+                Text("@\(source.handle)  ·  Read discussion").font(.footnote.weight(.medium))
+                    .foregroundStyle(Color.mutedInk)
+            }.padding(17).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(.plain)
+    }
+}
+
+struct DiscussionScreen: View {
+    @Environment(Demo.self) private var demo
+    let name: String
+
+    var body: some View {
+        DetailPage(title: "Hacker News") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Ask HN: Best podcasts of 2026?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
+                Text("Discussion highlights · Paraphrased").font(.subheadline).foregroundStyle(Color.mutedInk)
+            }
+            if let source = Sources.forShow(name) {
+                comment(source.handle, source.post, source.excerpt)
+                if source.post == 50876509 {
+                    VStack(alignment: .leading, spacing: 16) {
+                        comment("joebates", 50877348, "The Visa episode got this listener hooked on Acquired. For Hardcore History, it was the series about the Mongols.")
+                        if let visa = demo.episodes.first(where: { $0.id == "visa" }) { EpisodeRow(episode: visa) }
+                        Divider()
+                        comment("wilkystyle", 50876656, "Highlights Blueprint for Armageddon, a long Hardcore History series on the First World War.")
+                    }
+                    .padding(.leading, 20)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.lagoon.opacity(0.28)).frame(width: 3)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 15) {
+                    Text("Shows mentioned").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                    ForEach(demo.shows.filter { Sources.forShow($0.show)?.post == source.post }) { item in
+                        RelatedShow(episode: item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func comment(_ author: String, _ id: Int, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("@\(author)").font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                Spacer()
+                if let url = URL(string: "https://news.ycombinator.com/item?id=\(id)") {
+                    ShareLink(item: url) {
+                        Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Share source link for \(author)")
+                }
+            }
+            Text(text).lineSpacing(3)
+        }
+    }
+}
+
+private struct RelatedShow: View {
+    let episode: Episode
+    var body: some View {
+        NavigationLink(value: ShowLink(name: episode.show)) {
+            HStack(spacing: 14) {
+                Cover(episode: episode, size: 62)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(episode.show).font(.headline)
+                    Text(episode.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.mutedInk)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct DetailPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) { content }
+                .foregroundStyle(Color.ink)
+                .frame(maxWidth: 660, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
+        }
+        .background(Color.sand.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

@@ -1,0 +1,67 @@
+import Foundation
+
+struct Podcast: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let author: String
+    let artwork: URL
+    let feed: URL
+    let category: String
+    let commentID: Int
+
+    var discussion: URL {
+        URL(string: "https://news.ycombinator.com/item?id=\(commentID)")!
+    }
+}
+
+struct Episode: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    let showID: String
+    let title: String
+    let summary: String
+    let audioURL: URL
+    let published: Date?
+    let duration: Double
+}
+
+struct Playlist: Identifiable, Equatable, Sendable {
+    let id: String
+    var name: String
+    var episodeIDs: [String]
+}
+
+struct ListeningRecord: Sendable, Equatable {
+    var episode: Episode
+    var position = 0.0
+    var duration = 0.0
+    var lastPlayed = 0.0
+    var finished = false
+    var saved = false
+    var downloaded = false
+
+    var resumeAt: Double { finished ? 0 : position }
+}
+
+struct Library: Sendable, Equatable {
+    var following: Set<String> = []
+    var records: [String: ListeningRecord] = [:]
+    var playlists: [Playlist] = []
+    var queue = Playlist(id: "queue", name: "Up Next", episodeIDs: [])
+    var currentID: String?
+    var rate: Float = 1
+
+    mutating func remember(_ episode: Episode) {
+        if records[episode.id]?.episode != episode {
+            records[episode.id, default: ListeningRecord(episode: episode)].episode = episode
+        }
+    }
+
+    func episodes(in list: Playlist) -> [Episode] {
+        list.episodeIDs.compactMap { records[$0]?.episode }
+    }
+
+    var history: [Episode] {
+        records.values.filter { $0.lastPlayed > 0 }
+            .sorted { $0.lastPlayed > $1.lastPlayed }.map(\.episode)
+    }
+}

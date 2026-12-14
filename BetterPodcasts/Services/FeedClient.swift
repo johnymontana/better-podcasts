@@ -1,0 +1,234 @@
+import CryptoKit
+import Foundation
+
+struct FeedClient: Sendable {
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 25
+        configuration.timeoutIntervalForResource = 90
+        return URLSession(configuration: configuration)
+    }()
+
+    @concurrent
+    func episodes(for show: Podcast) async throws -> [Episode] {
+        // Avoid holding both a large archive and the decoded episodes in memory.
+        let (file, response) = try await Self.session.download(from: show.feed)
+        defer { try? FileManager.default.removeItem(at: file) }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw FeedError.http(http.statusCode)
+        }
+        try Task.checkCancellation()
+        guard let parser = XMLParser(contentsOf: file) else { throw FeedError.invalid }
+        return try Self.parse(parser, for: show)
+    }
+
+    static func parse(_ parser: XMLParser, for show: Podcast) throws -> [Episode] {
+        let reader = FeedReader(show: show)
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = reader
+        let success = parser.parse()
+        try Task.checkCancellation()
+        guard success else { throw FeedError.invalid }
+        guard !reader.episodes.isEmpty else { throw FeedError.noAudio }
+        // Stable sort retains the publisher's order for ties and undated episodes.
+        return reader.episodes.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+    }
+}
+
+private enum FeedError: LocalizedError {
+    case http(Int), invalid, noAudio
+
+    var errorDescription: String? {
+        switch self {
+        case .http(let status): "The podcast feed returned HTTP \(status). Try again later."
+        case .invalid: "The publisher's podcast feed couldn’t be read."
+        case .noAudio: "This feed has no playable audio episodes."
+        }
+    }
+}
+
+private final class FeedReader: NSObject, XMLParserDelegate {
+    private struct Item {
+        var title = ""
+        var guid = ""
+        var summary = ""
+        var audioURL: URL?
+        var published: Date?
+        var duration: Double = 0
+    }
+
+    private let show: Podcast
+    private var seen: Set<String> = []
+    private(set) var episodes: [Episode] = []
+    private var item = Item()
+    private var itemDepth = 0
+    private var field = ""
+    private var text = ""
+
+    init(show: Podcast) { self.show = show }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        let name = elementName.lowercased()
+        if itemDepth == 0 {
+            guard ["item", "entry", "atom:entry"].contains(name) else { return }
+            if Task.isCancelled { parser.abortParsing() }
+            item = Item()
+            itemDepth = 1
+            return
+        }
+        itemDepth += 1
+        if name == "enclosure" || name == "media:content" ||
+            (["link", "atom:link"].contains(name) && attributes["rel"] == "enclosure") {
+            if item.audioURL == nil, let url = audioURL(attributes) {
+                item.audioURL = url
+                item.duration = Self.seconds(attributes["duration"] ?? "") ?? item.duration
+            }
+        }
+        if itemDepth == 2 {
+            field = name.hasPrefix("atom:") ? String(name.dropFirst(5)) : name
+            text = ""
+        } else if ["p", "br", "div", "li"].contains(name) {
+            text += "\n"
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        // Some feeds embed large transcripts or base64 images.
+        if itemDepth >= 2 && text.utf8.count < 32_768 {
+            text += string.prefix(32_768)
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        self.parser(parser, foundCharacters: String(decoding: CDATABlock.prefix(32_768), as: UTF8.self))
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String,
+                namespaceURI: String?, qualifiedName: String?) {
+        guard itemDepth > 0 else { return }
+        defer { itemDepth -= 1 }
+        if itemDepth == 1 {
+            finishItem()
+            return
+        }
+        guard itemDepth == 2 else { return }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        switch field {
+        case "title": item.title = Self.plainText(value)
+        case "itunes:title" where item.title.isEmpty: item.title = Self.plainText(value)
+        case "guid", "id": item.guid = value
+        case "description", "summary", "itunes:summary", "content:encoded", "content":
+            if value.utf8.count > item.summary.utf8.count {
+                let summary = Self.plainText(value)
+                if summary.count > item.summary.count { item.summary = summary }
+            }
+        case "pubdate", "published", "dc:date": item.published = date(value) ?? item.published
+        case "updated" where item.published == nil: item.published = date(value)
+        case "itunes:duration", "duration": item.duration = Self.seconds(value) ?? item.duration
+        default: break
+        }
+    }
+
+    private func finishItem() {
+        guard !item.title.isEmpty, let audio = item.audioURL else { return }
+        let key = item.guid.isEmpty ? audio.absoluteString : item.guid
+        let digest = SHA256.hash(data: Data("\(show.id)\u{0}\(key)".utf8))
+        let id = digest.map { String(format: "%02x", $0) }.joined()
+        guard seen.insert(id).inserted else { return }
+        episodes.append(Episode(
+            id: id, showID: show.id, title: item.title, summary: item.summary,
+            audioURL: audio, published: item.published, duration: item.duration
+        ))
+    }
+
+    private func audioURL(_ attributes: [String: String]) -> URL? {
+        guard let raw = (attributes["url"] ?? attributes["href"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty, let url = URL(string: raw, relativeTo: show.feed)?.absoluteURL,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty else { return nil }
+        let type = attributes["type"]?.lowercased() ?? ""
+        let medium = attributes["medium"]?.lowercased()
+        let audioTypes = ["mp3", "m4a", "mp4", "aac", "wav", "aif", "aiff", "caf", "flac"]
+        guard type.hasPrefix("audio/") || medium == "audio" ||
+            ((type.isEmpty || type == "application/octet-stream") && medium == nil &&
+                audioTypes.contains(url.pathExtension.lowercased())) else { return nil }
+        parts.scheme = "https"
+        return parts.url
+    }
+
+    private static func seconds(_ value: String) -> Double? {
+        let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(fields.count) else { return nil }
+        var total: Double = 0
+        for (index, field) in fields.enumerated() {
+            guard let number = Double(field), number.isFinite, number >= 0,
+                  index == 0 || number < 60 else { return nil }
+            total = total * 60 + number
+        }
+        return total.isFinite && total < 31_536_000 ? total : nil
+    }
+
+    // Reuse formatters throughout the archive. RSS uses RFC 822 and Atom uses ISO 8601.
+    private lazy var rssDates = ["d MMM yyyy HH:mm:ss z", "d MMM yyyy HH:mm z"].map { format in
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private func date(_ value: String) -> Date? {
+        if value.first?.isNumber == true, value.contains("T") {
+            if let result = try? Date.ISO8601FormatStyle().parse(value) { return result }
+            return try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)
+        }
+        let date = (value.split(separator: ",", maxSplits: 1).last.map(String.init) ?? value)
+            .trimmingCharacters(in: .whitespaces)
+        for formatter in rssDates {
+            if let parsed = formatter.date(from: date) { return parsed }
+        }
+        return nil
+    }
+
+    // NSAttributedString's HTML importer may synchronously wait for the main thread.
+    private static func plainText(_ value: String) -> String {
+        var result = value
+        if result.contains("<") {
+            result = result.replacingOccurrences(of: #"(?i)<(?:br|/?p|/?li|/?div)\b[^>]*>"#, with: "\n", options: .regularExpression)
+                .replacingOccurrences(of: #"</?[A-Za-z][^>]*>"#, with: "", options: .regularExpression)
+        }
+        if result.contains("&") {
+            let input = result as NSString
+            var output = ""
+            var start = 0
+            for match in entities.matches(in: result, range: NSRange(location: 0, length: input.length)) {
+                guard let decoded = decode(input.substring(with: match.range(at: 1))) else { continue }
+                output += input.substring(with: NSRange(location: start, length: match.range.location - start))
+                output += decoded
+                start = NSMaxRange(match.range)
+            }
+            result = output + input.substring(from: start)
+        }
+        return result.split(whereSeparator: \.isNewline).map {
+            $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static let entities = try! NSRegularExpression(pattern: #"&(#x?[0-9a-fA-F]+|[a-zA-Z]+);"#)
+    private static let replacements = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
+        "ndash": "–", "mdash": "—", "rsquo": "’", "lsquo": "‘", "ldquo": "“",
+        "rdquo": "”", "hellip": "…", "bull": "•", "copy": "©", "trade": "™"
+    ]
+
+    private static func decode(_ name: String) -> String? {
+        guard name.hasPrefix("#") else { return replacements[name] }
+        let hex = name.hasPrefix("#x")
+        guard let code = UInt32(name.dropFirst(hex ? 2 : 1), radix: hex ? 16 : 10),
+              let scalar = Unicode.Scalar(code) else { return nil }
+        return String(scalar)
+    }
+}

@@ -1,0 +1,105 @@
+# Better Podcasts · Listener stories
+
+The design question is whether someone can go from a trusted recommendation to a flight's worth of listening without confusing searchable material with audio on the phone. Each story below describes the target experience. The [Postcard design app](README.md) uses local fixtures to rehearse these interactions. The backlog links include implementation, infrastructure and verification work for each story. One issue can support several stories.
+
+## Find a show and judge the evidence
+
+### D1 Browse the local catalog
+
+On my first launch on a slow connection I want to browse the curated catalog immediately.
+
+Discover opens on the phone's snapshot. I can filter by topic, browse cover art, follow a show and distinguish an episode listing from a download.
+
+[Discover](Previews/home.png) · [Show details](Previews/show.png)
+
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#4](https://github.com/johnymontana/better-podcasts/issues/4), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#17](https://github.com/johnymontana/better-podcasts/issues/17)
+
+### D2 Trace recommendations to HN
+
+As someone who enjoys Acquired I want to know who also liked Hardcore History.
+
+From a show I can open the relevant discussion and read replies, then inspect another show and the evidence for the connection. A mention carries no automatic endorsement.
+
+[Show details](Previews/show.png) · [Discussion](Previews/thread.png)
+
+**Backlog** · [#8](https://github.com/johnymontana/better-podcasts/issues/8), [#9](https://github.com/johnymontana/better-podcasts/issues/9), [#10](https://github.com/johnymontana/better-podcasts/issues/10), [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#32](https://github.com/johnymontana/better-podcasts/issues/32)
+
+### D3 Search by phrase or idea
+
+When I remember a phrase or an idea I want to search across shows, episodes, notes and the discussion.
+
+Search offers exact names, related terms, supporting context and a playable-only constraint. A miss offers a way to change the query.
+
+[Search](Previews/search.png) · [Episode details](Previews/episode.png)
+
+**Backlog** · [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#19](https://github.com/johnymontana/better-podcasts/issues/19), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#30](https://github.com/johnymontana/better-podcasts/issues/30)
+
+## Take a library on a trip
+
+### L1 Save, queue and resume
+
+I want to keep a favorite, create a playlist, change its order and continue listening.
+
+Episode actions feed Library. A persistent mini player opens Now Playing with position, speed, sleep timer and Up Next controls.
+
+[Library](Previews/library.png) · [Now Playing](Previews/player.png)
+
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#33](https://github.com/johnymontana/better-podcasts/issues/33)
+
+### L2 Prepare and play offline
+
+Before leaving Wi-Fi I want to see how much listening is ready and prepare the rest.
+
+Offline shows count, size, remaining listening time, missing files and preparation progress. Strict mode explains availability and offers a recovery path without dropping the item.
+
+[Offline](Previews/offline.png)
+
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#13](https://github.com/johnymontana/better-podcasts/issues/13), [#14](https://github.com/johnymontana/better-podcasts/issues/14), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+
+### L3 Build a time-limited mix
+
+For a 90-minute journey I want a mix that respects speed, progress and local availability.
+
+Preview a mix, change its duration or topics and review the time before explicitly saving or replacing Up Next. Dismissal preserves the old queue.
+
+[Mix preview](Previews/mix.png)
+
+**Backlog** · [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+
+## Read, explore and ask
+
+### R1 Read and seek in transcripts
+
+I want to read a transcript without audio and jump to a passage when matching audio is present.
+
+Search or the player leads to timed passages. Show text-only and local transcription paths, with a clear unavailable state.
+
+[Transcript](Previews/transcript.png) · [Now Playing](Previews/player.png)
+
+**Backlog** · [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#32](https://github.com/johnymontana/better-podcasts/issues/32)
+
+### R2 Verify shared guest credits
+
+I want to see where the same guest appears across shows I follow.
+
+Guest credits lead to supporting episodes across shows. Avoid suggesting a guest merely because a name appears in notes.
+
+[Guest spotlight in Search](Previews/search.png) · [Guest appearances](Sources/SearchScreen.swift)
+
+**Backlog** · [#28](https://github.com/johnymontana/better-podcasts/issues/28), [#29](https://github.com/johnymontana/better-podcasts/issues/29)
+
+### R3 Check local answers and control actions
+
+I want to ask why a show was recommended and check the answer myself.
+
+Offer an optional on-device answer with local evidence, filters I can change, and a useful fallback when the model is off. Answers never modify the library.
+
+[Search suggestions](Previews/search.png) · [Discussion evidence](Previews/thread.png)
+
+**Backlog** · [#30](https://github.com/johnymontana/better-podcasts/issues/30), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#32](https://github.com/johnymontana/better-podcasts/issues/32), [#33](https://github.com/johnymontana/better-podcasts/issues/33), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+
+## Conditions across the stories
+
+- I can follow the same routes on an iPhone or iPad, with larger text and in dark appearance. Controls have spoken names. Information survives reduced motion and loss of color.
+- I can decide whether to play, save, download or replace a queue. A preview never silently performs those actions.
+- Release checks for migration, network isolation, model quality and device performance belong to the [production milestones](https://github.com/johnymontana/better-podcasts/milestones). A successful run through these mock screens is evidence about the interaction design only.
