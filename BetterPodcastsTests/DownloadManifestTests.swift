@@ -5,6 +5,17 @@ import XCTest
 @testable import BetterPodcasts
 
 @MainActor
+func openDownloads(_ services: AppServices, catalog: Data) async throws -> (LibraryStore, Downloads) {
+    let url = try XCTUnwrap(services.databaseURL)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let store = try await LibraryStore.open(at: url)
+    let (_, library) = try await store.load(catalog: catalog)
+    let downloads = Downloads(services: services)
+    try await downloads.restore(store: store, library: library)
+    return (store, downloads)
+}
+
+@MainActor
 final class DownloadManifestTests: XCTestCase {
     private let episode = Episode(id: "clip", showID: "fixture", title: "Clip", summary: "",
                                   audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
@@ -30,14 +41,6 @@ final class DownloadManifestTests: XCTestCase {
         return services
     }
 
-    private func open(_ services: AppServices) async throws -> (LibraryStore, Downloads) {
-        let store = try await LibraryStore.open(at: services.databaseURL)
-        let (_, state) = try await store.load(catalog: catalog)
-        let downloads = Downloads(services: services)
-        try await downloads.restore(store: store, library: state)
-        return (store, downloads)
-    }
-
     private func suspended(_ session: URLSession) throws -> URLSessionDownloadTask {
         let task = session.downloadTask(with: episode.audioURL)
         task.taskDescription = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
@@ -50,7 +53,7 @@ final class DownloadManifestTests: XCTestCase {
         let episode = try XCTUnwrap(fixture.library.history.first)
         let path = services.downloadsDirectory.appending(component: episode.id + ".mp3")
         try Data("ID3 an error page".utf8).write(to: path)
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         XCTAssertNil(downloads.localURL(for: episode))
         XCTAssertEqual(downloads.manifest[episode.id]?.state, .failed)
         let (_, state) = try await store.load(catalog: fixture.catalog)
@@ -65,7 +68,7 @@ final class DownloadManifestTests: XCTestCase {
         let path = services.downloadsDirectory.appending(component: episode.id + ".m4a")
         try FileManager.default.copyItem(at: clip, to: path)
         do {
-            let (store, downloads) = try await open(services)
+            let (store, downloads) = try await openDownloads(services, catalog: catalog)
             XCTAssertEqual(downloads.localURL(for: episode), path)
             XCTAssertEqual(downloads.manifest[episode.id]?.pins, [.manual])
             let values = try services.downloadsDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
@@ -73,7 +76,7 @@ final class DownloadManifestTests: XCTestCase {
             try await store.checkpoint()
         }
         try FileManager.default.removeItem(at: path)
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         XCTAssertNil(downloads.localURL(for: episode))
         XCTAssertEqual(downloads.manifest[episode.id]?.state, .missing)
         let (_, restored) = try await store.load(catalog: fixture.catalog)
@@ -85,7 +88,7 @@ final class DownloadManifestTests: XCTestCase {
     func testOneTransferForMultipleListsAndManualPins() async throws {
         let services = try sandbox()
         do {
-            let (store, downloads) = try await open(services)
+            let (store, downloads) = try await openDownloads(services, catalog: catalog)
             downloads.setTransfersAllowed(true)
             var transfers = 0
             downloads.onChange = { _, ready in if !ready { transfers += 1 } }
@@ -106,7 +109,7 @@ final class DownloadManifestTests: XCTestCase {
             try await store.save(stale, replacing: Library())
             try await store.checkpoint()
         }
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         let (_, state) = try await store.load(catalog: catalog)
         XCTAssertEqual(state.records[episode.id]?.downloaded, true)
         XCTAssertEqual(state.records[episode.id]?.position, 4)
@@ -151,25 +154,51 @@ final class DownloadManifestTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: files.final(episode, ext: "m4a").path))
     }
 
+    func testRetryReplacesCorruptLegacyFileWithDifferentExtension() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let old = files.final(episode, ext: "mp3")
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            var library = Library()
+            library.remember(episode)
+            try await store.save(library, replacing: Library())
+            try Data("ID3 an error page".utf8).write(to: old)
+            try await store.checkpoint()
+        }
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
+        XCTAssertEqual(downloads.manifest[episode.id]?.state, .failed)
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(downloads.localURL(for: episode), files.final(episode, ext: "m4a"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        let persisted = try await store.downloadManifest()
+        XCTAssertEqual(persisted[episode.id]?.audio?.ext, "m4a")
+    }
+
     func testCrashOnEachSideOfRenameReopensExactlyOneFile() async throws {
-        for moved in [false, true] {
+        // The invalid copy can sort before or after the new .m4a.
+        for (moved, oldExtension) in [(false, "mp3"), (true, "mp3"), (true, "aac")] {
             let services = try sandbox()
             let files = AudioFiles(directory: services.downloadsDirectory)
             do {
-                let (store, _) = try await open(services)
+                let (store, _) = try await openDownloads(services, catalog: catalog)
                 var library = Library()
                 library.remember(episode)
                 library.records[episode.id]?.position = 19
                 library.records[episode.id]?.lastPlayed = 20
                 try await store.save(library, replacing: Library())
+                try Data("ID3 an error page".utf8).write(to: files.final(episode, ext: oldExtension))
                 try await store.saveDownload(DownloadManifest(state: .pending, taskID: 2), for: episode)
                 let stage = try await files.stageFixture(clip, episode: episode, taskID: 2)
                 if moved { _ = try await files.verify(stage, for: episode, expected: nil) }
                 try await store.checkpoint()
             }
             for _ in 0..<2 {
-                let (store, downloads) = try await open(services)
-                XCTAssertNotNil(downloads.localURL(for: episode))
+                let (store, downloads) = try await openDownloads(services, catalog: catalog)
+                XCTAssertEqual(downloads.localURL(for: episode), files.final(episode, ext: "m4a"))
+                XCTAssertEqual(downloads.manifest[episode.id]?.pins, [.manual])
                 let (_, state) = try await store.load(catalog: catalog)
                 XCTAssertEqual(state.history, [episode])
                 XCTAssertEqual(state.records[episode.id]?.position, 19)
@@ -190,7 +219,7 @@ final class DownloadManifestTests: XCTestCase {
         let samples = try XCTUnwrap(buffer.floatChannelData)[0]
         samples.initialize(repeating: 0, count: Int(buffer.frameLength))
         do {
-            let (store, _) = try await open(services)
+            let (store, _) = try await openDownloads(services, catalog: catalog)
             var state = Library()
             state.remember(episode)
             try await store.save(state, replacing: Library())
@@ -199,7 +228,7 @@ final class DownloadManifestTests: XCTestCase {
         for sample: Float in [0, 0.25] {
             samples[10_000] = sample
             try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
-            let (store, downloads) = try await open(services)
+            let (store, downloads) = try await openDownloads(services, catalog: catalog)
             let manifest = try await store.downloadManifest()
             let audio = try XCTUnwrap(manifest[episode.id]?.audio)
             let bytes = try Data(contentsOf: file)
@@ -218,7 +247,7 @@ final class DownloadManifestTests: XCTestCase {
         let task = try suspended(session)
         let duplicate = try suspended(session)
         do {
-            let (store, downloads) = try await open(services)
+            let (store, downloads) = try await openDownloads(services, catalog: catalog)
             try await downloads.reconcile(tasks: [task, duplicate])
             downloads.progress(episode, taskID: task.taskIdentifier, written: 400, expected: 1000)
             await downloads.waitForIdle()
@@ -226,7 +255,7 @@ final class DownloadManifestTests: XCTestCase {
             XCTAssertNotEqual(duplicate.state, .suspended)
             try await store.checkpoint()
         }
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         try await downloads.reconcile(tasks: [task])
         XCTAssertEqual(task.state, .suspended)
         XCTAssertEqual(downloads.progress(for: episode), 0.4)
@@ -249,7 +278,7 @@ final class DownloadManifestTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let task = try suspended(session)
         let files = AudioFiles(directory: services.downloadsDirectory)
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         try await downloads.reconcile(tasks: [task])
         downloads.received(episode, taskID: task.taskIdentifier, result: .failure(CocoaError(.fileWriteOutOfSpace)))
         await downloads.waitForIdle()
@@ -275,7 +304,7 @@ final class DownloadManifestTests: XCTestCase {
 
     func testPointOfUseLockedThenMissingFile() async throws {
         let services = try sandbox()
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         downloads.setTransfersAllowed(true)
         downloads.start(episode)
         await downloads.waitForIdle()
@@ -300,7 +329,7 @@ final class DownloadManifestTests: XCTestCase {
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let task = try suspended(session)
-        let (store, downloads) = try await open(services)
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
         try await downloads.reconcile(tasks: [task])
         let files = AudioFiles(directory: services.downloadsDirectory)
         let stage = try await files.stageFixture(clip, episode: episode, taskID: task.taskIdentifier)

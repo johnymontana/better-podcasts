@@ -10,7 +10,8 @@ final class LiveMediaTests: XCTestCase {
                           "Set BP_LIVE_TESTS=1 to fetch a real feed and play muted audio.")
 
         let catalog = try XCTUnwrap(Bundle.main.url(forResource: "Catalog", withExtension: "json"))
-        let shows = try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: catalog))
+        let catalogData = try Data(contentsOf: catalog)
+        let shows = try JSONDecoder().decode([Podcast].self, from: catalogData)
         let show = try XCTUnwrap(shows.first { $0.id == "261654474" }) // The History of Rome
         let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "live"])
         let feed: [Episode]
@@ -31,12 +32,7 @@ final class LiveMediaTests: XCTestCase {
         let episode = Episode(id: UUID().uuidString, showID: show.id, title: clip.title,
                               summary: clip.summary, audioURL: clip.audioURL,
                               published: clip.published, duration: clip.duration)
-        let url = try XCTUnwrap(services.databaseURL)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let store = try await LibraryStore.open(at: url)
-        let (_, library) = try await store.load(catalog: Data(contentsOf: catalog))
-        let downloads = Downloads(services: services)
-        try await downloads.restore(store: store, library: library)
+        let (_, downloads) = try await openDownloads(services, catalog: catalogData)
         downloads.setTransfersAllowed(true)
         downloads.start(episode)
         await downloads.waitForIdle()

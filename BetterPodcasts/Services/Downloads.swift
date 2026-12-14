@@ -112,7 +112,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         guard (try? VerifiedAudio.Stamp(url)) == audio.stamp else {
             enqueue { [self] in
                 guard manifest[episode.id] == item else { return }
-                try await verify(url, for: episode, item: item)
+                try await verify([url], for: episode, item: item)
             }
             return nil
         }
@@ -141,13 +141,13 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             // Retry local verification first, particularly after the device was locked.
             if let previous = manifest[episode.id], previous.state == .failed || previous.state == .ready {
                 if let stage = try await stagedFile(for: episode, item: previous) {
-                    try await verify(stage, for: episode, item: previous)
+                    try await verify([stage], for: episode, item: previous)
                     if let failed = manifest[episode.id], failed.state == .failed, failed.taskID != nil {
                         if let retry = failed.retry { onError?(retry) }
                         return
                     }
                 } else if let audio = previous.audio {
-                    try await verify(files.final(episode, ext: audio.ext), for: episode, item: previous)
+                    try await verify([files.final(episode, ext: audio.ext)], for: episode, item: previous)
                 }
             }
             var item = manifest[episode.id] ?? DownloadManifest(state: .missing, pins: [])
@@ -168,7 +168,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 do {
                     let clip = try fixtures.audio(from: episode.audioURL, for: .backgroundTransfer)
                     let stage = try await files.stageFixture(clip, episode: episode, taskID: -1)
-                    try await verify(stage, for: episode, item: item)
+                    try await verify([stage], for: episode, item: item)
                 } catch {
                     try await fail(episode, item: item, error: error)
                 }
@@ -236,18 +236,34 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if alert, let reason = item.retry { onError?(reason) }
     }
 
-    private func verify(_ url: URL, for episode: Episode, item: DownloadManifest) async throws {
-        let audio: VerifiedAudio
-        do {
-            audio = try await files.verify(url, for: episode, expected: item.expectedBytes, previous: item.audio)
-        } catch {
+    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest) async throws {
+        for url in candidates {
             let stage = url.lastPathComponent.hasPrefix(".") ? url : nil
-            try await fail(episode, item: item, error: error, stage: stage, alert: item.state == .pending)
+            let audio: VerifiedAudio
+            do {
+                audio = try await files.verify(url, for: episode, expected: item.expectedBytes, previous: item.audio)
+            } catch {
+                guard url == candidates.last else { continue }
+                try await fail(episode, item: item, error: error, stage: stage, alert: item.state == .pending)
+                return
+            }
+
+            // A retry can change container. Only retire the old file after verifying the new one.
+            do {
+                let finals = stage == nil ? candidates : try await files.contents().filter {
+                    $0.deletingPathExtension().lastPathComponent == episode.id
+                }
+                for other in finals where other.pathExtension != audio.ext {
+                    try await files.remove(other)
+                }
+            } catch {
+                onError?("Couldn’t remove an older copy. Unlock the device and check storage, then try again.")
+            }
+            let ready = DownloadManifest(state: .ready, pins: item.pins, receivedBytes: audio.stamp.bytes,
+                                         expectedBytes: audio.stamp.bytes, audio: audio)
+            try await commit(ready, for: episode)
             return
         }
-        let ready = DownloadManifest(state: .ready, pins: item.pins, receivedBytes: audio.stamp.bytes,
-                                     expectedBytes: audio.stamp.bytes, audio: audio)
-        try await commit(ready, for: episode)
     }
 
     private func stagedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
@@ -283,14 +299,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         for (id, record) in records {
             let episode = record.episode
             let task = active[id]
-            let final = byName[id]?.first
-            guard manifest[id] != nil || record.downloaded || task != nil || final != nil else { continue }
+            let finals = byName[id] ?? []
+            guard manifest[id] != nil || record.downloaded || task != nil || !finals.isEmpty else { continue }
             var item = manifest[id] ?? DownloadManifest(state: .pending, taskID: task?.taskIdentifier)
             guard !item.pins.isEmpty else { continue }
             let stage = item.taskID.flatMap { byName[".\(id).\($0)"]?.first }
-            if let url = stage ?? final {
+            if let stage {
                 active.removeValue(forKey: id)?.cancel()
-                try await verify(url, for: episode, item: item)
+                try await verify([stage], for: episode, item: item)
             } else if let task {
                 item.state = .pending
                 item.retry = nil
@@ -298,6 +314,15 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 if task.countOfBytesExpectedToReceive > 0 { item.expectedBytes = task.countOfBytesExpectedToReceive }
                 try await commit(item, for: episode)
                 if allowed, task.state == .suspended { task.resume() }
+            } else if !finals.isEmpty {
+                // A crash after rename can leave two extensions and no committed revision.
+                let preferred = item.audio?.ext
+                let candidates = finals.sorted {
+                    if $1.pathExtension == preferred { return false }
+                    if $0.pathExtension == preferred { return true }
+                    return $0.pathExtension < $1.pathExtension
+                }
+                try await verify(candidates, for: episode, item: item)
             } else if item.state == .pending, item.taskID != nil {
                 // A completion already enqueued by the delegate may still own this task ID.
                 item.state = .failed
@@ -324,7 +349,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             }
             active[episode.id] = nil
             switch result {
-            case .success(let url): try await verify(url, for: episode, item: item)
+            case .success(let url): try await verify([url], for: episode, item: item)
             case .failure(let error): try await fail(episode, item: item, error: error)
             }
         }
