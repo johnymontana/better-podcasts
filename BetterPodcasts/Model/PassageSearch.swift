@@ -12,6 +12,7 @@ extension SearchRepository {
         let match: Transcript.Match
         let snippet: String
         let language: String
+        let transcribedOnDevice: Bool
     }
 
     func passages(_ query: Query, library: Library, downloads: Downloads,
@@ -71,7 +72,7 @@ extension SearchRepository {
                                                  span: start..<(start + location.length))
                     results.append(PassageHit(id: id, episode: episode, match: match,
                         snippet: Self.excerpt(flat, matching: term) ?? String(flat.prefix(160)),
-                        language: window.language))
+                        language: window.language, transcribedOnDevice: window.transcribedOnDevice == true))
                     if results.count == limit { break }
                 }
                 if rows.count < size { break }

@@ -29,8 +29,11 @@ recording can have different timing even when its duration stays the same.
 
 ## Decision
 
-Offer one explicit job for a selected download without usable text. Use
-SpeechAnalyzer and SpeechTranscriber on iOS 26 and later. Check device support,
+Evaluate one explicit job for a selected download without usable text in
+Debug builds. Keep individual and bulk offers off by default until separate
+hardware reviews approve each use.
+
+Use SpeechAnalyzer and SpeechTranscriber on iOS 26 and later. Check device support,
 the requested locale and AssetInventory at start and resume independently
 of Apple Intelligence. Only an explicit install during connected preparation
 may request system language assets through [ADR-0011](./0011-offline-mode.md).

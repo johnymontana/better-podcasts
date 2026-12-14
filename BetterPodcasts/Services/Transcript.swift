@@ -24,16 +24,19 @@ extension PublisherFile {
 struct Transcript: Sendable {
     struct Source: Codable, Equatable, Sendable {
         let revision: UUID
-        let publisher: PublisherFile
+        let publisher: PublisherFile?
         let hash: String
         var alignedAudio: String?
+        var speechLocale: String?
+
+        var language: String { speechLocale ?? publisher?.language ?? "und" }
 
         func isAligned(with mediaRevision: String?) -> Bool {
             alignedAudio != nil && alignedAudio == mediaRevision
         }
     }
 
-    struct Cue: Equatable, Sendable {
+    struct Cue: Codable, Equatable, Sendable {
         let text: String
         let range: Range<Int>? // milliseconds, nil for untimed text
     }

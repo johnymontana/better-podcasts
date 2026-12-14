@@ -6,6 +6,7 @@ struct AppServices: Sendable {
 
     let policy: NetworkPolicy
     var localModel: any LocalModel
+    var speech: (any SpeechProvider)?
     var embeddings: (any EmbeddingProvider)?
     let databaseURL: URL?
     let downloadsDirectory: URL
@@ -38,6 +39,7 @@ struct AppServices: Sendable {
             policy = NetworkPolicy(suite: sessionID)
             let live = environment["BP_TEST_MODE"] == "live"
             localModel = FixtureModel(behavior: environment["BP_TEST_MODEL"])
+            if !live, environment["BP_TEST_SPEECH"] == "missing" { speech = FixtureSpeech(missing: true) }
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
@@ -55,6 +57,8 @@ struct AppServices: Sendable {
             return
         }
         fixtures = nil
+        // Both individual and bulk release decisions await hardware review.
+        if #available(iOS 26, *), environment["BP_EVALUATE_SPEECH"] == "1" { speech = DeviceSpeech() }
         #endif
         localModel = FoundationModel()
         databaseURL = nil

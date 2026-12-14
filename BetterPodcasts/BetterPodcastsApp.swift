@@ -26,6 +26,7 @@ struct BetterPodcastsApp: App {
                     if phase == .active { app.answers.refresh() }
                     if phase == .background {
                         app.answers.cancel()
+                        app.cancelSpeech()
                         Task { await app.checkpoint() }
                     }
                 }

@@ -18,6 +18,7 @@ extension Transcript {
         let textBytes: Int
         let sourceHash: String
         let language: String
+        let transcribedOnDevice: Bool?
         let startMS: Int?
         let endMS: Int?
     }
@@ -69,7 +70,8 @@ extension Transcript {
                 result.append(Window(ordinal: result.count, firstCue: first, offset: offset, text: part,
                     normalized: normalized.utf8.elementsEqual(part.utf8) ? nil : normalized,
                     textBytes: part.utf8.count, sourceHash: Data(normalized.utf8).sha256Hex,
-                    language: source.publisher.language, startMS: start, endMS: end))
+                    language: source.language, transcribedOnDevice: source.speechLocale == nil ? nil : true,
+                    startMS: start, endMS: end))
                 offset += part.utf16.count
                 rest = rest[cut...]
             }

@@ -124,7 +124,7 @@ private struct NotesPreparation: View {
 
     var body: some View {
         let progress = app.indexProgress
-        let running = app.indexWork != nil
+        let running = app.indexWork != nil && !app.transcribing
         VStack(alignment: .leading, spacing: 6) {
             Label("Notes for search", systemImage: "text.magnifyingglass")
                 .font(.headline).accessibilityAddTraits(.isHeader)
@@ -158,6 +158,7 @@ private struct NotesPreparation: View {
                 }.frame(minHeight: 44)
             }
         }
+        .disabled(app.transcribing)
         .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.lagoon)
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.foam, in: RoundedRectangle(cornerRadius: 16))
@@ -247,6 +248,7 @@ private struct TripPanel: View {
                     } message: { Text(retention(plan)) }
             }
             NotesPreparation(episodes: episodes)
+            if app.speech != nil { SpeechPreparation() }
         }
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)

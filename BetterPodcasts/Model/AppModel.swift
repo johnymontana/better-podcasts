@@ -33,7 +33,12 @@ final class AppModel {
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
     private(set) var transcripts: TranscriptRepository?
-    private(set) var transcriptRevision = 0
+    var transcriptRevision = 0
+    var speech: (any SpeechProvider)? { services.speech }
+    var speechID: String?
+    var speechProgress: IndexProgress?
+    var speechMessage: String?
+    var transcribing: Bool { speechID != nil && indexWork != nil }
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
     var discussionRevision: String? { discussion?.store.discussionPublication.revision }
