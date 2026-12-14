@@ -141,6 +141,60 @@ final class FixtureServices: Sendable {
     }
 }
 
+actor FixtureSpeech: SpeechProvider {
+    enum Mode { case complete, expire, hold, oversized }
+    private(set) var status: SpeechAssets = .installed("en_US")
+    private(set) var installations = 0
+    private(set) var starts: [Int] = []
+    private(set) var checks = 0
+    private var mode: Mode = .complete
+
+    init(missing: Bool = false) {
+        if missing {
+            status = .missing("en_US")
+            mode = .hold
+        }
+    }
+
+    func configure(_ mode: Mode, status: SpeechAssets = .installed("en_US")) {
+        self.mode = mode
+        self.status = status
+    }
+
+    func assets(for locale: Locale) async -> SpeechAssets {
+        checks += 1
+        return status
+    }
+
+    func install(locale: Locale) async throws {
+        installations += 1
+        status = .installed(locale.identifier)
+    }
+
+    func transcribe(_ url: URL, locale: Locale, fromMS: Int,
+                    receive: @Sendable (SpeechSpan) async throws -> Void) async throws {
+        guard url.isFileURL, FileManager.default.fileExists(atPath: url.path),
+              status == .installed(locale.identifier) else { throw URLError(.badURL) }
+        starts.append(fromMS)
+        try await receive(SpeechSpan(text: "unfinished", range: 0..<14000, isFinal: false))
+        try await receive(SpeechSpan(text: "First beacon", range: 4000..<6000, isFinal: true))
+        switch mode {
+        case .expire:
+            withUnsafeCurrentTask { $0?.cancel() }
+        case .hold:
+            mode = .complete
+            try await Task.sleep(for: .seconds(60))
+        case .oversized:
+            try await receive(SpeechSpan(text: String(repeating: "x", count: Transcript.byteLimit),
+                                         range: 6000..<7000, isFinal: true))
+        case .complete:
+            break
+        }
+        try await receive(SpeechSpan(text: "First beacon", range: 5900..<6100, isFinal: true))
+        try await receive(SpeechSpan(text: "Second beacon", range: 13000..<15000, isFinal: true))
+    }
+}
+
 /// A held task follows the same manifest path as a system transfer without opening a socket.
 @MainActor
 final class FixtureTransfer: DownloadTask {

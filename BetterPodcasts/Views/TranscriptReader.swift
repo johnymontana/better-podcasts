@@ -83,6 +83,10 @@ struct TranscriptSection: View {
             }
             if !reading || document == nil { controls }
             if reading && loaded {
+                if app.speech != nil, document == nil, !unreadable, !saving, let mediaRevision,
+                   choices.isEmpty || saveFailed || !app.policy.allowsNetwork {
+                    SpeechPreparation(episode: episode).id(mediaRevision)
+                }
                 Divider()
                 if let document { passages(document) }
                 else { notes }
@@ -152,7 +156,7 @@ struct TranscriptSection: View {
         }
         loaded = true
         let preferred = Locale.preferredLanguages.first?.lowercased() ?? "und"
-        selected = [document?.source.publisher.language, preferred, String(preferred.prefix { $0 != "-" })]
+        selected = [document?.source.language, preferred, String(preferred.prefix { $0 != "-" })]
             .compactMap { $0 }.first { code in choices.contains { $0.language == code } }
             ?? choices.first?.language ?? ""
     }
@@ -185,13 +189,19 @@ struct TranscriptSection: View {
     }
 
     @ViewBuilder private func status(_ source: Transcript.Source) -> some View {
-        Text("Publisher transcript · \(source.publisher.languageName)").fontWeight(.medium)
-        Text(verbatim: source.publisher.url.host() ?? "").font(.footnote)
+        if let file = source.publisher {
+            Text("Publisher transcript · \(file.languageName)").fontWeight(.medium)
+            Text(verbatim: file.url.host() ?? "").font(.footnote)
+        } else {
+            let name = Locale.current.localizedString(forIdentifier: source.language) ?? source.language
+            Text("Transcribed on this device · \(name)").fontWeight(.medium)
+            Text("Automatic transcription may contain mistakes.").font(.footnote)
+        }
         Label("Text saved on this device", systemImage: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
         if reading {
             if match != nil && match?.revision != source.revision {
                 Text("Reading only. The saved text changed. Search again for the current passage.")
-            } else if source.publisher.format == .plain {
+            } else if source.publisher?.format == .plain {
                 Text("Reading only. This transcript has no timestamps.")
             } else if mediaRevision == nil {
                 Text("Reading only. Audio isn’t downloaded.").font(.footnote)
@@ -208,7 +218,8 @@ struct TranscriptSection: View {
         return LazyVStack(alignment: .leading, spacing: 22) {
             ForEach(document.cues.indices, id: \.self) { index in
                 let cue = document.cues[index]
-                let time = cue.range.map { (Double($0.lowerBound) / 1000).clock }
+                let showTime = document.source.speechLocale == nil || length != nil
+                let time = showTime ? cue.range.map { (Double($0.lowerBound) / 1000).clock } : nil
                 let playable = Playback.LocalCue.fits(cue.range, in: length)
                 let span = document.highlight(match, in: index)
                 let label = VStack(alignment: .leading, spacing: 8) {

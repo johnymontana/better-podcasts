@@ -26,6 +26,7 @@ targets:
       - path: StarterCatalog/StarterManifest.json
       - path: Data/Discussion/2026-12-14/seed.json
     dependencies:
+      - sdk: Speech.framework
       - sdk: FoundationModels.framework
         weak: true
       - package: relate

@@ -322,6 +322,9 @@ private struct SearchResults: View {
                                 Label(hit.episode.title, systemImage: "text.alignleft")
                                     .font(.headline).foregroundStyle(Color.lagoon)
                                 Text(verbatim: hit.snippet).font(.body).lineSpacing(3)
+                                if hit.transcribedOnDevice {
+                                    Text("Transcribed on this device").font(.footnote).foregroundStyle(Color.mutedInk)
+                                }
                                 Text(local ? "Audio on this device" : "Text only")
                                     .font(.footnote).foregroundStyle(Color.mutedInk)
                             }

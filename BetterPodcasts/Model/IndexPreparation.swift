@@ -62,6 +62,7 @@ extension AppModel {
     @discardableResult
     func prepareNotes(for selected: [Episode]? = nil) -> Task<Void, Never>? {
         guard let search, indexWork == nil else { return nil }
+        speechID = nil
         let job = IndexJob(store: search.store, embeddings: embeddings)
         indexMessage = nil
         let work = Task {
@@ -95,18 +96,20 @@ extension AppModel {
     }
 
     func runIndex(_ stage: any IndexStage) async throws {
-        while let progress = indexProgress, !progress.complete, !progress.stopped {
+        while let progress = transcribing ? speechProgress : indexProgress, !progress.complete, !progress.stopped {
             try Task.checkCancellation()
             if let pressure = indexPressure {
-                indexMessage = pressure
+                if transcribing { speechMessage = pressure } else { indexMessage = pressure }
                 return
             }
-            indexProgress = try await stage.advance(progress)
+            let next = try await stage.advance(progress)
+            if transcribing { speechProgress = next } else { indexProgress = next }
         }
     }
 
     func stopNotes() {
-        guard let search, !indexStopping else { return }
+        guard let search, !indexStopping, !transcribing else { return }
+        speechID = nil
         indexStopping = true
         let work = indexWork
         work?.cancel()
@@ -123,5 +126,66 @@ extension AppModel {
             indexStopping = false
             indexWork = nil
         }
+    }
+}
+
+extension AppModel {
+    func installSpeech(_ locale: String) async throws {
+        guard let speech else { return }
+        try await policy.request { try await speech.install(locale: Locale(identifier: locale)) }
+    }
+
+    @discardableResult
+    func transcribe(_ episode: Episode) -> Task<Void, Never>? {
+        guard indexWork == nil, let speech, let transcripts,
+              let media = downloads.verifiedMedia(for: episode), media.url.isFileURL else { return nil }
+        speechID = episode.id
+        speechMessage = nil
+        speechProgress = nil
+        let work = Task {
+            defer { indexWork = nil }
+            do {
+                guard case .installed(let locale) = await speech.assets(for: .current) else {
+                    speechMessage = "Speech is unavailable. Check the language in Offline."
+                    return
+                }
+                guard try await transcripts.source(for: episode.id) == nil else { return }
+                let draft = try await transcripts.speechDraft(episode.id, audio: media.revision, locale: locale)
+                let seconds = await AudioFiles.duration(of: media.url) ?? 0
+                let duration = seconds > 0 && seconds < Double(Int.max / 1000) ? Int(seconds * 1000) : 0
+                speechProgress = IndexProgress(revision: media.revision, stage: .speech, attempts: 1,
+                                               cursor: draft.boundary, total: duration, stopped: false, vectorTotal: nil)
+                let job = SpeechJob(episode: episode, url: media.url, speech: speech,
+                                    repository: transcripts, draft: draft) { boundary in
+                    guard self.downloads.verifiedMedia(for: episode)?.revision == media.revision else {
+                        throw IndexJob.ChangedSource()
+                    }
+                    if let pressure = self.indexPressure {
+                        self.speechMessage = pressure
+                        throw CancellationError()
+                    }
+                    self.speechProgress?.cursor = boundary
+                }
+                try await runIndex(job)
+                if speechProgress?.complete == true {
+                    await preparePassages(selected: [episode.id])
+                    transcriptRevision += 1
+                }
+            } catch is IndexJob.ChangedSource {
+                speechMessage = "The download changed. Check the audio and try again."
+            } catch {
+                if speechMessage == nil {
+                    speechMessage = Task.isCancelled || error is CancellationError
+                        ? "Transcription paused. Continue when you’re ready."
+                        : "Couldn’t transcribe this recording. Check the language and free space, then try again."
+                }
+            }
+        }
+        indexWork = work
+        return work
+    }
+
+    func cancelSpeech() {
+        if transcribing { indexWork?.cancel() }
     }
 }

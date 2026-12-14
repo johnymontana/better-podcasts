@@ -578,6 +578,71 @@ protection after reboot, actual VoiceOver and disconnected hardware runs on
 both device families. Record the build, device, OS, connectivity and outcome.
 Keep publisher text and listening history out of evidence.
 
+## Local speech
+
+For [5C, #27](https://github.com/johnymontana/better-podcasts/issues/27), check
+[R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline) against
+[ADR-0028](adr/0028-local-speech.md). Run the
+[app command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/SpeechJobTests` and
+`-only-testing:BetterPodcastsUITests/SpeechJourneyTests`. Require a positive
+pass count for each class and zero failures. Both run in isolated pull request
+CI. The fake provider emits provisional, final and repeated results, simulates
+expiration, cancellation and locale loss, and never downloads system assets.
+The tests also exercise PCM seeking on iOS 26+, the provider-free fallback,
+changed audio, publication limits, timed search and offline playback.
+
+In [Postcard](../DesignSpike/README.md), start at `-preview offline` and open
+On this device → Venice and the Sea → Transcript. In a fresh Debug fixture
+library use `BP_TEST_SPEECH=missing`. Download Morning ferry from Acquired.
+Install the fixture language in Offline, turn on Offline mode, then open the
+same route with Morning ferry. Check the teal action, readable progress,
+Cancel and Resume transcription. Search for **second beacon** and check
+the local transcription label. Compare the [reader](../DesignSpike/Previews/transcript.png)
+and [Offline](../DesignSpike/Previews/offline.png) on phone and tablet with
+larger text, dark appearance, VoiceOver and Reduce Motion. The fixture
+simulates recognition even on unsupported hardware.
+
+### Single-download hardware check for #29
+
+Both individual and bulk offers remain off pending independent
+[#29](https://github.com/johnymontana/better-podcasts/issues/29) decisions.
+Use a dedicated test library and licensed speech. Never include audio,
+transcript text, listening history or personal identifiers in logs or captures.
+
+1. On iOS 17, check playback, notes, chapters and saved publisher text without
+   the speech controls. On eligible iOS 26+ hardware run the Debug app with
+   `BP_EVALUATE_SPEECH=1` and no fixture flags. Switch off Apple Intelligence.
+   Choose a supported device locale without installed assets. Download one
+   spoken episode without a publisher track and queue it. Record the audio
+   revision, duration, playback position and queue count without titles.
+2. While connected to Wi-Fi open Offline → Prepare for a trip → Install
+   language. Verify the explicit install and Ready offline indication.
+   Turn on Offline mode and disconnect Wi-Fi and cellular. Monitor requests
+   for the app and speech service. Open On this device → episode → Transcript
+   → Transcribe on this device. Check progress. Background the app after a
+   final span and terminate it. Relaunch disconnected after first unlock.
+3. Choose Resume transcription. Check that progress starts at the last
+   completed time. Cancel, confirm the queue and place, then resume to
+   completion. Check the local label, one copy of each boundary and no
+   provisional text. Search a phrase near the boundary and play the timed
+   result. Require the correct local position and zero network requests.
+   Repeat with a replacement recording. Old text stays readable without
+   stale playback controls.
+4. Have the system remove the language asset on the test device. Verify
+   AssetInventory no longer reports installed. If removal cannot be confirmed,
+   leave this case pending. Verify reading and playback offline. Remove only
+   the saved transcript and confirm no transcription or automatic installation
+   starts. Repeat the missing-asset check after interrupting a fresh job.
+5. Record build, OS, device, locale, power and thermal state, storage,
+   connectivity, asset status, reviewer, expected and observed outcomes
+   and defects. Compare playback alone with speech preparation, including
+   its pause during playback. Record elapsed and battery cost per audio hour,
+   peak memory, temporary and final disk use, search latency and stalls.
+   Repeat under low power and storage pressure. Keep hardware results separate
+   from simulator checks and record independent individual and bulk decisions.
+
 ## Live publishers
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.

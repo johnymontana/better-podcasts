@@ -67,6 +67,8 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("CitationJourneyTests/testReviewedReplyAndParentOffline")) and
       any(startswith("CitationJourneyTests/testTranscriptWithVerifiedAudioThenTextOnly")) and
       any(startswith("CitationJourneyTests/testNotesWithoutAudioAtLargeText")) and
+      any(startswith("SpeechJobTests/testExpireReopenAndResumeOffline")) and
+      any(startswith("SpeechJourneyTests/testInstallTranscribeCancelAndResumeOffline")) and
       any(startswith("IntentTests/")) and any(startswith("IntentPreviewTests/")) and
       any(startswith("LocalModelTests/")) and any(startswith("AnswerSettingsTests/")) and
       any(startswith("SimilarEpisodeTests/")) and
@@ -80,7 +82,7 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph")) and
       index("FixtureIsolationTests/testFlightGuardRejectsFixtureRequest()") != null and
       index("FlightTests/testPreparedPlaylistAcrossStrictRelaunches()") != null' >/dev/null ||
-    { echo "Missing passing citation, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
+    { echo "Missing passing citation, speech, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.

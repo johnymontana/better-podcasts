@@ -79,13 +79,13 @@ final class TranscriptRepositoryTests: XCTestCase {
             try await text.save(episode, language: "en")
             let source = try await text.source(for: id)
             prior = try XCTUnwrap(source)
-            XCTAssertEqual(prior.publisher.mime, "text/vtt")
+            XCTAssertEqual(prior.publisher?.mime, "text/vtt")
             let folder = await text.directory
             let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
             XCTAssertEqual(values.isExcludedFromBackup, true)
             // Interrupt once during staging and once after installation, before the pointer changes.
             try Data("partial".utf8).write(to: folder.appending(component: ".stage"))
-            let orphan = try XCTUnwrap(services.fixtures).transcript(from: prior.publisher.url)
+            let orphan = try XCTUnwrap(services.fixtures).transcript(from: XCTUnwrap(prior.publisher).url)
             try orphan.write(to: folder.appending(component: UUID().uuidString))
             try await store.checkpoint()
         }
@@ -102,8 +102,8 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [prior.revision.uuidString])
         let document = try await text.read(id)
         XCTAssertEqual(document?.source, prior)
-        XCTAssertEqual(document?.source.publisher.language, "en")
-        XCTAssertEqual(document?.source.publisher.url.lastPathComponent, "signals.vtt")
+        XCTAssertEqual(document?.source.publisher?.language, "en")
+        XCTAssertEqual(document?.source.publisher?.url.lastPathComponent, "signals.vtt")
         XCTAssertEqual(document?.cues.first?.range, 4000..<6000)
         do {
             try await text.save(episode, language: "fr")
@@ -127,7 +127,7 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertNil(current?.transcripts)
         XCTAssertNil(current?.chapters)
         let document = try await text.read(episode.id)
-        XCTAssertEqual(document?.source.publisher.language, "en")
+        XCTAssertEqual(document?.source.publisher?.language, "en")
         XCTAssertEqual(document?.cues.count, 2)
     }
 
@@ -138,7 +138,7 @@ final class TranscriptRepositoryTests: XCTestCase {
         plain.publisherFiles?.contents.transcripts = try XCTUnwrap(episode.transcripts).filter { $0.mime == "text/plain" }
         try await text.save(plain, language: "en")
         let original = try await text.read(episode.id)
-        XCTAssertEqual(original?.source.publisher.mime, "text/plain")
+        XCTAssertEqual(original?.source.publisher?.mime, "text/plain")
         XCTAssertNil(original?.cues.first?.range)
         for name in ["malformed", "oversize", "interrupted"] {
             var replacement = episode
@@ -157,7 +157,7 @@ final class TranscriptRepositoryTests: XCTestCase {
         try await text.save(episode, language: "fr")
         let updated = try await text.read(episode.id)
         XCTAssertNotEqual(updated?.source.revision, original?.source.revision)
-        XCTAssertEqual(updated?.source.publisher.language, "fr")
+        XCTAssertEqual(updated?.source.publisher?.language, "fr")
         XCTAssertEqual(updated?.cues.first?.range, 4000..<6000)
         XCTAssertNil(updated?.source.alignedAudio)
         let folder = await text.directory

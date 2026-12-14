@@ -229,7 +229,7 @@ final class PostcardShellTests: XCTestCase {
 private extension XCTestCase {
     func openDiscover(
         largeText: Bool = false, feed: String = "offline", download: String = "normal",
-        discussion: String? = nil, model: String? = nil, transcript: String? = nil
+        discussion: String? = nil, model: String? = nil, transcript: String? = nil, speech: String? = nil
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -242,6 +242,7 @@ private extension XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
         app.launchEnvironment["BP_TEST_MODEL"] = model
         app.launchEnvironment["BP_TEST_TRANSCRIPT"] = transcript
+        app.launchEnvironment["BP_TEST_SPEECH"] = speech
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
@@ -862,6 +863,46 @@ final class TranscriptReaderTests: XCTestCase {
         assertReader(app, playable: true)
         XCTAssertFalse(app.staticTexts["Reading only. Audio isn’t downloaded."].exists)
         capture("Transcript from Now Playing")
+    }
+}
+
+@MainActor
+final class SpeechJourneyTests: XCTestCase {
+    func testInstallTranscribeCancelAndResumeOffline() {
+        let app = openDiscover(largeText: true, speech: "missing")
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Install language"], in: app)
+        let ready = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'Ready offline'")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 5))
+        capture("Installed language")
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        tap(app.buttons[ferry], in: app)
+        tap(app.buttons["Transcript"], in: app)
+        let start = app.buttons["Transcribe on this device"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        capture("Selected download")
+        tap(start, in: app)
+        let progress = app.progressIndicators["Transcription progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue((progress.value as? String)?.contains("0:06") == true)
+        capture("Progress · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        tap(app.buttons["Cancel transcription"], in: app)
+        tap(app.buttons["Resume transcription"], in: app)
+        let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Transcribed on this device'")).firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["transcript.play.1"].waitForExistence(timeout: 5))
+        capture("Local transcript")
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        tap(field, in: app)
+        field.typeText("second beacon\n")
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'passage.'")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("Transcribed on this device"))
     }
 }
 
