@@ -35,7 +35,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn(b"Visa", result["seed.json"])
         self.assertNotIn(b"delete-me", result["seed.json"])
         posts = {post["id"]: post for post in seed["posts"]}
-        self.assertEqual([50876124, 50876509, 50877348, 12, 13, 14, 15, 16], list(posts))
+        self.assertEqual([50876124, 50876509, 50877348, 12, 50876597, 13, 14, 15, 16], list(posts))
         self.assertEqual(posts[50877348]["parent"], 50876509)
         self.assertEqual(posts[13]["ordinal"], 1)
         self.assertIsNone(posts[13]["author"])
@@ -45,10 +45,19 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(2, seed["authorCount"])
         self.assertEqual([(50876509, "1050462261", "positive"),
                           (50876509, "173001861", "positive"),
+                          (50877348, "1050462261", "positive"),
                           (50877348, "173001861", "positive"),
                           (12, "1050462261", "neutral"),
-                          (12, "173001861", "critical")],
+                          (12, "173001861", "critical"),
+                          (50876597, "394775318", "positive")],
                          [(m["post"], m["show"], m["stance"]) for m in seed["mentions"]])
+
+    def test_reviewed_aliases(self):
+        seed = json.loads(self.generate()["seed.json"])
+        self.assertEqual([(50876509, "positive"), (12, "critical")],
+                         [(m["post"], m["stance"]) for m in seed["mentions"]
+                          if m["method"] == "alias" and m["show"] == "173001861"])
+        self.assertFalse(any(m["post"] == 16 or m["show"] == "430333725" for m in seed["mentions"]))
 
     def test_withdrawal_and_comparison(self):
         before = json.loads(self.generate()["seed.json"])
@@ -64,7 +73,8 @@ class SnapshotTests(unittest.TestCase):
         after = json.loads(result["seed.json"])
         self.assertNotEqual(before["revision"], after["revision"])
         self.assertNotIn(b"pair", result["seed.json"])
-        self.assertEqual([12, 12], [m["post"] for m in after["mentions"]])
+        self.assertEqual((FIXTURE / "withdrawn.json").read_bytes(), result["seed.json"])
+        self.assertEqual([50877348, 12, 12, 50876597], [m["post"] for m in after["mentions"]])
         self.assertEqual({"added": [17], "removed": [15], "deleted": [50876509],
                           "unavailable": [17]}, changes(before, after["posts"]))
         self.assertIsNone(changes(None, after["posts"]))

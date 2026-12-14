@@ -47,6 +47,9 @@ jobs:
           key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Run ${{ matrix.scheme }}
         run: bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests"
+      - name: Require discovery regressions and report keyword timings
+        if: matrix.scheme == 'BetterPodcasts'
+        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --discovery
       - name: Report counts, failures and skips
         if: '!cancelled()'
         run: |

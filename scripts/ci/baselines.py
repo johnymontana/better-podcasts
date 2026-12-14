@@ -1,6 +1,7 @@
-"""Export only known numeric XCTest activities from the isolated baseline lane."""
+"""Export only known numeric XCTest activities from isolated test runs."""
 
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -13,7 +14,42 @@ def results(kind, *args):
     ]))
 
 
+def samples(runs, name, count):
+    values = [int(match[1]) for run in runs for activity in run["activities"]
+              if (match := re.fullmatch(rf"BP_METRIC {name} ([0-9]+)", activity["title"]))]
+    if len(values) != count:
+        sys.exit(f"Missing or duplicate samples for {name}")
+    return values
+
+
 summary = results("summary")
+device = summary["devicesAndConfigurations"][0]["device"]
+metadata = {
+    "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    "build": "BetterPodcasts Debug",
+    "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).splitlines(),
+    "device": {k: device[k] for k in ("platform", "modelName", "osVersion", "osBuildNumber")},
+}
+
+if sys.argv[2:] == ["--discovery"]:
+    # The PR bundle also contains unrelated suites and skipped live tests.
+    timed = "DiscoveryRegressionTests/testKeywordTimings()"
+    for test in (timed, "DiscoveryRegressionTests/testReviewedGraphAndWithdrawalAcrossReopen()",
+                 "DiscoveryJourneyTests/testOfflineEndorsementAndReplyAfterRelaunch()"):
+        if results("test-details", "--test-id", test)["testResult"] != "Passed":
+            sys.exit(f"Expected a pass for {test}")
+    runs = results("activities", "--test-id", timed)["testRuns"]
+    report = {**metadata, "corpora": ["starter-2026-12-14-916", "discussion-2026-12-14-455"]}
+    for phase in ("cold", "warm"):
+        values = [v / 1000 for v in samples(runs, f"keyword_{phase}_us", 20)]
+        report[phase] = {
+            "samples_ms": values, "n": len(values),
+            "p95_ms": sorted(values)[math.ceil(len(values) * 0.95) - 1],
+            "sample_variance_ms2": round(statistics.variance(values), 3),
+        }
+    print(json.dumps(report, indent=2))
+    sys.exit(0)
+
 if summary["failedTests"] or summary["skippedTests"] or summary["passedTests"] != 4:
     sys.exit("Expected three hosted baseline tests and one UI test to pass.")
 
@@ -27,19 +63,11 @@ for test, names in {
 }.items():
     runs = results("activities", "--test-id", test)["testRuns"]
     for name in names.split():
-        values = [int(match[1]) for run in runs for activity in run["activities"]
-                  if (match := re.fullmatch(rf"BP_METRIC {name} ([0-9]+)", activity["title"]))]
-        if len(values) != (3 if name in ("cold_discover", "warm_discover") else 1):
-            sys.exit(f"Missing or duplicate samples for {name}")
-        metrics[name] = values
+        metrics[name] = samples(runs, name, 3 if name in ("cold_discover", "warm_discover") else 1)
 
-device = summary["devicesAndConfigurations"][0]["device"]
 cold = metrics["cold_discover"]
 print(json.dumps({
-    "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-    "build": "BetterPodcasts Debug",
-    "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).splitlines(),
-    "device": {k: device[k] for k in ("platform", "modelName", "osVersion", "osBuildNumber")},
+    **metadata,
     "corpora": ["empty-v1", "legacy-v0", "full-v1-324x3"],
     "stalls": metrics.pop("stall_count")[0],
     "samples_ms": metrics,

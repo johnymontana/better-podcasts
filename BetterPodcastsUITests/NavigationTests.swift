@@ -820,3 +820,50 @@ final class SupporterNavigationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
     }
 }
+
+@MainActor
+final class DiscoveryJourneyTests: XCTestCase {
+    func testOfflineEndorsementAndReplyAfterRelaunch() {
+        let app = openDiscover(largeText: true, discussion: "pair")
+        let paused = app.staticTexts["Only downloads can play. Network activity is paused."]
+        for firstInstall in [true, false] {
+            if !firstInstall {
+                app.terminate()
+                app.launch()
+            }
+            tap(app.buttons["Offline"].firstMatch, in: app)
+            if firstInstall {
+                app.switches["Offline mode"].firstMatch
+                    .coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(paused.waitForExistence(timeout: 8))
+            app.buttons["Search"].firstMatch.tap()
+            let field = app.textFields["Shows, episodes, comments"]
+            field.tap()
+            field.typeText("Acquired\n")
+            let show = app.buttons["show.1050462261"]
+            XCTAssertTrue(show.waitForExistence(timeout: 8))
+            let snippet = app.buttons["comment.11.1050462261"]
+            XCTAssertTrue(snippet.waitForExistence(timeout: 5))
+            XCTAssertTrue(snippet.label.contains("A listener recommends Acquired."))
+            capture("Acquired keyword and source")
+            tap(snippet, in: app)
+            let post = app.staticTexts["A listener recommends Acquired."]
+            XCTAssertTrue(post.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
+            capture("Endorsement and reply")
+            tap(app.buttons["reply.12"], in: app)
+            XCTAssertTrue(app.staticTexts["The same listener recommends Hardcore History."].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["parent.11"].exists)
+            let history = app.buttons["mention.173001861"]
+            XCTAssertTrue(history.label.contains("Positive mention"))
+            capture("Reply at accessibility large")
+            tap(history, in: app)
+            let recommendation = app.buttons["recommended.1050462261"]
+            XCTAssertTrue(recommendation.waitForExistence(timeout: 5))
+            XCTAssertTrue(recommendation.label.contains("2 people recommended both"))
+            tap(recommendation, in: app)
+            XCTAssertTrue(app.staticTexts["Acquired"].waitForExistence(timeout: 5))
+        }
+    }
+}

@@ -10,7 +10,7 @@
           "created_at_i": 1797168142,
           "id": 50877348,
           "parent_id": 50876509,
-          "text": "HH is worth hearing. Visa?",
+          "text": "HH is worth hearing. Visa? I also recommend Acquired.",
           "type": "comment"
         },
         {
@@ -21,12 +21,21 @@
           "parent_id": 50876509,
           "text": "Acquired exists. Avoid Hardcore History.",
           "type": "comment"
+        },
+        {
+          "author": "fixture-user",
+          "children": [],
+          "created_at_i": 1797168142,
+          "id": 50876597,
+          "parent_id": 50876509,
+          "text": "99% Invisible is great. Start with Crossing the bay.",
+          "type": "comment"
         }
       ],
       "created_at_i": 1797168142,
       "id": 50876509,
       "parent_id": 50876124,
-      "text": "Acquired plus Hardcore History.",
+      "text": "Acquired plus Hardcore History. Try its Morning ferry episode.",
       "type": "comment"
     },
     {
