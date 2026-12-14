@@ -1,0 +1,67 @@
+{
+  "author": "fixture-user",
+  "children": [
+    {
+      "author": "fixture-user",
+      "children": [
+        {
+          "author": "fixture-user-2",
+          "children": [],
+          "created_at_i": 1797168142,
+          "id": 50877348,
+          "parent_id": 50876509,
+          "text": "HH is worth hearing. Visa?",
+          "type": "comment"
+        },
+        {
+          "author": "fixture-user",
+          "children": [],
+          "created_at_i": 1797168142,
+          "id": 12,
+          "parent_id": 50876509,
+          "text": "Acquired exists. Avoid Hardcore History.",
+          "type": "comment"
+        }
+      ],
+      "created_at_i": 1797168142,
+      "id": 50876509,
+      "parent_id": 50876124,
+      "text": "Acquired plus Hardcore History.",
+      "type": "comment"
+    },
+    {
+      "author": "fixture-user",
+      "children": [],
+      "created_at_i": 1797168142,
+      "deleted": true,
+      "id": 13,
+      "parent_id": 50876124,
+      "text": "delete-me",
+      "type": "comment"
+    },
+    {
+      "author": null,
+      "children": [],
+      "created_at_i": 1797168142,
+      "id": 14,
+      "parent_id": 50876124,
+      "text": "Acquired is great.",
+      "type": "comment"
+    },
+    15,
+    {
+      "author": "fixture-user",
+      "children": [],
+      "created_at_i": 1797168142,
+      "id": 16,
+      "parent_id": 50876124,
+      "text": "No public release.",
+      "type": "comment"
+    }
+  ],
+  "created_at_i": 1797168142,
+  "id": 50876124,
+  "parent_id": null,
+  "text": "Example poll. Please redact all source content.",
+  "type": "story"
+}
