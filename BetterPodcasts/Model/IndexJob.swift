@@ -32,11 +32,13 @@ struct IndexJob: IndexStage {
 
     let embeddings: (any EmbeddingProvider)?
 
-    init(store: LibraryStore, cap: Int = 10_000, batchSize: Int = 32,
+    static let maximum = 10_000
+
+    init(store: LibraryStore, cap: Int = maximum, batchSize: Int = 32,
          embeddings: (any EmbeddingProvider)? = nil) {
         self.embeddings = embeddings
         self.store = store
-        self.cap = min(10_000, max(1, cap))
+        self.cap = min(Self.maximum, max(1, cap))
         self.batchSize = min(128, max(1, batchSize))
     }
 
