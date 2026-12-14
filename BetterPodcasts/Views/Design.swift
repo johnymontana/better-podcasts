@@ -37,7 +37,12 @@ struct PostcardTitle: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var cachedArtworkOnly = false
+}
+
 struct Cover: View {
+    @Environment(\.cachedArtworkOnly) private var cachedOnly
     @Environment(AppModel.self) private var app
     let show: Podcast
     var radius: CGFloat = 14
@@ -59,7 +64,7 @@ struct Cover: View {
             .clipShape(shape)
             .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.7) }
             .task(id: show) {
-                let image = await app.artwork.image(for: show)
+                let image = await cachedOnly ? app.artwork.cachedCover(show) : app.artwork.image(for: show)
                 if !Task.isCancelled { artwork = image.map { (show, $0) } }
             }
             .accessibilityHidden(true)

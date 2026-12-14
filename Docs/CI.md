@@ -267,8 +267,8 @@ ineligible hardware. Keep the library UUID across launches. Compare the
 [Postcard reference](../DesignSpike/Previews/search.png) on phone and tablet.
 Production keeps topic chips and shows readiness alongside a shared switch.
 The question opens local matches first. **Ask on this device** requires a
-second tap and approved text. The December snapshot has no reviewed excerpts.
-Only the synthetic fixture exercises the reviewed selection in simulator CI.
+second tap and local evidence. The December snapshot has no reviewed discussion
+excerpts. Only the synthetic fixture exercises a reviewed post in simulator CI.
 
 ### Device run for #34
 
@@ -616,3 +616,45 @@ cache result, counts, skips and elapsed time for each run.
    to `[[adr/9999-missing]]`. Confirm **Check ADR vault** fails in **Projects and ADRs**.
    Restore the reference.
 5. Restore the cache key if changed and confirm all checks pass before merge.
+
+## Local citations
+
+For [6C](https://github.com/johnymontana/better-podcasts/issues/32),
+[R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions),
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and
+[R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts), add
+`-only-testing:BetterPodcastsTests/GroundedAnswerTests -only-testing:BetterPodcastsUITests/CitationJourneyTests`
+to the [production command](../AGENTS.md#build-and-verify). Require passes in
+both suites. The isolated PR lane injects unknown and reused keys, a changed
+quote, opposite opinions, a reversed claim with a valid key and quote, an
+instruction to edit Up Next, a withdrawn comment and a transcript removed
+during generation. Check that unsupported claims disappear, the library is
+unchanged and the remaining sources open. See [ADR-0029](adr/0029-answer-citations.md).
+
+1. On phone and tablet use an [isolated library](#isolated-player-tests) with
+   `BP_TEST_MODEL=extract`. In Offline mode open Search → **Why do people like
+   Acquired?**. With answers off check both source cards. Turn answers on,
+   tap **Ask on this device**, then open the selected reply and its parent.
+   Verify the [discussion](../DesignSpike/Previews/thread.png) uses the local
+   contributor and reviewed stance. Repeat with `BP_TEST_MODEL=refused` and
+   confirm the limitation, working links and ordinary recommendation reasons.
+2. Follow the [publisher fixture setup](#publisher-transcripts) with the same
+   model. Save English text and download **Who Owns the Ocean?**. Relaunch
+   offline with `BP_TEST_FORBID_REQUESTS=1` and `BP_TEST_FORBID_STREAMING=1`.
+   Ask “Where do they discuss high harbor tone?” and inspect the selected
+   0:13–0:15 passage. The [Postcard reader](../DesignSpike/Previews/transcript.png)
+   uses an illustrative Visa passage at 12:40. Here only a separate tap can
+   start the verified recording. Remove audio and repeat. The text and timing
+   must remain readable without play controls. Remove saved text from the
+   reader. Return to Search and check the old card is absent.
+3. Try “Where do they discuss navigation tones?” without audio. Open the
+   cited notes, then enable **On this device** and verify they no longer
+   qualify. Check wrapping, dark appearance, Reduce Motion and spoken
+   attribution at accessibility sizes. No source should open an external
+   link or fetch artwork.
+
+Repeat the [device run for #34](#device-run-for-34) with approved local
+evidence, real generation and traffic monitoring, including a connected
+device with Offline mode off. Check exact wording, disagreement, refusal,
+withdrawal and verified audio separately. Record counts and outcomes without
+saving prompts or transcript text.

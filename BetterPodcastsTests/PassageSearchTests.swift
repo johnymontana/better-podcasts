@@ -5,8 +5,8 @@ import XCTest
 @testable import BetterPodcasts
 
 @MainActor
-final class PassageSearchTests: XCTestCase {
-    private func open(_ services: AppServices, player: AVPlayer = AVPlayer()) async throws -> (AppModel, Episode) {
+extension XCTestCase {
+    func openPassageLibrary(_ services: AppServices, player: AVPlayer = AVPlayer()) async throws -> (AppModel, Episode) {
         let app = AppModel(services: services, playback: Playback(player: player, services: services))
         await app.load()
         let show = try XCTUnwrap(app.shows["394775318"])
@@ -16,7 +16,10 @@ final class PassageSearchTests: XCTestCase {
         let episode = try await repository.latest(showID: show.id)
         return try (app, XCTUnwrap(episode))
     }
+}
 
+@MainActor
+final class PassageSearchTests: XCTestCase {
     private func hits(_ term: String, in app: AppModel, local: Bool = false,
                       using provider: (any EmbeddingProvider)? = nil) async throws -> [SearchRepository.PassageHit] {
         let search = try XCTUnwrap(app.search)
@@ -25,7 +28,7 @@ final class PassageSearchTests: XCTestCase {
     }
 
     func testOverlappingSubtitlesKeepUnicodeOffsetsAndCollapseAds() async throws {
-        let (app, episode) = try await open(offlineServices())
+        let (app, episode) = try await openPassageLibrary(offlineServices())
         let repo = try XCTUnwrap(app.transcripts)
         let search = try XCTUnwrap(app.search)
         let body = Data("""
@@ -93,7 +96,7 @@ final class PassageSearchTests: XCTestCase {
     func testTextWithoutAudioOrEncoderThenReplaceAndDeleteAcrossReopen() async throws {
         let services = offlineServices()
         do {
-            let (app, episode) = try await open(services)
+            let (app, episode) = try await openPassageLibrary(services)
             let repo = try XCTUnwrap(app.transcripts)
             var plain = episode
             plain.publisherFiles?.contents.transcripts = episode.transcripts?.filter { $0.mime == "text/plain" } ?? []
@@ -126,7 +129,7 @@ final class PassageSearchTests: XCTestCase {
     }
 
     func testSelectedDownloadWinsTheSharedBudgetAndNotesRemainSearchable() async throws {
-        let (app, episode) = try await open(offlineServices())
+        let (app, episode) = try await openPassageLibrary(offlineServices())
         let search = try XCTUnwrap(app.search)
         let text = try XCTUnwrap(app.transcripts)
         let job = IndexJob(store: search.store, cap: 1, batchSize: 1)
@@ -159,7 +162,7 @@ final class PassageSearchTests: XCTestCase {
     }
 
     func testOnlyCompatibleEmbeddingsReturnPassages() async throws {
-        let (app, episode) = try await open(offlineServices())
+        let (app, episode) = try await openPassageLibrary(offlineServices())
         try await app.saveTranscript(episode, language: "en")
         let provider = KnownEmbeddings()
         let search = try XCTUnwrap(app.search)
@@ -183,7 +186,7 @@ final class PassageSearchTests: XCTestCase {
     func testOfflineSearchAndPlayerJumpToExactSubtitle() async throws {
         let services = offlineServices()
         let player = AVPlayer()
-        let (app, episode) = try await open(services, player: player)
+        let (app, episode) = try await openPassageLibrary(services, player: player)
         try await app.saveTranscript(episode, language: "en")
         app.download(episode)
         await app.downloads.waitForIdle()
@@ -208,7 +211,7 @@ final class PassageSearchTests: XCTestCase {
     }
 
     func testStaleRevisionAndInvalidCueStayReadOnlyWithMatchingAudio() async throws {
-        let (app, episode) = try await open(offlineServices())
+        let (app, episode) = try await openPassageLibrary(offlineServices())
         try await app.saveTranscript(episode, language: "en")
         app.download(episode)
         await app.downloads.waitForIdle()
@@ -230,7 +233,7 @@ final class PassageSearchTests: XCTestCase {
 
     func testCachedResultCannotPlayReplacementOrMissingFileEvenOnline() async throws {
         let services = offlineServices()
-        let (app, episode) = try await open(services)
+        let (app, episode) = try await openPassageLibrary(services)
         try await app.saveTranscript(episode, language: "en")
         app.download(episode)
         await app.downloads.waitForIdle()

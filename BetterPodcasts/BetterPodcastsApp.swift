@@ -122,6 +122,11 @@ extension View {
         .navigationDestination(for: DetailRoute<Episode>.self) { route in
             EpisodeView(episode: route.item)
         }
+        .navigationDestination(for: SourceRoute.self) { route in
+            SourceReader(source: route.source, query: route.query)
+                .id(app.discussionRevision).id(app.feedRevision).id(app.transcriptRevision).id(app.snapshot?.id)
+                .environment(\.cachedArtworkOnly, true)
+        }
         .navigationDestination(for: TranscriptRoute.self) { route in
             TranscriptReader(episode: route.episode, match: route.match)
         }
