@@ -358,7 +358,7 @@ final class AnswerSettingsTests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
         XCTAssertFalse(ask.exists)
-        XCTAssertFalse(app.staticTexts["On-device selection from the discussion"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'On-device selection'")).firstMatch.exists)
         app.buttons["Discover"].firstMatch.tap()
         app.buttons["Settings"].tap()
         XCTAssertEqual(app.switches["On-device answers"].firstMatch.value as? String, "0")
@@ -368,7 +368,7 @@ final class AnswerSettingsTests: XCTestCase {
         showQuestion(app)
         XCTAssertEqual(app.switches["On-device answers"].firstMatch.value as? String, "0")
         XCTAssertFalse(ask.exists)
-        XCTAssertFalse(app.staticTexts["On-device selection from the discussion"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'On-device selection'")).firstMatch.exists)
         tap(app.buttons["Read discussion"], in: app)
         XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
     }
