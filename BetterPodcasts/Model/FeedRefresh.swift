@@ -151,7 +151,7 @@ extension EpisodeRepository {
             MATCH (s:Player), (p:Podcast {id: \(show)})-[:PUBLISHED]->(e:Episode)
             WITH s, p, e, e.interacted = true OR e.saved = true OR e.downloaded = true
                 OR e.pinned = true OR s.currentID = e.id OR e.id IN \(Array(keep)) AS protected
-            WHERE protected OR e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed))
+            WHERE protected OR \(Self.isListed)
             RETURN \(Self.metadata) AS entry, e.inFeed AS listed, protected
             """) {
             let episode = try row.decode(Episode.self, column: "entry")

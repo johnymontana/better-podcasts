@@ -159,6 +159,9 @@ struct EpisodeRepository: Sendable {
         SET e += CASE WHEN e.seedOwned = true THEN \(pending) ELSE {} END, e.seed = e.pendingSeed
         REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
         """
+    static let isListed = Statement(
+        "(e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed)))"
+    )
     static let metadata = Statement(
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
@@ -206,7 +209,7 @@ struct EpisodeRepository: Sendable {
             let date = after?.published ?? .distantPast
             let rows = try tx.run("""
                 MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
-                WHERE \(filter) AND (e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed)))
+                WHERE \(filter) AND \(Self.isListed)
                 WITH \(Self.metadata) AS entry
                 WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
                 WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
@@ -229,7 +232,7 @@ struct EpisodeRepository: Sendable {
     func episode(id: String) async throws -> Episode? {
         let rows = try await store.db.read("""
             MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: \(id)})
-            WHERE e.inFeed = true OR e.interacted = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed))
+            WHERE e.interacted = true OR \(Self.isListed)
             RETURN \(Self.metadata) AS entry
             """)
         return try rows.first?.decode(Episode.self, column: "entry")
