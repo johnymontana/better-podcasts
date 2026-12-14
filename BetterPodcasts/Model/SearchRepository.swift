@@ -48,6 +48,10 @@ struct SearchRepository: Sendable {
         let episode: Episode
         let snippet: String?
         var supporters: [DiscussionRepository.Supporter] = []
+        var semantic: LibraryStore.EmbeddingHit?
+        var keywordPassageID: String?
+        var exactName = false
+        var fusionScore: Double?
         var id: String { episode.id }
     }
 
@@ -84,22 +88,26 @@ struct SearchRepository: Sendable {
     // Collapse a hit on both the title and notes before applying any window.
     // A correction is immediately searchable via the publisher's fallback,
     // even if a job stopped between building and compacting this episode.
-    private static func episodeMatches(_ phrase: String) throws -> Statement {
-        try """
+    static func episodeMatches(_ phrase: String, retainingEvidence: Bool = false) throws -> Statement {
+        let collapse: Statement = retainingEvidence ? """
+            WITH e, score, passage ORDER BY score DESC, passage
+            WITH e, max(score) AS score, head(collect({id:passage})).id AS passage
+            """ : "WITH e, max(score) AS score"
+        return try """
         CALL {
             CALL db.index.fulltext.queryNodes('episodes_v1', \(phrase)) YIELD node, score
-            RETURN node AS e, score
+            RETURN node AS e, score, null AS passage
             UNION ALL
             CALL db.index.fulltext.queryNodes('notes_v1', \(phrase)) YIELD node AS d, score
             MATCH (owner:Player), (e:Episode)-[:HAS_PASSAGE]->(d)
             WHERE \(isPublishedNote)
-            RETURN e, score
+            RETURN e, score, d.id AS passage
         }
-        WITH e, max(score) AS score
+        \(collapse)
         """
     }
 
-    private static func literal(_ term: String) -> (Bool, String) {
+    static func literal(_ term: String) -> (Bool, String) {
         let indexed = term.rangeOfCharacter(from: .alphanumerics) != nil
         let phrase = "\"" + term.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"") + "\""
@@ -177,7 +185,7 @@ struct SearchRepository: Sendable {
         return page
     }
 
-    private static func excerpt(_ text: String, matching term: String) -> String? {
+    static func excerpt(_ text: String, matching term: String) -> String? {
         let literal = term.trimmingCharacters(in: .punctuationCharacters)
         let words = term.split { !$0.isNumber && !$0.isLetter }
         guard let match = text.localizedStandardRange(of: term)
@@ -202,22 +210,33 @@ extension SearchRepository {
         var maxMinutes: Int?
         var localOnly = false
 
+        var searchTerm: String { String(term.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256)) }
+
         func accepts(_ episode: Episode, in library: Library) -> Bool {
-            if unfinished, library.records[episode.id]?.finished == true { return false }
+            accepts(id: episode.id, duration: episode.duration, in: library)
+        }
+
+        func accepts(id: String, duration: Double, in library: Library) -> Bool {
+            if unfinished, library.records[id]?.finished == true { return false }
             guard let maxMinutes else { return true }
-            guard let seconds = SearchRepository.remainingSeconds(episode, in: library) else { return false }
+            guard let seconds = SearchRepository.remainingSeconds(id: id, duration: duration, in: library) else { return false }
             return seconds <= Double(maxMinutes) * 60
         }
     }
 
     static func remainingSeconds(_ episode: Episode, in library: Library, verifiedDuration: Double? = nil) -> Double? {
-        let record = library.records[episode.id]
+        remainingSeconds(id: episode.id, duration: episode.duration, in: library, verifiedDuration: verifiedDuration)
+    }
+
+    private static func remainingSeconds(id: String, duration published: Double, in library: Library,
+                                         verifiedDuration: Double? = nil) -> Double? {
+        let record = library.records[id]
         let measured = record?.duration ?? 0
-        let known = measured > 0 ? measured : episode.duration
+        let known = measured > 0 ? measured : published
         let duration = verifiedDuration ?? known
         let elapsed = record?.resumeAt ?? 0
         // A stale listing past its resume point causes Playback.start to reset to zero.
-        if verifiedDuration != nil, episode.duration > 0, elapsed >= episode.duration { return nil }
+        if verifiedDuration != nil, published > 0, elapsed >= published { return nil }
         guard known.isFinite, known > 0, elapsed < known, duration.isFinite, duration > elapsed,
               elapsed.isFinite, elapsed >= 0,
               library.rate.isFinite, library.rate > 0 else { return nil }
@@ -229,66 +248,16 @@ extension SearchRepository {
     // and refill the same window without any vanished files.
     func ranked(_ query: Query, mode: Ranking = .combined, library: Library,
                 downloads: Downloads, limit: Int = 20) async throws -> [EpisodeHit] {
-        let term = String(query.term.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
-        let (indexed, phrase) = Self.literal(term)
+        let term = query.searchTerm
+        let (indexed, _) = Self.literal(term)
         guard limit > 0, term.isEmpty || indexed else { return [] }
         var stale: Set<String> = []
         while true {
             try Task.checkCancellation()
             let hits = try await store.db.read { [stale] tx in
-                var evidence: [String: [DiscussionRepository.Supporter]] = [:]
-                if let seed = query.seedShowID {
-                    while true {
-                        try Task.checkCancellation()
-                        let batch = try DiscussionRepository.recommendations(for: seed, in: tx,
-                                                                             offset: evidence.count, limit: 64)
-                        for item in batch { evidence[item.id] = item.supporters }
-                        if batch.count < 64 { break }
-                    }
-                }
-                var filters: Statement = ""
-                if query.requireShared {
-                    if evidence.isEmpty { return [EpisodeHit]() }
-                    filters = try "AND p.id IN \(Array(evidence.keys))"
-                }
-                if query.localOnly {
-                    filters = try "\(filters) AND e.downloaded = true AND NOT e.id IN \(Array(stale))"
-                }
-                if !query.topicIDs.isEmpty {
-                    filters = try "\(filters) \(EpisodeRepository.effectiveTopics) WHERE topic.id IN \(Array(query.topicIDs))"
-                }
-                let text: Statement = indexed ? try Self.episodeMatches(phrase) : "WITH 0 AS score"
-                let votes = try CypherValue(encoding: evidence.mapValues(\.count))
-                let order: Statement = switch mode {
-                case .keyword: "score DESC, id"
-                case .graph: "shared DESC, id"
-                case .combined: "shared DESC, score DESC, id"
-                }
-                var results: [EpisodeHit] = []
-                var offset = 0
-                let size = min(100, max(20, limit))
-                while results.count < limit {
-                    try Task.checkCancellation()
-                    let rows = try tx.run("""
-                        \(text)
-                        MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
-                        WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
-                        \(filters)
-                        RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
-                               score, coalesce(\(votes)[p.id], 0) AS shared, e.id AS id
-                        ORDER BY \(order) SKIP \(offset) LIMIT \(size)
-                        """)
-                    for row in rows {
-                        let episode = try row.decode(Episode.self, column: "entry")
-                        guard query.accepts(episode, in: library) else { continue }
-                        let snippet = indexed ? try Self.excerpt(row.get("notes"), matching: term) : nil
-                        results.append(EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? []))
-                        if results.count == limit { break }
-                    }
-                    if rows.count < size { break }
-                    offset += rows.count
-                }
-                return results
+                let files: Statement = stale.isEmpty ? "" : try "AND NOT e.id IN \(Array(stale))"
+                let scope = try Scope(query, files: files, in: tx)
+                return try scope.baseline(term, mode: mode, library: library, limit: limit, in: tx)
             }
             try Task.checkCancellation()
             guard query.localOnly else { return hits }
@@ -297,6 +266,79 @@ extension SearchRepository {
             }
             if missing.isEmpty { return hits }
             stale.formUnion(missing)
+        }
+    }
+
+    // One recommendation revision and one listing predicate for every path.
+    struct Scope {
+        let query: Query
+        let evidence: [String: [DiscussionRepository.Supporter]]
+        let votes: CypherValue
+        let listings: Statement
+
+        init(_ query: Query, files: Statement = "", in tx: Transaction) throws {
+            self.query = query
+            var evidence: [String: [DiscussionRepository.Supporter]] = [:]
+            if let seed = query.seedShowID {
+                while true {
+                    try Task.checkCancellation()
+                    let batch = try DiscussionRepository.recommendations(for: seed, in: tx,
+                                                                         offset: evidence.count, limit: 64)
+                    for item in batch { evidence[item.id] = item.supporters }
+                    if batch.count < 64 { break }
+                }
+            }
+            self.evidence = evidence
+            votes = try CypherValue(encoding: evidence.mapValues(\.count))
+            var filters: Statement = ""
+            if query.requireShared {
+                filters = try "AND p.id IN \(Array(evidence.keys))"
+            }
+            if query.localOnly {
+                filters = try "\(filters) AND e.downloaded = true \(files)"
+            }
+            if !query.topicIDs.isEmpty {
+                filters = try "\(filters) \(EpisodeRepository.effectiveTopics) WHERE topic.id IN \(Array(query.topicIDs))"
+            }
+            listings = try """
+                MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
+                \(filters)
+                """
+        }
+
+        func baseline(_ term: String, mode: Ranking, library: Library, limit: Int,
+                      in tx: Transaction) throws -> [EpisodeHit] {
+            let (indexed, phrase) = SearchRepository.literal(term)
+            let text: Statement = indexed ? try SearchRepository.episodeMatches(phrase) : "WITH 0 AS score"
+            let order: Statement = switch mode {
+            case .keyword: "score DESC, id"
+            case .graph: "shared DESC, id"
+            case .combined: "shared DESC, score DESC, id"
+            }
+            var results: [EpisodeHit] = []
+            var offset = 0
+            let size = min(100, max(20, limit))
+            while results.count < limit {
+                try Task.checkCancellation()
+                let rows = try tx.run("""
+                    \(text)
+                    \(listings)
+                    RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
+                           score, coalesce(\(votes)[p.id], 0) AS shared, e.id AS id
+                    ORDER BY \(order) SKIP \(offset) LIMIT \(size)
+                    """)
+                for row in rows {
+                    let episode = try row.decode(Episode.self, column: "entry")
+                    guard query.accepts(episode, in: library) else { continue }
+                    let snippet = indexed ? try SearchRepository.excerpt(row.get("notes"), matching: term) : nil
+                    results.append(EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? []))
+                    if results.count == limit { break }
+                }
+                if rows.count < size { break }
+                offset += rows.count
+            }
+            return results
         }
     }
 }

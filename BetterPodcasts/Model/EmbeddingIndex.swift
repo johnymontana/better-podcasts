@@ -124,33 +124,70 @@ extension LibraryStore {
     // Evaluation supplies a provider explicitly. Return IDs and exact scores
     // for downstream eligibility and ranking, never the vector payloads.
     struct EmbeddingHit: Decodable, Sendable {
+        let id: String
         let kind: String
         let sourceID: String
         let score: Double
     }
 
     func embeddingScores(_ text: String, language: String, using provider: any EmbeddingProvider) async throws -> [EmbeddingHit] {
-        guard language == "en", let space = await EmbeddingIndex.registered(provider),
-              let vector = await EmbeddingIndex.value(text, provider: provider, space: space),
-              await EmbeddingIndex.registered(provider) == space else { return [] }
-        try Task.checkCancellation()
-        let rows = try await db.read("""
-            MATCH (s:Player), (v:EnglishVector)
-            WHERE s.notesRevision = s.embeddingRevision AND s.embeddingTaxonomy = s.taxonomy
-                AND v.revision = s.embeddingRevision AND s.embeddingSpace = \(space.fingerprint)
-                AND v.space = s.embeddingSpace
-            WITH s, s AS owner, v
-            WHERE (v.kind = 'notes' AND EXISTS {
-                MATCH (p:Podcast)-[:PUBLISHED]->(e:Episode {id:v.sourceID})-[:HAS_PASSAGE]->(d:Passage {id:v.id})
-                WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
-                    AND \(SearchRepository.isPublishedNote) AND d.sourceHash = v.sourceHash
-            }) OR (v.kind = 'topic' AND EXISTS {
-                MATCH (t:Topic {id:v.sourceID}) WHERE t.revision = s.taxonomy
-            })
-            RETURN {kind:v.kind, sourceID:v.sourceID, score:vector.similarity.cosine(v.value, \(vector))} AS hit
-            ORDER BY hit.score DESC, hit.kind, hit.sourceID
-            """)
-        try Task.checkCancellation()
-        return try rows.map { try $0.decode(EmbeddingHit.self, column: "hit") }
+        guard language == "en", let request = await EmbeddingIndex.Request(text, using: provider) else { return [] }
+        return try await db.read { try request.scores(in: $0) ?? [] }
+    }
+}
+
+extension EmbeddingIndex {
+    struct Request: Sendable {
+        let fingerprint: String
+        let vector: CypherValue
+
+        init?(_ text: String, using provider: any EmbeddingProvider) async {
+            guard let space = await registered(provider),
+                  let value = await EmbeddingIndex.value(text, provider: provider, space: space),
+                  await registered(provider) == space else { return nil }
+            fingerprint = space.fingerprint
+            vector = value
+        }
+
+        // nil means no compatible generation. An empty list is a valid search.
+        func scores(in tx: Transaction, eligible: Statement = "true",
+                    indexLimit: Int? = nil) throws -> [LibraryStore.EmbeddingHit]? {
+            guard let revision = try tx.run("""
+                MATCH (s:Player) WHERE s.notesRevision = s.embeddingRevision
+                    AND s.embeddingTaxonomy = s.taxonomy AND s.embeddingSpace = \(fingerprint)
+                RETURN s.embeddingRevision AS revision
+                """).first?.get("revision", as: String.self) else { return nil }
+            try Task.checkCancellation()
+            let search: Statement
+            let score: Statement
+            if let indexLimit {
+                search = try """
+                    SEARCH v IN (VECTOR INDEX english_v1 FOR \(vector)
+                        WHERE v.space = \(fingerprint) AND v.revision = \(revision)
+                        LIMIT \(indexLimit)) SCORE AS similarity
+                    """
+                score = "similarity"
+            } else {
+                search = ""
+                score = try "vector.similarity.cosine(v.value, \(vector))"
+            }
+            let rows = try tx.run("""
+                MATCH (s:Player), (v:EnglishVector)
+                \(search)
+                WHERE v.revision = \(revision) AND v.space = \(fingerprint) AND (\(eligible))
+                    AND ((v.kind = 'notes' AND EXISTS {
+                        MATCH (owner:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id:v.sourceID})
+                            -[:HAS_PASSAGE]->(d:Passage {id:v.id})
+                        WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
+                            AND \(SearchRepository.isPublishedNote) AND d.sourceHash = v.sourceHash
+                    }) OR (v.kind = 'topic' AND EXISTS {
+                        MATCH (t:Topic {id:v.sourceID}) WHERE t.revision = s.taxonomy
+                    }))
+                RETURN {id:v.id, kind:v.kind, sourceID:v.sourceID, score:\(score)} AS hit
+                ORDER BY hit.score DESC, hit.id
+                """)
+            try Task.checkCancellation()
+            return try rows.map { try $0.decode(LibraryStore.EmbeddingHit.self, column: "hit") }
+        }
     }
 }

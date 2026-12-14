@@ -4,7 +4,7 @@ import Relate
 import XCTest
 @testable import BetterPodcasts
 
-private actor KnownEmbeddings: EmbeddingProvider {
+actor KnownEmbeddings: EmbeddingProvider {
     enum Fault { case missing, wrongWidth, zero, invalid, failure }
     let revision: Int
     let fault: Fault?

@@ -149,3 +149,90 @@ recall and **0.6575459426744507** nDCG. Each exact-title score must remain
 repeated slots and zero violations. The lexical candidate condition explains
 why switching to graph order alone recovers none of the paraphrases.
 No semantic ranking, playback or hardware performance is qualified here.
+
+## Experimental retrieval
+
+[4C · #21](https://github.com/johnymontana/better-podcasts/issues/21)
+protects [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea),
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
+See [ADR-0024](adr/0024-hybrid-retrieval.md) and the
+[ranker](../BetterPodcasts/Model/HybridSearch.swift). The production Search
+and mix screens keep their deterministic ranking.
+
+The Debug-only judged runner injects the same installed English encoder for preparation
+and retrieval. `SearchRepository.evaluate(_:mode:using:library:downloads:limit:)`
+uses the typed filters above. It encodes once, checks files for a local
+request and reads one snapshot. Only published, compatible vectors for
+current notes or effective topics can contribute. An empty term, unavailable
+encoder or incompatible generation uses the combined baseline. Recheck
+audio before returning results and fill gaps from the same snapshot.
+
+- **Exact semantic** scores eligible sources by cosine. Each episode keeps
+  its highest score, with ties by source ID. Break episode ties by episode ID.
+- **Hybrid** uses the same scoring up to 16 eligible episodes, then the
+  unquantized English vector index for broader requests. Widen the index
+  window for duplicates or ties until the cutoff is settled or the 10,000
+  vector preparation cap is reached. The experimental cutoff is provisional.
+- For hybrid, take a window of 60 episodes per signal, or the requested
+  count if larger. Rank literal matches independently of the shows endorsed
+  by people who also recommended the seed. A recommendation can contribute
+  without a phrase match. Requiring shared support restricts every list.
+  Each list contributes `1 / (60 + rank)` from rank one. Sum the scores,
+  preserve exact episode, show and creator names first, then use descending
+  score and ascending episode ID. Give distinct shows a turn before repeats,
+  keeping exact names first.
+- `EpisodeHit` keeps a matching snippet and `keywordPassageID` for a notes
+  match, `exactName` for a name, and `semantic.id` for the winning notes
+  passage or topic vector. For topics, `semantic.sourceID` is the reviewed
+  topic ID. Supporter records carry the reviewed post IDs on both sides.
+  A semantic match alone cannot supply a supporter count.
+
+Repeat the baseline command above with an additional
+`-only-testing:BetterPodcastsTests/HybridSearchTests` selector. Require
+six hybrid and four baseline passes, with no failures or skips. Export
+the second JSON report from the same result bundle.
+
+```sh
+xcrun xcresulttool export attachments --path "$out/search.xcresult" \
+  --test-id 'HybridSearchTests/testJudgedOfflineSearch()' --output-path "$out/experiments"
+jq 'objects | .encoder, (.modes | map_values(del(.results)))' "$out/experiments/"*.json
+```
+
+The [hosted tests](../BetterPodcastsTests/HybridSearchTests.swift) check
+Search → payment networks → On this device against Acquired → Also recommended.
+Compare [Search](../DesignSpike/Previews/search.png) and the
+[show](../DesignSpike/Previews/show.png). Keep the availability control
+separate from the evidence. In the judged fixture, verify `chip` has two
+distinct supporters and a matching notes passage. With the encoder unavailable,
+only `chip` and `gate` match the phrase locally and only `chip` shares
+a recommendation. The synthetic pair and audio fixtures remain separate
+from Postcard. Another fixture removes a winning file and checks the next
+eligible result. A synchronized publisher correction checks both reads on
+opposite sides of a commit.
+
+### Simulator comparison
+
+Xcode 27.2, iPhone 17e and iPad Air 11-inch (M4) simulators on iOS 26.5,
+Relate 1.6.0, local English sentence revision 1, 512 dimensions. The reports
+matched byte for byte across both simulators. The baseline also matched the
+earlier report. The two experiments used the same 44 held-out requests without
+tuning. Check the report's encoder field before comparing. A run marked
+`baseline fallback` supplies no semantic evidence.
+
+| Mode | Slice | Recall@10 | nDCG@10 |
+| --- | --- | ---: | ---: |
+| Exact semantic | Overall | 0.771947 | 0.670536 |
+| Hybrid | Overall | 0.884768 | 0.812460 |
+| Exact semantic | Exact | 0.857143 | 0.674368 |
+| Hybrid | Exact | 1 | 1 |
+| Exact semantic | Paraphrase | 0.638889 | 0.531699 |
+| Hybrid | Paraphrase | 0.722222 | 0.453697 |
+
+Both had zero eligibility violations. Exact semantic missed seven requests
+and incurred 278 repeated show slots. Hybrid missed three and incurred
+265. Deferring repeated shows still fills spare slots in a four-show corpus.
+Both exceed the frozen budget of 18 repeated slots. Exact semantic also
+regresses on exact titles. Keep deterministic ranking enabled. The release
+decision, device measurements and playback checks remain with
+[#24](https://github.com/johnymontana/better-podcasts/issues/24).
