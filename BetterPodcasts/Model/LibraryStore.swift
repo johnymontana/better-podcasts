@@ -85,7 +85,10 @@ struct LibraryStore: Sendable {
                     library.playlists.append(list)
                 }
             }
-            if let player = try tx.run("MATCH (s:Player) RETURN s.currentID AS id, s.speed AS speed LIMIT 1").first {
+            if let player = try tx.run("MATCH (s:Player) RETURN s.currentID AS id, s.speed AS speed, s.trips AS trips LIMIT 1").first {
+                if let json = try player.get("trips", as: String?.self) {
+                    library.trips = try JSONDecoder().decode([Trip].self, from: Data(json.utf8))
+                }
                 library.currentID = try player.get("id")
                 library.rate = try player.get("speed", as: Float?.self) ?? 1
             }
@@ -178,6 +181,10 @@ struct LibraryStore: Sendable {
                         CREATE (l)-[:CONTAINS {ordinal: item.ordinal}]->(e)
                         """)
                 }
+            }
+            if library.trips != previous.trips {
+                let json = String(decoding: try JSONEncoder().encode(library.trips), as: UTF8.self)
+                try tx.run("MATCH (s:Player) SET s.trips = \(json)")
             }
             if library.currentID != previous.currentID || library.rate != previous.rate {
                 try tx.run("MATCH (s:Player) SET s.currentID = \(library.currentID), s.speed = \(library.rate)")

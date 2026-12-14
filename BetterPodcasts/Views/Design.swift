@@ -47,12 +47,18 @@ actor ArtworkCache {
         try? FileManager.default.createDirectory(at: services.artworkDirectory, withIntermediateDirectories: true)
     }
 
+    func cachedCover(_ id: String) -> UIImage? {
+        let file = services.artworkDirectory.appending(component: id)
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return UIImage(data: data)
+    }
+
     func image(for podcast: Podcast) async -> UIImage? {
         let url = podcast.artwork
         if let cached = images.object(forKey: url as NSURL) { return cached }
         let file = services.artworkDirectory.appending(component: podcast.id)
         let image: UIImage
-        if let data = try? Data(contentsOf: file), let cached = UIImage(data: data) {
+        if let cached = cachedCover(podcast.id) {
             image = cached
         } else {
             guard let data = try? await services.artworkData(from: url),

@@ -16,6 +16,7 @@ final class FixtureServices: Sendable {
 
     let isBaseline: Bool
     let holdTransfers: Bool
+    private let failSecondTransfer: Bool
     @MainActor var transfers: [FixtureTransfer] = []
     private let starts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     var dispatched: [Service: Int] { starts.withLock { $0 } }
@@ -23,10 +24,11 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, holdTransfers: Bool = false,
+    init(isBaseline: Bool = false, holdTransfers: Bool = false, failSecondTransfer: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
         self.holdTransfers = holdTransfers
+        self.failSecondTransfer = failSecondTransfer
         self.onBlocked = onBlocked
     }
 
@@ -76,6 +78,9 @@ final class FixtureServices: Sendable {
             throw deny(service)
         }
         guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
+        if failSecondTransfer, service == .backgroundTransfer, dispatched[service] == 2 {
+            throw URLError(.notConnectedToInternet)
+        }
         return try file("FixtureClip", "m4a")
     }
 

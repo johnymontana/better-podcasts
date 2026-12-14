@@ -151,47 +151,6 @@ struct OfflineModeSection: View {
     }
 }
 
-struct DownloadsView: View {
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        let records = app.library.records.values.map(\.episode)
-        let active = records.filter { app.downloads.progress(for: $0) != nil }.sorted { $0.title < $1.title }
-        let local = records.filter { app.downloads.localURL(for: $0) != nil }
-            .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
-        List {
-            PostcardTitle(title: "Offline").listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            OfflineModeSection()
-            if !active.isEmpty {
-                Section(app.policy.allowsNetwork ? "Downloading" : "Paused downloads") {
-                    ForEach(active) { episode in
-                        VStack {
-                            EpisodeRow(episode: episode)
-                            ProgressView(value: app.downloads.progress(for: episode) ?? 0)
-                        }.padding(.vertical, 6).rowButtons()
-                    }
-                }.listRowBackground(Color.foam)
-            }
-            if !local.isEmpty {
-                Section("On this device") {
-                    ForEach(local) { episode in
-                        EpisodeRow(episode: episode).padding(.vertical, 6).rowButtons()
-                            .swipeActions {
-                                Button("Remove", role: .destructive) { app.downloads.remove(episode) }
-                            }
-                    }
-                }.listRowBackground(Color.foam)
-            }
-            if local.isEmpty && active.isEmpty {
-                ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
-                    description: Text("Tap the download button on an episode to listen offline."))
-                    .listRowBackground(Color.clear)
-            }
-        }
-        .scrollContentBackground(.hidden).background(Color.sand)
-        .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
 private struct PlaylistLink: View {
     @Environment(AppModel.self) private var app
     let list: Playlist
@@ -259,7 +218,7 @@ struct PlaylistView: View {
 
     private var isQueue: Bool { id == app.library.queue.id }
     private var list: Playlist? {
-        isQueue ? app.library.queue : app.library.playlists.first { $0.id == id }
+        app.library.playlist(id)
     }
 
     var body: some View {
@@ -309,6 +268,9 @@ struct PlaylistView: View {
                     .onMove { move(list, from: $0, to: $1) }
                     .listRowBackground(Color.clear)
                 }
+                if !mode.isEditing {
+                    TripButton(pin: .playlist(id)).listRowBackground(Color.clear)
+                }
                 if !isQueue {
                     Button { choosing = true } label: {
                         Label("Add episodes", systemImage: "plus.circle").foregroundStyle(Color.lagoon).frame(minHeight: 44)
@@ -344,7 +306,7 @@ struct PlaylistView: View {
                     }
                 }
             } message: {
-                Text("Downloaded episodes stay on this device. Your history, follows and saved episodes are unchanged.")
+                Text("Manual downloads and shared files stay. Other files pinned only here are removed. Your history, follows and saved episodes are unchanged.")
             }
             .sheet(isPresented: $choosing) { EpisodePicker(list: list) }
         }

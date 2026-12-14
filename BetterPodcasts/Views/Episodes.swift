@@ -54,6 +54,7 @@ struct ShowView: View {
                 }
                 FollowButton(show: show).font(.headline)
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                TripButton(pin: .show(show.id))
                 DiscussionSource(show: show)
                 let controls = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -317,16 +318,19 @@ struct DownloadButton: View {
     @State private var confirm = false
 
     var body: some View {
+        let pins = app.downloads.manifest[episode.id]?.pins ?? []
+        let pending = app.downloads.progress(for: episode)
         Group {
             if app.downloads.localURL(for: episode) != nil {
                 Button { confirm = true } label: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
                 }
-                .confirmationDialog("Remove this download?", isPresented: $confirm) {
-                    Button("Remove Download", role: .destructive) { app.downloads.remove(episode) }
-                }.accessibilityLabel("Remove download")
-            } else if let progress = app.downloads.progress(for: episode) {
-                Button { app.downloads.cancel(episode) } label: {
+                .accessibilityLabel("Remove download")
+            } else if let progress = pending {
+                Button {
+                    if pins == [.manual] { app.downloads.cancel(episode) }
+                    else { confirm = true }
+                } label: {
                     ZStack {
                         Circle().stroke(Color.seaGlass, lineWidth: 2)
                         Circle().trim(from: 0, to: max(0.03, progress)).stroke(Color.lagoon, lineWidth: 2)
@@ -338,6 +342,16 @@ struct DownloadButton: View {
                 Button { app.download(episode) } label: { Image(systemName: "arrow.down.circle") }
                     .accessibilityLabel("Download episode")
             }
+        }
+        .confirmationDialog(pending == nil ? "Remove this download?" : "Cancel this download?",
+                            isPresented: $confirm, titleVisibility: .visible) {
+            ForEach(pins.sorted { app.pinName($0) < app.pinName($1) }, id: \.self) { pin in
+                Button(pins == [.manual] ? "Remove Download" : "Release \(app.pinName(pin))", role: .destructive) {
+                    app.release(pin, for: episode)
+                }
+            }
+        } message: {
+            Text("Used by \(pins.map { app.pinName($0) }.sorted().joined(separator: ", ")). The last pin removes the file.")
         }
         .buttonStyle(.plain).foregroundStyle(Color.lagoon).font(.title3)
         .frame(minWidth: 44, minHeight: 44)

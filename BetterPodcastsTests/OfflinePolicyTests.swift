@@ -6,9 +6,9 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
-    func offlineServices(holding: Bool = false) -> AppServices {
+    func offlineServices(download: String = "normal") -> AppServices {
         let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString,
-                                                 "BP_TEST_DOWNLOAD": holding ? "hanging" : "normal"])
+                                                 "BP_TEST_DOWNLOAD": download])
         addTeardownBlock {
             if let url = services.databaseURL { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             services.preferences.removePersistentDomain(forName: services.sessionID)
@@ -148,7 +148,7 @@ final class OfflinePolicyTests: XCTestCase {
     }
 
     func testOnlyEligibleTransfersResumeAndCanceledCallbacksStayCanceled() async throws {
-        let services = offlineServices(holding: true)
+        let services = offlineServices(download: "hanging")
         let app = AppModel(services: services)
         await app.load()
         let fixtures = try XCTUnwrap(services.fixtures)

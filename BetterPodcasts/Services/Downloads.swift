@@ -101,7 +101,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         records = library.records
         manifest = try await store.downloadManifest()
         // Install the barrier before attaching the delegate. No callbacks can overtake restore.
-        let restoring = Task { try await reconcile(tasks: tasks()) }
+        let restoring = Task {
+            try await reconcile(tasks: tasks())
+            if library.storedTrips != nil { await reconcileTripPins(library) }
+        }
         work = Task { _ = await restoring.result }
         try await restoring.value
         return records
@@ -244,16 +247,42 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     func remove(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
         enqueue { [self] in
             guard var item = manifest[episode.id], item.pins.remove(pin) != nil else { return }
-            if item.pins.isEmpty {
-                if let stage = try await stagedFile(for: episode, item: item) { try await files.remove(stage) }
-                if let audio = item.audio {
-                    try await files.remove(files.final(episode, ext: audio.ext))
-                }
-                active.removeValue(forKey: episode.id)?.cancel()
-                item = DownloadManifest(state: .missing, pins: [], retry: "Tap Download to save this episode again.")
-            }
-            try await commit(item, for: episode)
+            try await applyPins(item, to: episode)
         }
+    }
+
+    // Rebuild one complete set per episode before removing any file. This also
+    // repairs an interruption between committing list edits and changing pins.
+    func syncTripPins(_ library: Library) {
+        enqueue { [self] in await reconcileTripPins(library) }
+    }
+
+    private func reconcileTripPins(_ library: Library) async {
+        var requested: [String: Set<DownloadManifest.Pin>] = [:]
+        for trip in library.trips {
+            for id in trip.episodeIDs where !trip.skipped.contains(id) {
+                requested[id, default: []].insert(trip.pin)
+            }
+        }
+        for id in Set(manifest.keys).union(requested.keys) {
+            guard let episode = library.records[id]?.episode else { continue }
+            var item = manifest[id] ?? DownloadManifest(state: .missing, pins: [])
+            var pins = requested[id] ?? []
+            if item.pins.contains(.manual) { pins.insert(.manual) }
+            guard pins != item.pins else { continue }
+            item.pins = pins
+            do { try await applyPins(item, to: episode) }
+            catch { onError?("Couldn’t update offline pins. Unlock the device, check storage and try again.") }
+        }
+    }
+
+    private func applyPins(_ item: DownloadManifest, to episode: Episode) async throws {
+        guard item.pins.isEmpty else { return try await commit(item, for: episode) }
+        if let stage = try await stagedFile(for: episode, item: item) { try await files.remove(stage) }
+        if let audio = item.audio { try await files.remove(files.final(episode, ext: audio.ext)) }
+        active.removeValue(forKey: episode.id)?.cancel()
+        try await commit(DownloadManifest(state: .missing, pins: [], retry: "Tap Download to save this episode again."),
+                         for: episode)
     }
 
     private func fail(_ episode: Episode, item: DownloadManifest, error: Error,
@@ -284,7 +313,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             if let stage { try? await files.remove(stage) }
         }
         try await commit(item, for: episode)
-        if alert, let reason = item.retry { onError?(reason) }
+        if alert, item.pins.contains(.manual), let reason = item.retry { onError?(reason) }
     }
 
     private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest) async throws {

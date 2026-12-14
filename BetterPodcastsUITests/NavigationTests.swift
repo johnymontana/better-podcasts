@@ -867,3 +867,81 @@ final class DiscoveryJourneyTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class TripJourneyTests: XCTestCase {
+    func testCancelPendingQueueAtLargeText() {
+        let app = openDiscover(largeText: true, feed: "normal", download: "hanging")
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Play Last"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        let cancel = app.buttons["Cancel preparation"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        capture("Large text pending queue")
+        tap(cancel, in: app)
+        XCTAssertTrue(app.staticTexts["Canceled · 1 skipped"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.progressIndicators["Available offline"].firstMatch.value as? String, "0 of 1 ready")
+        XCTAssertTrue(app.buttons["Retry missing items"].waitForExistence(timeout: 5))
+        capture("Large text canceled queue")
+    }
+
+    func testPartialPlaylistRelaunchRetryAndPlayOffline() {
+        let app = openDiscover(feed: "normal", download: "partial")
+        func offlinePlaylist() {
+            app.buttons["Offline"].firstMatch.tap()
+            tap(app.buttons["Prepare Up Next"], in: app)
+            app.buttons["Island hopping"].firstMatch.tap()
+        }
+        func checkProgress(_ ready: Int) {
+            let progress = app.progressIndicators["Available offline"].firstMatch
+            let changed = expectation(for: NSPredicate(format: "value == %@", "\(ready) of 2 ready"), evaluatedWith: progress)
+            wait(for: [changed], timeout: 8)
+        }
+
+        app.buttons["show.394775318"].tap()
+        XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 8))
+        tap(app.buttons["Make available offline"], in: app)
+        XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 5))
+        capture("Show window")
+        app.buttons["Done"].tap()
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons["Playlists"].tap()
+        app.buttons["New Playlist"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText("Island hopping")
+        alert.buttons["Create"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Island hopping'")).firstMatch.tap()
+        app.buttons["Add episodes"].tap()
+        app.buttons["Morning ferry"].tap()
+        app.buttons["Crossing the bay"].tap()
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.buttons["Make available offline"].waitForExistence(timeout: 5))
+        offlinePlaylist()
+        checkProgress(0)
+        capture("Trip preview")
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        checkProgress(1)
+        capture("Partial playlist")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        offlinePlaylist()
+        checkProgress(1)
+        tap(app.buttons["Retry missing items"], in: app)
+        checkProgress(2)
+        capture("Trip ready")
+        app.swipeDown()
+        let toggle = app.switches["Offline mode"].firstMatch
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        tap(app.buttons["Play Crossing the bay"], in: app)
+        XCTAssertTrue(app.buttons["Pause Crossing the bay"].waitForExistence(timeout: 5))
+        capture("Verified playback offline")
+    }
+}
