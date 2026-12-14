@@ -79,3 +79,73 @@ These are proposed quality thresholds for
 deterministic path if the candidate fails, hardware evidence is missing
 or indexing compromises playback, memory or latency. Report even a no-go.
 This small synthetic corpus cannot establish field quality or device cost.
+
+## Reproduce the benchmark
+
+Use Xcode 26+ with the pinned Relate package resolved and an installed
+simulator. The [test host](CI.md#isolated-player-tests) uses fixture services
+and a new UUID for each temporary library. It imports the reviewed synthetic
+edges, installs local clips with the real download verifier and switches to
+Offline mode before searching. No remote feeds, system models or prototype
+services participate.
+
+```sh
+out=$(mktemp -d)
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -parallel-testing-enabled NO -only-testing:BetterPodcastsTests/SearchBenchmarkTests \
+  -resultBundlePath "$out/search.xcresult" test
+bash scripts/ci/export-search.sh "$out/search.xcresult" "$out/search-baseline.json"
+jq '.modes | map_values(del(.results))' "$out/search-baseline.json"
+```
+
+Require four passes and zero failures or skips. The hosted test builds two
+independent stores and compares the entire encoded report byte for byte.
+The [CI job](../.github/workflows/ci.yml) also runs this suite with every
+isolated production run and exports the `search-baseline` JSON artifact for
+14 days. Inspect `modes.<mode>.results` for each request's ordered IDs,
+forbidden IDs and individual scores. Missing scores mark no eligible answer.
+The report contains synthetic IDs and metrics only.
+
+Follow the production **Search → payment networks → On this device** path
+through `testPaymentNetworksAndNegativeSupport`. Check that Acquired resolves
+as a show. **All results** includes Payment Networks (`wires`). The device scope
+keeps only `chip` and `gate`. Requiring a shared recommendation with Acquired
+admits only `chip` for that phrase. With the device filter, Mint must be empty.
+The paraphrase in P01 can earn credit for `settle` and `chip` without the
+literal phrase. F04–F08 have no eligible positive. F09 checks ascending IDs
+on tied partial episodes.
+
+For [#24](https://github.com/johnymontana/better-podcasts/issues/24), use
+the same [runner](../BetterPodcastsTests/SearchBenchmarkTests.swift) in a
+hosted test. Call `searchBenchmark()` for the corpus, repository, library and
+downloads. Prepare the candidate on that repository's store. Call
+`corpus.evaluate(corpus.evaluation, mode: name, library: library)` with a
+trailing closure that takes the typed query and speed-adjusted library and
+returns the candidate's ordered episode IDs using those downloads. Run once
+for exact semantic and once for hybrid. Use `corpus.tuning` separately when
+choosing weights. Do not pass the expected sets into retrieval.
+
+## Measured baseline
+
+Xcode 27.2 (27B52), iPhone 17 Pro simulator, iOS 26.5, Relate 1.6.0.
+The three modes found a relevant episode on 27 of 39 answerable requests.
+All twelve misses were paraphrases. All five impossible requests were empty.
+Each mode had 18 repeated show slots and zero violations.
+
+| Mode | Slice | Recall@10 | nDCG@10 |
+| --- | --- | ---: | ---: |
+| Keyword | Overall | 0.594383 | 0.657711 |
+| Graph | Overall | 0.594383 | 0.648530 |
+| Combined | Overall | 0.594383 | 0.657546 |
+| Keyword | Exact | 1 | 1 |
+| Graph | Exact | 1 | 0.982709 |
+| Combined | Exact | 1 | 1 |
+| All three | Paraphrase | 0 | 0 |
+
+For this version the minimum aggregate scores are **0.5943833943833945**
+recall and **0.6575459426744507** nDCG. Each exact-title score must remain
+1. Both paraphrase scores must reach 0.10. Allow at most 12 misses, 18
+repeated slots and zero violations. The lexical candidate condition explains
+why switching to graph order alone recovers none of the paraphrases.
+No semantic ranking, playback or hardware performance is qualified here.

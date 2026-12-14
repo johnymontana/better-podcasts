@@ -49,9 +49,9 @@ Xcode build and lockfile hash.
 
 Both commands unset `TEST_RUNNER_BP_LIVE_TESTS`. The summary lists the skipped
 `LiveMediaTests/testDownloadAndPlayLocalEpisode` and `NavigationTests/testAddLiveEpisodeToPlaylist`
-separately. On failure, CI
-keeps only the scheme’s summary log and `.xcresult` for three days. The log contains
-counts, timing, exit status and test identifiers. Verbose diagnostics are disabled.
+separately. The [judged search baseline](SearchBenchmark.md) stays available as JSON
+for 14 days. On failure, CI also keeps the scheme’s summary log and `.xcresult`
+for three days. The log contains counts, timing, exit status and test identifiers. Verbose diagnostics are disabled.
 Result bundles may include test screenshots, so use isolated test data.
 
 ## Isolated player tests
@@ -382,7 +382,8 @@ History and Arts, required Acquired endorsement, unfinished verified downloads
 and one minute each, expect no IDs at 1× and both partials at 2×. Keyword orders
 by text score, graph by distinct shared authors and combined by author count
 then text score. All break ties by ascending ID. These are eligibility checks.
-Independent relevance grading belongs to #19.
+The [judged search benchmark](SearchBenchmark.md) extends these cases with
+independent grades, the frozen decision rule and measured scores for #24.
 
 For [2E · #12](https://github.com/johnymontana/better-podcasts/issues/12), see the
 [offline discovery checks](DiscoveryChecks.md) for the golden revisions, per-PR
