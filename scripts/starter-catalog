@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Rebuild the public starter candidate or parse a private maintainer capture."""
+import argparse
+from datetime import date, datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+BUILD = Path(".build/starter")
+SOURCE = Path("StarterCatalog")
+CATALOG = Path("BetterPodcasts/Resources/Catalog.json").read_bytes()
+SHOWS = json.loads(CATALOG)
+BY_ID = {s["id"]: s for s in SHOWS}
+CATALOG_HASH = sha256(CATALOG).hexdigest()
+# Only observed public routing parameters. Keep the entire URL or omit the
+# entry. Stripping parameters could break playback and change URL-based IDs.
+PUBLIC_KEYS = set("""aid awCollectionId awEpisodeId feed dest-id in_playlist utm_source
+    modified sid source updated rssID refId nocache v ext ttag d e p size t""".split())
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def encode(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+
+
+def public_url(value):
+    url = urlsplit(value)
+    return (value.isascii() and not re.search(r"[\s\x00-\x1f]", value)
+            and value.startswith("https://") and bool(url.hostname) and url.username is None
+            and not url.fragment and len(value) <= 1024
+            and not re.search(r"(?i)[a-z0-9]{44}|(?:token|sig|auth|password|key)(?:=|/)", unquote(url.path))
+            and all(k in PUBLIC_KEYS and re.fullmatch(r"[\w.:-]{0,48}", v)
+                    for k, v in parse_qsl(url.query, keep_blank_values=True)))
+
+
+def parse(directory):
+    BUILD.mkdir(parents=True, exist_ok=True)
+    parser = BUILD / "parse"
+    subprocess.run(["swiftc", "-swift-version", "6", "-O", "BetterPodcasts/Model/Models.swift",
+                    "BetterPodcasts/Services/FeedClient.swift", "scripts/starter/main.swift",
+                    "-o", parser], check=True)
+    with subprocess.Popen([parser, directory], stdout=subprocess.PIPE) as process:
+        for line in process.stdout:
+            yield json.loads(line)
+        require(process.wait() == 0, "FeedClient extraction failed")
+
+
+def freeze(raw):
+    index = json.loads((raw / "capture.json").read_bytes())
+    require(index["catalogSHA256"] == CATALOG_HASH, "Capture uses a different catalog")
+    parsed = iter(parse(raw))
+    data = bytearray()
+    for source in index["sources"]:
+        show_id = source["showID"]
+        require(show_id in BY_ID and source["feed"] == BY_ID[show_id]["feed"], "Unexpected source")
+        facts = []
+        if "sha256" in source:
+            xml = (raw / (show_id + ".xml")).read_bytes()
+            require(sha256(xml).hexdigest() == source["sha256"], "Feed changed since capture")
+            row = next(parsed)
+            require(row["showID"] == show_id, "Mismatched capture")
+            if "failure" in row:
+                source["failure"] = row["failure"]
+            skipped = 0
+            for fact in row["facts"]:
+                if not public_url(fact["audioURL"]):
+                    skipped += 1
+                    continue
+                facts.append(fact)
+                if len(facts) == 3:
+                    break
+            if skipped:
+                source["withheldURLs"] = skipped
+        data.extend(encode(dict(source, facts=facts)))
+    require(next(parsed, None) is None, "Unexpected feed")
+    return bytes(data)
+
+
+def generate(frozen, sample=False):
+    """Build exclusively from the frozen factual extract and the reviewed catalog."""
+    ids, seen, episodes, inventory = set(), set(), [], []
+    for line in frozen.splitlines():
+        row = json.loads(line)
+        facts = row.pop("facts")
+        show_id = row["showID"]
+        show = BY_ID.get(show_id)
+        require(show and show_id not in seen and row["feed"] == show["feed"], "Unknown or duplicate feed")
+        seen.add(show_id)
+        captured = date.fromisoformat(row["captured"])
+        require(captured.isoformat() == row["captured"], "Invalid source date")
+        require(set(row) <= {"showID", "feed", "captured", "sha256", "failure", "withheldURLs"},
+                "Unexpected source metadata")
+        if "withheldURLs" in row:
+            require(type(row["withheldURLs"]) is int and row["withheldURLs"] > 0, "Invalid exclusion count")
+        require(len(facts) <= 3 and (not facts or "failure" not in row), "Invalid listing count")
+        require(re.fullmatch("[0-9a-f]{64}", row.get("sha256", "")) or
+                (not facts and re.fullmatch(r"(HTTP|curl) \d+", row["failure"])), "Missing input hash")
+        if len(facts) < 3:
+            require(facts or row.get("failure") or row.get("withheldURLs"), "Missing exclusion reason")
+            row["exception"] = row.pop("failure", "Too few eligible enclosures" if facts else "All URLs withheld")
+        row.update(count=len(facts), commentID=show["commentID"])
+        inventory.append(row)
+        for i, fact in enumerate(facts, start=1):
+            require(set(fact) <= {"id", "audioURL", "published", "duration"}, "Unexpected episode field")
+            key = fact["id"]
+            require(re.fullmatch("[0-9a-f]{64}", key) and key not in ids, "Invalid or duplicate episode ID")
+            ids.add(key)
+            require(public_url(fact["audioURL"]), "Unsafe or unreviewed enclosure URL")
+            require(type(fact["duration"]) in (float, int) and 0 <= fact["duration"] < 31536000,
+                    "Invalid duration")
+            title = f"Undated episode {i}"
+            if "published" in fact:
+                require(type(fact["published"]) in (float, int), "Invalid publication date")
+                stamp = datetime.fromtimestamp(fact["published"], timezone.utc)
+                title = f"Episode from {stamp:%Y-%m-%d at %H:%M} UTC"
+            episodes.append(dict(fact, showID=show_id, title=title, summary=""))
+    require(sample or list(BY_ID) == [s["showID"] for s in inventory], "Incomplete or reordered capture")
+    require(0 < len(episodes) <= 972, "Empty or oversized candidate")
+    captured = max(s["captured"] for s in inventory)
+    seed = encode(dict(format=1, captured=captured, episodes=episodes))
+    require(len(seed) <= 512 * 1024, "Seed exceeds 512 KiB")
+    manifest = dict(format=1, captured=captured, catalogSHA256=CATALOG_HASH,
+                    frozenSHA256=sha256(frozen).hexdigest(), outputSHA256=sha256(seed).hexdigest(),
+                    bytes=len(seed), listings=len(episodes), shows=len(inventory),
+                    missing=[s["showID"] for s in inventory if not s["count"]],
+                    distribution="Review pending. Generated labels only. No publisher text, images or audio.",
+                    sources=inventory)
+    return {"StarterCatalog.json": seed, "StarterManifest.json": (json.dumps(manifest, indent=2) + "\n").encode()}
+
+
+def sample_files():
+    directory = SOURCE / "Sample"
+    data = bytearray()
+    for row in parse(directory):
+        show_id = row["showID"]
+        xml = (directory / (show_id + ".xml")).read_bytes()
+        data.extend(encode(dict(row, captured="2026-12-14", feed=BY_ID[show_id]["feed"],
+                                sha256=sha256(xml).hexdigest())))
+    return {"Sample/" + name: output for name, output in generate(data, sample=True).items()}
+
+
+def write(directory, files):
+    for name, data in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def verify(frozen, files):
+    for name, data in files.items():
+        require(data == (SOURCE / name).read_bytes(), f"Regenerate or investigate {name}")
+    for name, data in generate(frozen).items():
+        require(files[name] == data, f"Non-deterministic output in {name}")
+    # Independent identity oracle for the RSS, Media RSS and Atom sample.
+    sample = json.loads(files["Sample/StarterCatalog.json"])["episodes"]
+    expected = [("1772360235", "https://example.org/relative.m4a"), ("1772360235", "shared"),
+                ("1772360235", "https://example.org/other"), ("1050462261", "shared")]
+    require([e["id"] for e in sample] == [sha256((s + "\0" + k).encode()).hexdigest() for s, k in expected],
+            "Unexpected GUID collision or URL fallback identity")
+    require(sample[1]["audioURL"] == "https://example.org/first.mp3" and
+            "published" not in sample[2] and sample[2]["duration"] == 12.5, "Unexpected fixture parsing")
+    first = next(row for row in map(json.loads, frozen.splitlines()) if row["facts"])
+    fact = first["facts"][0]
+    for invalid in [dict(first, showID="unknown"), dict(first, feed="https://example.org/"),
+                    dict(first, facts=[fact, fact]), dict(first, facts=[dict(fact, downloaded=True)]),
+                    dict(first, facts=[dict(fact, audioURL="https://user@example.org/a.mp3")]),
+                    dict(first, facts=[dict(fact, audioURL="https://example.org/a.mp3?token=abc")])]:
+        try:
+            generate(encode(invalid), sample=True)
+        except ValueError:
+            continue
+        raise ValueError("Accepted invalid source or listing")
+    print("Verified fixture parity, rejection cases and byte-identical starter candidate.")
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("command", choices=["freeze", "generate", "verify"])
+    args.add_argument("output", type=Path, nargs="?", default=BUILD / "generated")
+    options = args.parse_args()
+    require(len(SHOWS) == len(BY_ID) == len({s["feed"] for s in SHOWS}) == 324, "Invalid catalog")
+    require(all(urlsplit(s["feed"]).scheme == "https" and urlsplit(s["feed"]).hostname
+                and urlsplit(s["feed"]).username is None and s["commentID"] > 0 for s in SHOWS),
+            "Missing source or unsafe feed")
+    if options.command == "freeze":
+        frozen = freeze(BUILD / "raw")
+        write(options.output, {"Frozen.jsonl": frozen, **generate(frozen)})
+        return
+    frozen = (SOURCE / "Frozen.jsonl").read_bytes()
+    files = {**generate(frozen), **sample_files()}
+    if options.command == "verify":
+        verify(frozen, files)
+    else:
+        write(options.output, files)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Starter catalog failed: {error}")
