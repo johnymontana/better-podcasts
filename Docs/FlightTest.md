@@ -49,10 +49,12 @@ three 30-second silent clips and disabled model readiness.
 
 From the first strict launch, `BP_TEST_FORBID_REQUESTS=1` makes
 [fixture dispatch](../BetterPodcasts/Services/FixtureServices.swift) fatal for
-feed, artwork, audio transfer and remote player requests. External handoffs
+feed, artwork, transcript, audio transfer and remote player requests. External handoffs
 always fail in fixtures. The [negative control](../BetterPodcastsTests/FixtureIsolationTests.swift)
 injects an otherwise valid fake transfer and records the denial instead of
-terminating XCTest. Removing the guard makes the control fail. The
+terminating XCTest. The [answer tests](AnswerEvaluation.md#pull-request-checks)
+also probe an otherwise valid transcript and repeat strict playback with missing
+language assets. Removing the guard makes the controls fail. The
 [policy tests](../BetterPodcastsTests/OfflinePolicyTests.swift) additionally
 count starts and held task resumes through policy transitions.
 
