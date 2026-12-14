@@ -15,6 +15,8 @@ final class AppModel {
     var showingPlayer = false
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
+    private(set) var discussion: DiscussionRepository?
+    private(set) var discussionFailed = false
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
@@ -58,6 +60,7 @@ final class AppModel {
             }
             connectServices()
             await prepareSnapshot()
+            await prepareDiscussion()
         } catch {
             startupError = error.localizedDescription
         }
@@ -74,6 +77,18 @@ final class AppModel {
 
     @concurrent
     private static func catalogData(at url: URL) async throws -> Data { try Data(contentsOf: url) }
+
+    func prepareDiscussion() async {
+        guard let store else { return }
+        discussionFailed = false
+        let repository = DiscussionRepository(store: store)
+        do {
+            try await repository.importSeed(DiscussionRepository.Seed.bundled())
+            discussion = repository
+        } catch {
+            discussionFailed = true
+        }
+    }
 
     func prepareSnapshot() async {
         guard let episodes, !preparingSnapshot else { return }

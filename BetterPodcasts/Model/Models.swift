@@ -9,8 +9,8 @@ struct Podcast: Identifiable, Codable, Hashable, Sendable {
     let category: String
     let commentID: Int
 
-    var discussion: URL {
-        URL(string: "https://news.ycombinator.com/item?id=\(commentID)")!
+    static func discussionURL(_ itemID: Int) -> URL {
+        URL(string: "https://news.ycombinator.com/item?id=\(itemID)")!
     }
 }
 

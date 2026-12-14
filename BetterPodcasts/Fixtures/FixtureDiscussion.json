@@ -1,0 +1,22 @@
+{
+  "story": 50876124,
+  "revision": "test-1",
+  "posts": [
+    {"id":50876124, "ordinal":0, "author":1, "created":1797168142, "state":"present"},
+    {"id":50876509, "parent":50876124, "ordinal":0, "author":2, "created":1797168150, "state":"present"},
+    {"id":50877348, "parent":50876509, "ordinal":0, "author":1, "created":1797168160, "state":"present"},
+    {"id":13, "parent":50877348, "ordinal":0, "state":"deleted"},
+    {"id":14, "parent":13, "ordinal":0, "state":"present"},
+    {"id":15, "parent":50876509, "ordinal":1, "state":"unavailable"},
+    {"id":50876597, "parent":50876124, "ordinal":1, "author":3, "state":"present"}
+  ],
+  "mentions": [
+    {"post":50876509, "show":"1050462261", "method":"title", "start":0, "end":8, "stance":"positive", "context":"A listener suggests a pair of shows."},
+    {"post":50876509, "show":"394775318", "method":"title", "start":13, "end":26, "stance":"neutral"},
+    {"post":50877348, "show":"1050462261", "method":"reply", "start":0, "end":8, "stance":"neutral", "context":"A reply mentions the ferry episode."}
+  ],
+  "references": [
+    {"post":50877348, "show":"1050462261", "episodeID":"7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11",
+     "verified":true, "publisher":"https://fixtures.invalid/rss.xml#ferry"}
+  ]
+}

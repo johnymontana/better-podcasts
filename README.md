@@ -1,6 +1,6 @@
 # Better Podcasts
 
-A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse 324 shows from the original post and its replies, then open a show to read the recommendation or play its current public feed.
+A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse 324 shows from the original post and its replies, then open a show to trace its source or play its current public feed.
 
 These screenshots show the earlier Browse navigation. See [Listen](#listen) for current tab names.
 
@@ -44,6 +44,14 @@ The catalog omits ambiguous titles, video-only channels and shows without a veri
 The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Discover. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
 
 The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The app checks local files on startup and before use. It preserves manual downloads on upgrade and keeps listening progress if a file goes missing. A local SHA-256 digest identifies the verified audio revision. The artwork cache is disposable. No app account, server, or database service is required.
+
+## Offline discussion
+
+Choose **From Hacker News → Read discussion** on a show or episode. Open a parent or reply to follow the conversation and use Back to retrace your steps. This works offline. **Open item on Hacker News** opens the website and requires a connection.
+
+The [December snapshot](Data/Discussion/README.md) includes the original story and 454 reply positions. Contributor numbers group posts by author within that snapshot. The review has withheld text, names and links back to shows and episodes. The reader keeps missing positions so you can still reach their replies. A mention alone does not imply a recommendation.
+
+**Show only** on episode details points to the show's source. **This episode** requires independent verification and a matching local episode. The [discussion decision](Docs/adr/0009-discussion.md) describes publication and withdrawal. See the [offline thread checks](Docs/CI.md#offline-discussion) for reviewed examples using test data.
 
 ## Cached episodes
 

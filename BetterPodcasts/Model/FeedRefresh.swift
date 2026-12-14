@@ -117,6 +117,9 @@ extension EpisodeRepository {
             update.status.generation = generation
             if let items {
                 try Self.merge(items, into: show.id, tx: tx, update: &update)
+                if !update.changed.isEmpty {
+                    try DiscussionRepository.resolve(update.changed.map(\.id), in: tx)
+                }
                 if !update.changed.isEmpty || !update.removed.isEmpty {
                     update.revision = generation
                     let checked = status.checked?.timeIntervalSince1970

@@ -226,15 +226,14 @@ final class PostcardShellTests: XCTestCase {
 }
 
 @MainActor
-final class DiscoverJourneyTests: XCTestCase {
-
-    private func openDiscover(largeText: Bool = false) -> XCUIApplication {
+private extension XCTestCase {
+    func openDiscover(largeText: Bool = false, feed: String = "offline") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
             "BP_TEST_MODE": "fixtures",
             "BP_TEST_LIBRARY": UUID().uuidString,
-            "BP_TEST_FEED": "offline"
+            "BP_TEST_FEED": feed
         ]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
@@ -244,7 +243,7 @@ final class DiscoverJourneyTests: XCTestCase {
         return app
     }
 
-    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+    func tap(_ element: XCUIElement, in app: XCUIApplication) {
         // At accessibility sizes a lazy row may not exist until its page scrolls.
         for _ in 0..<3 {
             if element.waitForExistence(timeout: 2), element.isHittable {
@@ -255,7 +254,66 @@ final class DiscoverJourneyTests: XCTestCase {
         }
         XCTFail("Could not reach \(element)")
     }
+}
 
+@MainActor
+final class ThreadNavigationTests: XCTestCase {
+    func testOfflineNestedRepliesAtLargeText() {
+        let app = openDiscover(largeText: true)
+        app.buttons["See all shows"].tap()
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.navigationBars["Hacker News"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["A listener suggests a pair of shows."].waitForExistence(timeout: 5))
+        capture("Thread at accessibility large")
+        tap(app.buttons["parent.50876124"], in: app)
+        XCTAssertTrue(app.staticTexts["Original post"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Text unavailable offline."].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons["reply.50877348"], in: app)
+        let deleted = app.buttons["reply.13"]
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleted.label.contains("Deleted"))
+        tap(deleted, in: app)
+        XCTAssertTrue(app.staticTexts["Deleted comment"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["This comment was removed."].exists)
+        capture("Removed parent with available replies")
+        tap(app.buttons["reply.14"], in: app)
+        XCTAssertTrue(app.staticTexts["Text unavailable offline."].waitForExistence(timeout: 5))
+        for _ in 0..<4 { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 5))
+    }
+
+    func testVerifiedEpisodeAndShowOnlyContext() {
+        let app = openDiscover()
+        tap(app.buttons["show.1050462261"], in: app)
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        capture("Show source")
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
+        capture("Hacker News")
+        tap(app.buttons["mention.394775318"], in: app)
+        XCTAssertTrue(app.staticTexts["99% Invisible"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons["reply.50877348"], in: app)
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].label.contains("This episode"))
+        capture("Verified episode")
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.buttons["reply.13"].waitForExistence(timeout: 5))
+        app.terminate()
+        let online = openDiscover(feed: "normal")
+        tap(online.buttons["show.394775318"], in: online)
+        tap(online.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.'")).firstMatch, in: online)
+        XCTAssertTrue(online.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertTrue(online.buttons["Read discussion"].label.contains("Show only"))
+    }
+}
+
+@MainActor
+final class DiscoverJourneyTests: XCTestCase {
     func testFilterAndOpenEveryShowOffline() {
         let app = openDiscover()
         XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))

@@ -100,6 +100,9 @@ extension View {
         .navigationDestination(for: DetailRoute<Episode>.self) { route in
             EpisodeView(episode: route.item)
         }
+        .navigationDestination(for: DiscussionRoute.self) { route in
+            DiscussionView(id: route.id)
+        }
     }
 
     func errorAlert(_ app: AppModel) -> some View {

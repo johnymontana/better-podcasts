@@ -3,9 +3,9 @@
 [Issue 8, story 2A](https://github.com/johnymontana/better-podcasts/issues/8) protects
 [D2](../../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn). Follow
 Discover → Acquired → Hacker News → Shows mentioned in the
-[Postcard thread](../../DesignSpike/Previews/thread.png). The current player opens
-a public item from show detail. This off-device work neither changes the app nor
-imports prototype content. [ADR-0002](../../Docs/adr/0002-discussion-catalog.md)
+[Postcard thread](../../DesignSpike/Previews/thread.png). The local
+[reader](../../README.md#offline-discussion) imports only the compact seed.
+[ADR-0002](../../Docs/adr/0002-discussion-catalog.md)
 still governs catalog eligibility.
 
 ## December 14, 2026

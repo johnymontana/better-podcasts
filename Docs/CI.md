@@ -151,6 +151,34 @@ and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
    and Reduce Motion, verify that titles, controls and statuses remain reachable
    without a decorative transition. Record device, OS, snapshot date and any clipping.
 
+## Offline discussion
+
+For [2B](https://github.com/johnymontana/better-podcasts/issues/9) and
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), run the
+[production test command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/DiscussionRepositoryTests -only-testing:BetterPodcastsUITests/ThreadNavigationTests`.
+Check that both suites ran. The store tests interrupt and resume imports, check
+the bundled positions, and withdraw references before and after feed refresh.
+
+1. Start a fresh fixture library as in [Discover and details](#discover-and-details).
+   Compare Acquired → From Hacker News → Read discussion with the
+   [show](../DesignSpike/Previews/show.png), [thread](../DesignSpike/Previews/thread.png)
+   and [episode](../DesignSpike/Previews/episode.png) on iPhone and iPad.
+   Open the original post, go back and follow the first reply. Morning ferry
+   stands in for the mock Visa route. On its detail, **This episode** returns
+   to the reply. Verify **Shows mentioned** leads to the matching catalog show.
+2. Follow the removed comment and its surviving reply. Use Back to return to
+   Acquired. With large text, dark appearance, VoiceOver and Reduce Motion,
+   check that the parent, indented replies, missing content, verified episode
+   and optional external action remain distinguishable. Avoid the website in
+   fixture mode. Relaunch with the same UUID and repeat.
+3. On a fresh production install in Airplane Mode, navigate to item 50876509
+   from Acquired. Check the parent 50876124 and reply 50877348. The
+   [audited snapshot](../Data/Discussion/README.md) withholds text and the
+   unverified Visa reference. Expect **Show only** on cached episode details.
+   Record physical device results and outstanding issues in
+   [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+
 ## Live publishers
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.
