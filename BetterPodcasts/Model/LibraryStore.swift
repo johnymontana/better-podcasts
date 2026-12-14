@@ -3,7 +3,13 @@ import Foundation
 import Relate
 
 struct LibraryStore: Sendable {
-    private let db: Database
+    let db: Database
+
+    private init(db: Database) { self.db = db }
+
+    struct NewerLibrary: LocalizedError {
+        var errorDescription: String? { "Update Better Podcasts to open this newer library." }
+    }
 
     static func open(at url: URL? = nil) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
@@ -12,8 +18,24 @@ struct LibraryStore: Sendable {
         migrator.schema = [
             "CREATE CONSTRAINT show_id IF NOT EXISTS FOR (p:Podcast) REQUIRE p.id IS UNIQUE",
             "CREATE CONSTRAINT episode_id IF NOT EXISTS FOR (e:Episode) REQUIRE e.id IS UNIQUE",
-            "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE"
+            "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE",
+            "CREATE INDEX interacted IF NOT EXISTS FOR (e:Episode) ON (e.interacted)"
         ]
+        migrator.register(version: 1, [])
+        let version = try migrator.currentVersion(db.connect())
+        guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+        guard version <= migrator.latestVersion else { throw NewerLibrary() }
+        if version == 0 {
+            // No imports or edits can run until open returns. Committed batches
+            // are skipped on retry if the app stops before publishing the version.
+            while true {
+                let batch = try await db.write("""
+                    MATCH (e:Episode) WHERE e.interacted IS NULL
+                    WITH e LIMIT 256 SET e.interacted = true RETURN e.id
+                    """)
+                if batch.isEmpty { break }
+            }
+        }
         try await migrator.migrate(db)
         return LibraryStore(db: db)
     }
@@ -34,22 +56,8 @@ struct LibraryStore: Sendable {
         }
         return try await db.read { tx in
             var library = Library()
-            let shows = try tx.run("""
-                MATCH (p:Podcast) WHERE p.catalog = \(revision) OR p.followed = true OR (p)-[:PUBLISHED]->()
-                RETURN p ORDER BY p.title
-                """).decode(Podcast.self, column: "p")
             for row in try tx.run("MATCH (p:Podcast) WHERE p.followed = true RETURN p.id AS id") {
                 library.following.insert(try row.get("id"))
-            }
-            for row in try tx.run("""
-                MATCH (e:Episode) RETURN e, e.elapsed AS elapsed, e.length AS length, e.playedAt AS playedAt,
-                    e.finished AS finished, e.saved AS saved, e.downloaded AS downloaded
-                """) {
-                let episode = try row.decode(Episode.self, column: "e")
-                library.records[episode.id] = try ListeningRecord(
-                    episode: episode, position: row.get("elapsed"), duration: row.get("length"),
-                    lastPlayed: row.get("playedAt"), finished: row.get("finished"),
-                    saved: row.get("saved"), downloaded: row.get("downloaded"))
             }
             let items = try tx.run("""
                 MATCH (l:Playlist)-[r:CONTAINS]->(e:Episode)
@@ -72,6 +80,37 @@ struct LibraryStore: Sendable {
                 library.currentID = try player.get("id")
                 library.rate = try player.get("speed", as: Float?.self) ?? 1
             }
+            // Only materialize the listener's episodes, including an otherwise cold
+            // listing pinned by a playlist, the queue or the current player.
+            var ids = Set(members.values.joined())
+            if let current = library.currentID { ids.insert(current) }
+            for row in try tx.run("MATCH (e:Episode {interacted: true}) RETURN e.id AS id") {
+                ids.insert(try row.get("id"))
+            }
+            for row in try tx.run("""
+                UNWIND \(Array(ids)) AS id MATCH (e:Episode {id: id})
+                RETURN e, e.elapsed AS elapsed, e.length AS length, e.playedAt AS playedAt,
+                    e.finished AS finished, e.saved AS saved, e.downloaded AS downloaded
+                """) {
+                let episode = try row.decode(Episode.self, column: "e")
+                library.records[episode.id] = try ListeningRecord(
+                    episode: episode, position: row.get("elapsed") ?? 0, duration: row.get("length") ?? 0,
+                    lastPlayed: row.get("playedAt") ?? 0, finished: row.get("finished") ?? false,
+                    saved: row.get("saved") ?? false, downloaded: row.get("downloaded") ?? false)
+            }
+            let retained = library.following.union(library.records.values.map(\.episode.showID))
+            var shows: [Podcast] = []
+            for row in try tx.run("""
+                MATCH (p:Podcast) WHERE p.catalog = \(revision) OR p.id IN \(Array(retained))
+                RETURN p, p.catalog AS catalog ORDER BY p.title
+                """) {
+                let show = try row.decode(Podcast.self, column: "p")
+                if try row.get("catalog", as: String?.self) == revision {
+                    shows.append(show)
+                } else {
+                    library.retainedShows.append(show)
+                }
+            }
             return (shows, library)
         }
     }
@@ -83,17 +122,20 @@ struct LibraryStore: Sendable {
                 try tx.run("MATCH (p:Podcast {id: \(id)}) SET p.followed = \(library.following.contains(id))")
             }
             for (id, state) in library.records where previous.records[id] != state {
-                if previous.records[id]?.episode != state.episode {
+                // A late progress or transfer callback can seed a missing episode,
+                // but only a publisher update may replace existing metadata.
+                if previous.records[id] == nil {
                     try tx.run("""
                         MATCH (p:Podcast {id: \(state.episode.showID)})
-                        MERGE (e:Episode {id: \(id)}) SET e += \(try CypherValue(encoding: state.episode))
+                        MERGE (e:Episode {id: \(id)}) ON CREATE SET e += \(try CypherValue(encoding: state.episode))
                         MERGE (p)-[:PUBLISHED]->(e)
                         """)
                 }
                 try tx.run("""
                     MATCH (e:Episode {id: \(id)})
-                    SET e.elapsed = \(state.position), e.length = \(state.duration), e.playedAt = \(state.lastPlayed),
-                        e.finished = \(state.finished), e.saved = \(state.saved), e.downloaded = \(state.downloaded)
+                    SET e.interacted = true, e.elapsed = \(state.position), e.length = \(state.duration),
+                        e.playedAt = \(state.lastPlayed), e.finished = \(state.finished),
+                        e.saved = \(state.saved), e.downloaded = \(state.downloaded)
                     """)
             }
             for list in previous.playlists where !library.playlists.contains(where: { $0.id == list.id }) {

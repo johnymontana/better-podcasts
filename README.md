@@ -36,6 +36,8 @@ The catalog omits ambiguous titles, video-only channels and shows without a veri
 
 [LibraryStore.swift](BetterPodcasts/Model/LibraryStore.swift) uses the native Relate Swift package. The database lives in Application Support at `BetterPodcasts.rl`. A catalog hash controls upserts. Podcast nodes publish episode nodes, ordered playlist relationships reference those episodes, and a player node retains the current episode ID and speed. A reserved playlist stores the queue. The app commits edits transactionally and saves listening progress periodically, on seek, pause, episode changes and backgrounding.
 
+The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Browse. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
+
 The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The library reconciles download state against those files on startup. The artwork cache is disposable. No app account, server, or database service is required.
 
 ## Tests
@@ -52,6 +54,8 @@ TEST_RUNNER_BP_LIVE_TESTS=1 xcodebuild \
 ```
 
 The live tests use muted playback. They check a short download from The History of Rome and a playlist created from Acquired, including an app relaunch. Physical-device verification is still recommended for lock-screen controls, interruptions and background transfers.
+
+For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Browse.
 
 ## Contributing
 
