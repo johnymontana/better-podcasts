@@ -33,10 +33,25 @@ final class IntentTests: XCTestCase {
         XCTAssertEqual(each.query, .init(unfinished: true, maxMinutes: 10, localOnly: true))
     }
 
+    func testNegatedIncludeExcludesFinishedWithoutAddingKeywords() throws {
+        for clause in ["don’t include finished episodes", "don't include played episodes",
+                       "never include finished episodes", "do not include completed episodes"] {
+            XCTAssertTrue(SearchIntent.recognizes(clause), clause)
+            let mix = try parse("Build a mix, \(clause)")
+            XCTAssertTrue(mix.canApply, clause)
+            XCTAssertEqual(mix.query, .init(unfinished: true, localOnly: true), clause)
+            let search = try parse("on payments, \(clause)")
+            XCTAssertTrue(search.canApply, clause)
+            XCTAssertEqual(search.query, .init(term: "payments", unfinished: true), clause)
+        }
+    }
+
     func testUnsupportedAmbiguousAndConflictingSettingsStayBlocked() throws {
         for text in ["under 45 minutes", "45 minutes or 60 minutes", "45 minutes, 90 minutes",
                      "build a 17-minute mix", "-45 minutes", "45 minutes, from Unlisted", "mix, topic Unknown",
                      "mix, excluding science", "mix, not downloaded", "mix, no finished, include finished",
+                     "mix, don’t include science", "mix, never include science",
+                     "mix, never include finished, include finished", "mix, don't exclude finished",
                      "mix, 10 minutes each, 20 minutes each", "mix " + String(repeating: "a", count: 257)] {
             let draft = try parse(text)
             XCTAssertFalse(draft.canApply, text)

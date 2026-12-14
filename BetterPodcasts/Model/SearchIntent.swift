@@ -12,7 +12,7 @@ struct SearchIntent: Equatable, Sendable {
     }
 
     private static var unfinished: Regex<Substring> {
-        #/\b(?:(?:excluding|exclude|skip|no|without|not) (?:finished|completed|played)(?: episodes?)?|excluding episodes i've finished|unfinished(?: only)?)\b/#
+        #/\b(?:(?:excluding|exclude|skip|no|without|not|(?:don't|do not|never) (?:include|allow)) (?:finished|completed|played)(?: episodes?)?|excluding episodes i've finished|unfinished(?: only)?)\b/#
     }
 
     static func recognizes(_ text: String) -> Bool {
@@ -58,12 +58,16 @@ struct SearchIntent: Equatable, Sendable {
         }
         query.maxMinutes = controls.maxMinutes ?? cap
         rest = rest.replacing(duration, with: " ")
+        // Consume exclusions first so “don't include finished” cannot also match “include finished”.
+        let excludesFinished = rest.contains(Self.unfinished)
+        rest = rest.replacing(Self.unfinished, with: " ")
         let include = #/\b(?:include|including|allow) (?:finished|completed|played)(?: episodes?)?\b/#
-        if rest.contains(include) && (controls.unfinished || rest.contains(Self.unfinished)) {
+        let includesFinished = rest.contains(include)
+        if includesFinished && (controls.unfinished || excludesFinished) {
             warning = "Choose whether to include finished episodes."
         }
-        query.unfinished = controls.unfinished || rest.contains(Self.unfinished) || (minutes != nil && !rest.contains(include))
-        rest = rest.replacing(Self.unfinished, with: " ").replacing(include, with: " ")
+        query.unfinished = controls.unfinished || excludesFinished || (minutes != nil && !includesFinished)
+        rest = rest.replacing(include, with: " ")
         query.localOnly = controls.localOnly || rest.contains(Self.local) || minutes != nil
         rest = rest.replacing(Self.local, with: " ")
             .replacing(#/^(?:give me|build|make|create|find)(?: a)?\b/#, with: " ")
@@ -86,7 +90,7 @@ struct SearchIntent: Equatable, Sendable {
                 query.showID = id
                 continue
             }
-            if part.contains(#/\d|^[-+]|\b(?:or|not|no|only|under|over|at least|excluding|exclude|without|except|skip|finished|completed|unplayed|from|per|minutes?|hours?|seconds?)\b/#) {
+            if part.contains(#/\d|^[-+]|\b(?:or|not|no|don't|never|only|under|over|at least|excluding|exclude|without|except|skip|finished|completed|unplayed|from|per|minutes?|hours?|seconds?)\b/#) {
                 warning = "Some constraints are unclear. Reword the request or review the filters below."
                 continue
             }

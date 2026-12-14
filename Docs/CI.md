@@ -329,6 +329,8 @@ same Library sheet, with explicit resolution for unclear requests.
    is 45 minutes and both download and unfinished filters are set. Append
    “, 15 minutes each”. Check individual and summed remaining audio at the
    current speed. Missing audio and unknown durations cannot count.
+   Repeat with “don’t include finished episodes” or “never include finished
+   episodes” in place of the exclusion. Expect the same phrase and filters.
 3. Try “Build a mix, 45 minutes, 90 minutes” or “45 minutes, from Unlisted”.
    The request and warning must remain visible with execution disabled.
    Edit the request or explicitly choose the displayed filters.
