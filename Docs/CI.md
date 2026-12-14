@@ -274,6 +274,11 @@ Require both suites to run and zero failures. Compare the
    The [December snapshot](../Data/Discussion/README.md) has no approved text.
    The shared audio filter belongs to [#40](https://github.com/johnymontana/better-podcasts/issues/40).
 
+For [2E · #12](https://github.com/johnymontana/better-podcasts/issues/12), see the
+[offline discovery checks](DiscoveryChecks.md) for the golden revisions, per-PR
+assertions, large-text journey and keyword p95 measurements. The
+[hardware checks](DiscoveryChecks.md#hardware-checks-for-18) remain with #18.
+
 ## Live publishers
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.
