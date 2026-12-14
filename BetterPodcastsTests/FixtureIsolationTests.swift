@@ -132,8 +132,17 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(fixtures.blocked, [:])
     }
 
+    func testFlightGuardRejectsFixtureRequest() throws {
+        // Let this one denial return instead of terminating the app under test.
+        let spy = FixtureServices(forbidRequests: true) { _ in }
+        let url = URL(string: "https://fixtures.invalid/clip.m4a")!
+        XCTAssertThrowsError(try spy.audio(from: url, for: .backgroundTransfer)) {
+            XCTAssertEqual($0 as? FixtureServices.Service, .backgroundTransfer)
+        }
+        XCTAssertEqual(spy.blocked, [.backgroundTransfer: 1])
+    }
+
     func testEveryOutboundPathIsBlockedBeforeDispatch() async throws {
-        // Only this negative control records denials instead of terminating the test process.
         var services = testServices()
         let spy = FixtureServices { _ in }
         services.fixtures = spy

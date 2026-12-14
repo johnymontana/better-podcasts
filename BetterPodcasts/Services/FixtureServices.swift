@@ -17,6 +17,7 @@ final class FixtureServices: Sendable {
     let isBaseline: Bool
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
+    private let forbidRequests: Bool
     @MainActor var transfers: [FixtureTransfer] = []
     private let starts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     var dispatched: [Service: Int] { starts.withLock { $0 } }
@@ -25,11 +26,18 @@ final class FixtureServices: Sendable {
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
     init(isBaseline: Bool = false, holdTransfers: Bool = false, failSecondTransfer: Bool = false,
+         forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
+        self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
+    }
+
+    private func record(_ service: Service) throws {
+        starts.withLock { $0[service, default: 0] += 1 }
+        if forbidRequests { throw deny(service) }
     }
 
     private func deny(_ service: Service) -> Service {
@@ -45,7 +53,7 @@ final class FixtureServices: Sendable {
     }
 
     func feed(from url: URL, response: Response) async throws -> Data {
-        starts.withLock { $0[.feed, default: 0] += 1 }
+        try record(.feed)
         let name: String
         switch url.absoluteString {
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
@@ -102,14 +110,14 @@ final class FixtureServices: Sendable {
     }
 
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
-        starts.withLock { $0[.artwork, default: 0] += 1 }
+        try record(.artwork)
         guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }
 
     func audio(from url: URL, for service: Service) throws -> URL {
-        starts.withLock { $0[service, default: 0] += 1 }
+        try record(service)
         if service == .playerItem, ProcessInfo.processInfo.environment["BP_TEST_FORBID_STREAMING"] == "1" {
             throw deny(service)
         }

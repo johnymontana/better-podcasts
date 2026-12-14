@@ -1,0 +1,192 @@
+# Offline flight test
+
+[3F · #18](https://github.com/johnymontana/better-podcasts/issues/18) checks
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline) and
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) together with
+[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) and
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn).
+**Release review is open.** Independent device testing, content approval and a
+maintainer decision are pending. A simulator pass covers the production player
+with isolated services. It cannot establish actual network silence or audible playback.
+
+## Pull request smoke test
+
+The [isolated CI run](../scripts/ci/test.sh) requires both tests below to pass.
+For a focused repeat, use a new result path and an installed simulator.
+
+```sh
+out=$(mktemp -d)
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -parallel-testing-enabled NO -resultBundlePath "$out/flight.xcresult" \
+  -only-testing:BetterPodcastsUITests/FlightTests \
+  -only-testing:BetterPodcastsTests/FixtureIsolationTests/testFlightGuardRejectsFixtureRequest test
+xcrun xcresulttool get test-results tests --path "$out/flight.xcresult" |
+  jq -r '.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier,.result] | @tsv'
+```
+
+Require a nonzero count per selector, zero failures and zero skips.
+[FlightTests](../BetterPodcastsUITests/NavigationTests.swift) uses a fresh
+`BP_TEST_LIBRARY` UUID, [baseline catalog](../BetterPodcasts/Fixtures/BaselineFixture.swift),
+[pair-1 discussion](../BetterPodcasts/Fixtures/FixturePairDiscussion.json),
+three 30-second silent clips and disabled model readiness.
+
+1. On fixture Wi-Fi create Flight with Acquired clips 1, 2 and 3. Download 1
+   manually. Prepare the list and interrupt transfer 2. Check two ready files
+   and one minute before and after termination. Retry and check three files
+   and two minutes rounded up at 1×.
+2. Enable Offline mode, terminate and cold launch on the same library.
+   Keep fixture responses available. Check Settings, search Acquired and
+   inspect the positive mention. In Library → Flight, confirm both pins on
+   clip 1 and release the manual pin. Check that all three files remain
+   ready. Play from Offline, pause and seek to about 20 seconds.
+3. In Now Playing → Up Next, move 3 ahead of 2. In Library → Up Next,
+   release 3's last pin. Try 3, stay offline and verify the order and elapsed
+   time. Relaunch with disconnected feed responses.
+   Check 1's position, two ready files, one minute and missing 3. Skip the
+   failed item explicitly, play 2 to completion and relaunch. Only confirmed
+   playback should enter History.
+
+From the first strict launch, `BP_TEST_FORBID_REQUESTS=1` makes
+[fixture dispatch](../BetterPodcasts/Services/FixtureServices.swift) fatal for
+feed, artwork, audio transfer and remote player requests. External handoffs
+always fail in fixtures. The [negative control](../BetterPodcastsTests/FixtureIsolationTests.swift)
+injects an otherwise valid fake transfer and records the denial instead of
+terminating XCTest. Removing the guard makes the control fail. The
+[policy tests](../BetterPodcastsTests/OfflinePolicyTests.swift) additionally
+count starts and held task resumes through policy transitions.
+
+### Simulator evidence
+
+December 14, 2026 · `cb15b21` · BetterPodcasts Debug 1.0 (1) · Xcode 27.2
+(27B52) · iOS Simulator 26.5 (23F77). The flight journey and forbidden
+transfer control each passed once on iPhone 17 Pro and once on iPad Pro
+11-inch (M5). Zero failures or skips in both final bundles.
+The strict guard observed no fixture dispatches. Both runs recovered the
+interrupted download, retained the reordered queue and saved position after
+a failed start, and restored completion in History. CI execution on hosted
+runners and all physical checks remain unverified.
+
+On earlier iPad Pro and iPhone 17 Pro simulator runs, XCTest sometimes
+could not tap **Remove download** in Now Playing. The iPad recording
+showed the checkmark. The flight test uses the playlist row to verify pins
+before playback. On each device, also open Now Playing, tap the checkmark
+and verify both pin choices with touch and VoiceOver before releasing either.
+Record any failure and retest after a fix.
+
+In a separate iPhone 17 simulator run on iOS 26.5, choosing **Stay offline**
+from the player sheet returned to Offline. The mini player still showed
+0:20. Check the return route and VoiceOver focus on hardware. The test
+checks recovery from Library, where the queue stays visible.
+
+## Physical run sheet
+
+The independent #18 tester should copy one sheet per OS build, candidate SHA,
+device, library origin, connectivity and model condition. Use a dedicated
+install and test account where needed. Keep only counts, relative times,
+synthetic labels and redacted evidence references. Exclude raw traces, device
+IDs, URLs, user content, episode names, history and transcript text.
+
+| Field | Record |
+| --- | --- |
+| Test identity | Date, tester, reviewer, model, OS build, app version, build configuration, SHA |
+| Inputs | Fresh or previous build, seed revisions and counts, content approval, storage, network, power, installed assets, Intelligence state, audio route |
+| Each step below | Expected, observed, elapsed time, pass / fail / pending, sanitized evidence reference, defect and owner |
+| Trace summary per interval | Tool, coverage, starts by service, earlier tasks and bytes delivered, resumes, remote player items, new connections, handoffs, gaps |
+| Offline state before and after | Pin reasons, verified and missing counts, unique bytes, remaining seconds, rate, queue and resume checks using A/B/C |
+| Decision | Open issues, fixed SHA and rerun reference, reviewer, dated maintainer go/no-go |
+
+Use the [#7 device matrix and timing sheet](Baselines.md#hardware-run-sheet-for-18).
+Include the oldest iOS 17 test phone, an eligible iOS 26+ phone with Intelligence
+off and on, iOS 27 without a transcription locale and iPad. Run fresh without
+installed models and upgrade a disposable library with a manual download,
+follow, save, position and queue. Preserve them across two launches.
+Repeat the journey with Apple Intelligence disabled. Leave app answers off.
+Use production services without test environment overrides for real traffic.
+Keep separate records for the signed fixture tests and release candidate.
+
+### Traffic and recovery
+
+1. Start a device-wide Instruments network recording before opening the app.
+   Include the app, background URLSession service and media processes. Pair it
+   with a capture on a controlled test network. Establish a quiet baseline.
+   In a separate instrumented pass count dispatches at the feed, artwork,
+   download resume, AVPlayer remote item and link boundaries. Correlate task
+   lifetimes and relative times with the trace. Confirm each probe is visible
+   by refreshing an uncached feed, fetching a new cover, streaming and starting
+   a background transfer online. A blind spot is pending evidence.
+2. Prepare A/B/C on Wi-Fi with A pinned both manually and by the playlist.
+   Use distinct covers for two shows. Check [#14 file recovery](MediaDownloads.md#physical-release-check)
+   and [trip preparation](MediaDownloads.md#trip-preparation). Background and
+   lock mid-transfer. Interrupt connectivity, cancel one and let another finish
+   while suspended. Check a single committed file and completion per success,
+   with no resurrection of canceled work. Repeat without a debugger. Retry
+   after low storage, Low Power Mode and a poor connection. Verify that a
+   partial file contributes no ready bytes or time.
+3. Enable [strict mode](MediaDownloads.md#connected-device-procedure) during
+   remote playback and a transfer. From the switch onward require **zero new
+   app requests**, transfer resumes, remote player items or external opens.
+   Separate earlier in-flight bytes and unrelated system traffic. Wait for the
+   paused caption. Leave Wi-Fi connected, cold launch and follow the routes
+   below. Try an uncached cover, pull to refresh, a website link and missing
+   audio. Expect a local explanation or placeholder. Count every new start,
+   including reused connections. Investigate any unattributed traffic.
+4. Repeat disconnected. Close the app, enable Airplane Mode, explicitly turn
+   off Wi-Fi and cellular data, reboot, unlock once and verify isolation before
+   launching. Repeat the same routes and listen through the prepared queue.
+   For a separate Bluetooth pass leave both data paths off. Verify
+   [#17 artwork](MediaDownloads.md#offline-artwork) across rapid switches,
+   including a missing cover. Check lock-screen play, pause, seek and Next,
+   a call interruption, headphone removal and route changes as in
+   [player controls](MediaDownloads.md#player-controls).
+5. Repeat with B missing in a disposable library. Seek A, reorder and attempt
+   B. Check [queue recovery](MediaDownloads.md#queue-recovery) after Retry,
+   Stay offline, termination and relaunch. No stream, new history, position
+   reset or order change on failure. Explicit Skip advances once to C. Finish
+   and relaunch. Release one pin on A and verify the other keeps it playable.
+   Count each usable file once. Sum unfinished remaining seconds divided by
+   playback speed, round up to minutes and account separately for unknowns.
+6. Reconnect while strict mode remains enabled and repeat the zero-start check.
+   Turn it off explicitly. Check eligible transfers resume and canceled ones
+   stay canceled. Restore B with a download and verify local playback again
+   offline. A paused stream and a blocked website should stay idle.
+
+### Postcard and performance
+
+Use the [Postcard project](../DesignSpike/BetterPodcastsDesign.xcodeproj)
+with `-preview offline` and the [design guide](../DesignSpike/README.md#postcard-design-system).
+On iPhone and iPad repeat at accessibility text sizes, in dark appearance,
+with VoiceOver and Reduce Motion. Record each result, including portrait,
+landscape and narrow iPad layouts where available.
+
+| Production route | Check |
+| --- | --- |
+| [Discover](../DesignSpike/Previews/home.png) → show and Discover → Settings | First show is tappable. Listings differ from downloads. Both Settings and Offline speak the same switch state. |
+| [Library](../DesignSpike/Previews/library.png) → Playlists → Flight | Add and move controls remain reachable. The mini player retains the saved position. |
+| [Offline](../DesignSpike/Previews/offline.png) → Prepare for a trip | Counts, times, missing items and transfer actions wrap and read in order. |
+| [Search](../DesignSpike/Previews/search.png) → Acquired → [discussion](../DesignSpike/Previews/thread.png) | Trace the source and reply. Check On this device hides missing audio. Withheld text never implies endorsement. |
+| [Now Playing](../DesignSpike/Previews/player.png) → Up Next | Hear elapsed and remaining time, adjust position and reorder. Time advances with decorative motion reduced. |
+
+On the oldest test iPhone require usable Discover within **2,000 ms** of
+cold launch and **200 ms p95** or better for warm keyword search. Attach the
+[#7 launch samples](Baselines.md#hardware-run-sheet-for-18) and
+[#12 keyword samples](DiscoveryChecks.md#hardware-checks-for-18), including
+first unlock, three cold/warm launch pairs, twenty cold/warm query pairs,
+sample variance, corpus sizes, thermal state, memory, energy and stalls.
+Report first visible search results separately from the repository timer.
+[Earlier simulator cold samples](Baselines.md#measured-simulator-runs)
+exceeded two seconds including XCTest overhead. #7 owns the launch trace.
+[Simulator keyword timings](DiscoveryChecks.md#measured-keyword-search)
+cannot establish the oldest phone's p95.
+
+### Release decision
+
+For every failed assertion file a linked defect with owner, affected build,
+sanitized reproduction, expected and observed counts and rerun requirement.
+Repeat failed runs after each fix. Any strict violation requires fresh connected
+and disconnected traces. Keep #18 open while evidence, defects or reviews are
+outstanding. Release excludes the [starter candidate](../StarterCatalog/README.md)
+and the [discussion snapshot](../Data/Discussion/README.md) withholds text and
+endorsements. Track content decisions in #4 and #8. Require independent review
+of the device sheets, content and traces plus a dated maintainer go/no-go
+before claiming readiness.
