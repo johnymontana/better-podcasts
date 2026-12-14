@@ -23,10 +23,6 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         var peakRSSBytes = 0
     }
 
-    private func milliseconds(_ start: DispatchTime) -> Double {
-        Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
-    }
-
     // The starter remains fixed at 324 x 3. Each extra cached feed listing
     // supplies one independent input to the real notes and vector jobs.
     private static func fill(_ store: LibraryStore, seed: EpisodeRepository.Seed, count: Int) async throws {

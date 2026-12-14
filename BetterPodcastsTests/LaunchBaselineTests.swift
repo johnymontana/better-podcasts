@@ -131,7 +131,7 @@ extension XCTestCase {
         let position = item.currentTime().seconds
         let start = DispatchTime.now()
         try await work(start)
-        let elapsed = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+        let elapsed = Int(milliseconds(start))
         let seconds = item.currentTime().seconds - position
         let advance = try XCTUnwrap(seconds.isFinite ? seconds : nil, "Invalid playback clock")
         let lag = max(0, elapsed - Int(advance * 1000))
