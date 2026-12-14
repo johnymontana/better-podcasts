@@ -6,12 +6,12 @@ import SwiftUI
 /// Only the exact, synthetic resource URLs in the seed have a local response.
 final class FixtureServices: Sendable {
     enum Service: String, CaseIterable, LocalizedError {
-        case feed, artwork, backgroundTransfer, playerItem, externalLink
+        case feed, artwork, backgroundTransfer, playerItem, externalLink, transcript
         var errorDescription: String? { "Unexpected outbound request from \(rawValue)" }
     }
 
     enum Response: Sendable {
-        case normal, topics, guests, malformed, slow(Duration), offline
+        case normal, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
@@ -60,11 +60,45 @@ final class FixtureServices: Sendable {
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)
+        case .transcripts: return try Data(contentsOf: file("FixtureTranscripts", "xml"))
         case .guests: return try Data(contentsOf: file(name + "Guests", "xml"))
         case .topics where name == "FixtureRSS": return try Data(contentsOf: file("FixtureTopics", "xml"))
         case .normal, .topics: break
         }
         return try Data(contentsOf: file(name, "xml"))
+    }
+
+    func transcript(from url: URL) throws -> Data {
+        starts.withLock { $0[.transcript, default: 0] += 1 }
+        if ProcessInfo.processInfo.environment["BP_TEST_TRANSCRIPT"] == "fail-once", dispatched[.transcript] == 1 {
+            throw URLError(.networkConnectionLost)
+        }
+        switch url.absoluteString {
+        case "https://fixtures.invalid/malformed": return Data("WEBVTT".utf8)
+        case "https://fixtures.invalid/oversize": return Data(repeating: 65, count: Transcript.byteLimit + 1)
+        case "https://fixtures.invalid/interrupted": throw URLError(.networkConnectionLost)
+        case "https://fixtures.invalid/signals.vtt":
+            return Data("""
+                WEBVTT
+
+                00:04.000 --> 00:06.000
+                [Low harbor tone]
+
+                00:13.000 --> 00:15.000
+                [High harbor tone]
+                """.utf8)
+        case "https://fixtures.invalid/signals.fr.srt":
+            return Data("1\n00:00:04,000 --> 00:00:06,000\n[Son grave]".utf8)
+        case "https://fixtures.invalid/signals.txt": return Data("Low and high harbor tones.".utf8)
+        default: throw deny(.transcript)
+        }
+    }
+
+    // Independent review of the two timed tones in FixtureSignals.m4a. The
+    // equal-length FixtureAd.m4a inserts a third tone and shifts both by 3 s.
+    func alignedAudio(for hash: String) -> String? {
+        hash == "034405615e29866745d131fefd5532f0e270bba12d994cbba69576d29c1b5452"
+            ? "RH02mw4QszcaVbs6/FZyV6i53059x+eZrRSbtm08dPQ=" : nil
     }
 
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
@@ -78,6 +112,10 @@ final class FixtureServices: Sendable {
         starts.withLock { $0[service, default: 0] += 1 }
         if service == .playerItem, ProcessInfo.processInfo.environment["BP_TEST_FORBID_STREAMING"] == "1" {
             throw deny(service)
+        }
+        if url.absoluteString == "https://fixtures.invalid/signals.m4a" {
+            let ad = ProcessInfo.processInfo.environment["BP_TEST_AUDIO"] == "ad"
+            return try file(ad ? "FixtureAd" : "FixtureSignals", "m4a")
         }
         guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
         if failSecondTransfer, service == .backgroundTransfer, dispatched[service] == 2 {

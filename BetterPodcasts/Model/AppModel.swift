@@ -32,6 +32,8 @@ final class AppModel {
     var showingPlayer = false
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
+    private(set) var transcripts: TranscriptRepository?
+    private(set) var transcriptRevision = 0
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
     var discussionRevision: String? { discussion?.store.discussionPublication.revision }
@@ -122,6 +124,10 @@ final class AppModel {
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
+            let text = TranscriptRepository(store: database, services: services)
+            do { try await text.reconcile() }
+            catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
+            transcripts = text
             selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
@@ -160,6 +166,20 @@ final class AppModel {
         if AppServices.current.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
         #endif
         return try Data(contentsOf: url)
+    }
+
+    func saveTranscript(_ episode: Episode, language: String) async throws {
+        guard let transcripts, let current = try await episodes?.episode(id: episode.id) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        try await transcripts.save(current, language: language)
+        transcriptRevision += 1
+    }
+
+    func removeTranscript(_ id: String) async {
+        do { try await transcripts?.remove(id) }
+        catch { self.error = "Couldn’t remove the transcript file. Reopen the app and try again." }
+        transcriptRevision += 1
     }
 
     func prepareDiscussion() async {

@@ -30,6 +30,7 @@ struct FeedClient: Sendable {
         switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
         case "topics": .topics
         case "guests": .guests
+        case "transcripts": .transcripts
         case "hanging": .slow(.seconds(120))
         case "offline": .offline
         default: .normal
@@ -191,6 +192,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         var duration: Double = 0
         var tags: Set<String> = []
         var people: [FeedCredits.Credit] = []
+        var files = PublisherFiles.Contents()
 
         mutating func addTag(_ text: String) {
             let tag = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,6 +243,15 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         if itemDepth == 2 {
             field = name.hasPrefix("atom:") ? String(name.dropFirst(5)) : name
             text = ""
+            if namespaceURI == "https://podcastindex.org/namespace/1.0",
+               elementName == "transcript" || elementName == "chapters",
+               let file = publisherFile(attributes) {
+                if elementName == "chapters" {
+                    item.files.chapters = file
+                } else if item.files.transcripts.count < 16, !item.files.transcripts.contains(file) {
+                    item.files.transcripts.append(file)
+                }
+            }
             if field == "category", let term = attributes["term"] {
                 item.addTag(term)
                 field = ""
@@ -311,8 +322,22 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         episodes.append(Episode(
             id: id, showID: show.id, title: item.title, summary: item.summary,
             audioURL: audio, published: item.published, duration: item.duration,
-            publisherTags: item.tags.isEmpty ? nil : item.tags.sorted()
+            publisherTags: item.tags.isEmpty ? nil : item.tags.sorted(),
+            publisherFiles: PublisherFiles(item.files)
         ))
+    }
+
+    private func publisherFile(_ attributes: [String: String]) -> PublisherFile? {
+        guard let raw = attributes["url"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              (1...2048).contains(raw.utf8.count),
+              let url = URL(string: raw, relativeTo: show.feed)?.absoluteURL,
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              let type = attributes["type"], (1...128).contains(type.utf8.count) else { return nil }
+        let mime = type.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+        let language = attributes["language"]?.trimmingCharacters(in: .whitespaces).lowercased() ?? "und"
+        guard !mime.isEmpty, (1...63).contains(language.utf8.count),
+              language.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+        return PublisherFile(url: url, mime: mime, language: language)
     }
 
     private func audioURL(_ attributes: [String: String]) -> URL? {
