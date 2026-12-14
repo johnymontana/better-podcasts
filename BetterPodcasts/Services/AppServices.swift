@@ -41,7 +41,8 @@ struct AppServices: Sendable {
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
-                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial"
+                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
+                forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
             let discussion = environment["BP_TEST_DISCUSSION"]
             if !live, discussion == "pair" || discussion == "retracted" {

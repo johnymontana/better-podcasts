@@ -61,8 +61,10 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("HybridSearchTests/testConcurrentRefreshKeepsOneRevision")) and
       any(startswith("HybridSearchTests/testJudgedOfflineSearch")) and
       any(startswith("EmbeddingIndexTests/testRebuildAfterTwoReopensPreservesStateAndIndex")) and
-      any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph"))' >/dev/null ||
-    { echo "Missing passing local model, answer settings, hybrid search or embedding tests" >&2; status=1; }
+      any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph")) and
+      index("FixtureIsolationTests/testFlightGuardRejectsFixtureRequest()") != null and
+      index("FlightTests/testPreparedPlaylistAcrossStrictRelaunches()") != null' >/dev/null ||
+    { echo "Missing passing local model, answer settings, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.

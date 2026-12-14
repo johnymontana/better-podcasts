@@ -256,6 +256,32 @@ private extension XCTestCase {
         XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
     }
 
+    func openAcquiredEndorsement(_ app: XCUIApplication) {
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Acquired\n")
+        let show = app.buttons["show.1050462261"]
+        XCTAssertTrue(show.waitForExistence(timeout: 8))
+        let snippet = app.buttons["comment.11.1050462261"]
+        // A full catalog can put the discussion below several episode rows.
+        if !snippet.exists { app.swipeUp() }
+        XCTAssertTrue(snippet.waitForExistence(timeout: 5))
+        XCTAssertTrue(snippet.label.contains("A listener recommends Acquired."))
+        capture("Acquired keyword and source")
+        tap(snippet, in: app)
+        let post = app.staticTexts["A listener recommends Acquired."]
+        XCTAssertTrue(post.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
+        capture("Endorsement and reply")
+    }
+
+    func scrub(_ position: XCUIElement, to fraction: CGFloat) {
+        let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let to = position.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: to)
+    }
+
     func tapSwitch(_ control: XCUIElement) {
         XCTAssertTrue(control.waitForExistence(timeout: 6))
         control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -765,9 +791,7 @@ final class PlayerJourneyTests: XCTestCase {
         tap(app.buttons["Save Episode"], in: app)
         XCTAssertTrue(app.buttons["Remove from Saved"].waitForExistence(timeout: 5))
         if !position.isHittable { app.swipeUp() }
-        let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-        let to = position.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.5))
-        from.press(forDuration: 0.3, thenDragTo: to)
+        scrub(position, to: 0.68)
         let elapsed = app.staticTexts["Elapsed time"]
         let time = elapsed.label
         XCTAssertTrue(["0:19", "0:20", "0:21"].contains(time), time)
@@ -1060,21 +1084,7 @@ final class DiscoveryJourneyTests: XCTestCase {
             } else {
                 checkOfflineMode(app, on: true)
             }
-            app.buttons["Search"].firstMatch.tap()
-            let field = app.textFields["Shows, episodes, comments"]
-            field.tap()
-            field.typeText("Acquired\n")
-            let show = app.buttons["show.1050462261"]
-            XCTAssertTrue(show.waitForExistence(timeout: 8))
-            let snippet = app.buttons["comment.11.1050462261"]
-            XCTAssertTrue(snippet.waitForExistence(timeout: 5))
-            XCTAssertTrue(snippet.label.contains("A listener recommends Acquired."))
-            capture("Acquired keyword and source")
-            tap(snippet, in: app)
-            let post = app.staticTexts["A listener recommends Acquired."]
-            XCTAssertTrue(post.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
-            capture("Endorsement and reply")
+            openAcquiredEndorsement(app)
             tap(app.buttons["reply.12"], in: app)
             XCTAssertTrue(app.staticTexts["The same listener recommends Hardcore History."].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["parent.11"].exists)
@@ -1132,6 +1142,161 @@ final class ArtworkJourneyTests: XCTestCase {
         capture("Offline Now Playing")
         tap(play, in: app)
         XCTAssertEqual(play.label, "Play")
+    }
+}
+
+@MainActor
+final class FlightTests: XCTestCase {
+    func testPreparedPlaylistAcrossStrictRelaunches() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline",
+            "BP_TEST_DISCUSSION": "pair", "BP_TEST_MODEL": "disabled",
+            "BP_TEST_FEED": "normal", "BP_TEST_DOWNLOAD": "partial"
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons["Playlists"].tap()
+        app.buttons["New Playlist"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText("Flight")
+        alert.buttons["Create"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Flight'")).firstMatch.tap()
+        app.buttons["Add episodes"].tap()
+        let field = app.textFields["Episode or show"]
+        field.tap()
+        field.typeText("Acquired\n")
+        XCTAssertTrue(app.buttons["Local episode 3"].waitForExistence(timeout: 8))
+        for index in 1...3 {
+            let button = app.buttons["Local episode \(index)"]
+            XCTAssertEqual(button.value as? String, "Acquired")
+            button.tap()
+        }
+        app.buttons["Add"].tap()
+        // The first file will have both a manual pin and a playlist pin.
+        app.buttons["Download episode"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 8))
+
+        func openFlight() {
+            app.buttons["Offline"].firstMatch.tap()
+            tap(app.buttons["Prepare Up Next"], in: app)
+            app.buttons["Flight"].firstMatch.tap()
+        }
+        func checkFlight(_ count: Int, minutes: Int) {
+            let progress = app.progressIndicators["Available offline"].firstMatch
+            let value = NSPredicate(format: "value == %@", "\(count) of 3 ready")
+            let ready = expectation(for: value, evaluatedWith: progress)
+            wait(for: [ready], timeout: 8)
+            XCTAssertTrue(app.staticTexts["\(minutes) min at 1×"].firstMatch.exists)
+        }
+        openFlight()
+        checkFlight(1, minutes: 1)
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        checkFlight(2, minutes: 1)
+        XCTAssertTrue(app.staticTexts["Missing audio · Local episode 2"].exists)
+        capture("Flight interrupted")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        openFlight()
+        checkFlight(2, minutes: 1)
+        tap(app.buttons["Retry missing items"], in: app)
+        checkFlight(3, minutes: 2)
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+
+        // Keep the fixture network available. Even a valid request must fail the test.
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        app.buttons["Settings"].tap()
+        checkOfflineMode(app, on: true)
+        app.buttons["Done"].tap()
+        openAcquiredEndorsement(app)
+        openFlight()
+        checkFlight(3, minutes: 2)
+        capture("Cold launch with all three files")
+        tap(app.buttons["Play"], in: app)
+        let mini = app.buttons["Open player"]
+        let toggle = app.buttons["Mini player play or pause"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        toggle.tap()
+        mini.tap()
+        let position = app.descendants(matching: .any)["Playback position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 8))
+        scrub(position, to: 0.68)
+        let time = app.staticTexts["Elapsed time"].label
+        XCTAssertTrue(["0:19", "0:20", "0:21"].contains(time), time)
+        tap(app.buttons["Remove download"], in: app)
+        XCTAssertTrue(app.buttons["Release Flight"].waitForExistence(timeout: 5))
+        app.buttons["Release Manual download"].tap()
+        tap(app.buttons["Up Next"], in: app)
+        app.buttons["Edit"].tap()
+        app.buttons["Move Local episode 3 up"].tap()
+        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Close player"].tap()
+
+        let third = app.buttons["Play Local episode 3"]
+        let second = app.buttons["Play Local episode 2"]
+        func checkQueue() {
+            app.buttons["Library"].firstMatch.tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
+            XCTAssertLessThan(third.frame.minY, second.frame.minY)
+        }
+        checkQueue()
+        app.buttons["Remove download"].firstMatch.tap()
+        app.buttons["Release Flight"].tap()
+        XCTAssertTrue(app.buttons["Download episode"].waitForExistence(timeout: 8))
+        third.tap()
+        let failure = app.alerts["Not downloaded"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+        failure.buttons["Stay offline"].tap()
+        XCTAssertLessThan(third.frame.minY, second.frame.minY)
+        XCTAssertEqual(mini.value as? String, time)
+        capture("Missing first in queue")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launch()
+        XCTAssertTrue(mini.waitForExistence(timeout: 12))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        XCTAssertEqual(mini.value as? String, time)
+        openFlight()
+        checkFlight(2, minutes: 1)
+        XCTAssertTrue(app.staticTexts["Missing audio · Local episode 3"].exists)
+        checkQueue()
+        third.tap()
+        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+        failure.buttons["Skip"].tap()
+        XCTAssertTrue(app.staticTexts["Your queue is empty"].waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 2"))
+        XCTAssertEqual(toggle.label, "Pause")
+        mini.tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 8))
+        scrub(position, to: 0.85)
+        let stopped = expectation(for: NSPredicate(format: "label == 'Play'"),
+                                  evaluatedWith: app.buttons["Player play or pause"])
+        wait(for: [stopped], timeout: 12)
+        app.buttons["Close player"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        XCTAssertFalse(mini.exists)
+        openFlight()
+        checkFlight(2, minutes: 1)
+        checkOfflineMode(app, on: true)
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch.tap()
+        let played = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Local episode 2' AND label CONTAINS 'Played'"))
+        XCTAssertTrue(played.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(third.exists)
+        capture("History after local completion")
     }
 }
 
