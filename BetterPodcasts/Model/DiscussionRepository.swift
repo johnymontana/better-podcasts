@@ -159,7 +159,7 @@ struct DiscussionRepository: Sendable {
             MATCH (s:Player), (n:Post)-[v:VERIFIED_FOR]->(p:Podcast)-[:PUBLISHED]->(e:Episode)
             WHERE n.revision = coalesce(\(staging), s.discussion) AND p.catalog = s.catalog AND e.showID = p.id
               AND v.episodeID = e.id AND e.id IN \(ids)
-              AND (e.interacted = true OR \(EpisodeRepository.isListed))
+              AND \(EpisodeRepository.isReadable)
             MERGE (n)-[r:REFERS_TO]->(e)
             SET r.verified = true, r.publisher = v.publisher
             """)
@@ -177,7 +177,7 @@ struct DiscussionRepository: Sendable {
                 MATCH (s:Player), (n:Post)-[:REFERS_TO {verified: true}]->(e:Episode {id: \(episodeID)})
                     <-[:PUBLISHED]-(p:Podcast {id: \(show.id)})
                 WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                  AND (e.interacted = true OR \(EpisodeRepository.isListed))
+                  AND \(EpisodeRepository.isReadable)
                 RETURN n.id AS id, n.context AS context ORDER BY n.id LIMIT 1
                 """).first {
                 return try Source(id: row.get("id"), context: row.get("context"), isEpisode: true)
@@ -210,7 +210,7 @@ struct DiscussionRepository: Sendable {
             let episodes = try tx.run("""
                 MATCH (s:Player), (n:Post {id: \(id)})-[:REFERS_TO {verified:true}]->(e:Episode)<-[:PUBLISHED]-(p:Podcast)
                 WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                  AND (e.interacted = true OR \(EpisodeRepository.isListed))
+                  AND \(EpisodeRepository.isReadable)
                 RETURN \(EpisodeRepository.metadata) AS entry ORDER BY e.id LIMIT 100
                 """)
             return try Thread(post: row.decode(Post.self, column: "n"),

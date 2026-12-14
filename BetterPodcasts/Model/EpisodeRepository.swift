@@ -163,6 +163,9 @@ struct EpisodeRepository: Sendable {
     static let isListed = Statement(
         "(e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed)))"
     )
+    static var isReadable: Statement {
+        get throws { try "(e.interacted = true OR \(isListed))" }
+    }
     static let metadata = Statement(
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
@@ -248,7 +251,7 @@ struct EpisodeRepository: Sendable {
     func episode(id: String) async throws -> Episode? {
         let rows = try await store.db.read("""
             MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: \(id)})
-            WHERE e.interacted = true OR \(Self.isListed)
+            WHERE \(Self.isReadable)
             RETURN \(Self.metadata) AS entry
             """)
         return try rows.first?.decode(Episode.self, column: "entry")
