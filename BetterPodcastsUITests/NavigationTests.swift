@@ -701,7 +701,7 @@ final class TopicFilterTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func localQueue() -> XCUIApplication {
+    func localQueue(downloadAll: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
@@ -731,6 +731,10 @@ private extension XCTestCase {
         XCTAssertTrue(downloaded.firstMatch.waitForExistence(timeout: 5))
         download.element(boundBy: 1).tap()
         XCTAssertTrue(downloaded.element(boundBy: 1).waitForExistence(timeout: 5))
+        if downloadAll {
+            download.firstMatch.tap()
+            XCTAssertTrue(downloaded.element(boundBy: 2).waitForExistence(timeout: 5))
+        }
 
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)
@@ -1446,5 +1450,83 @@ final class IndexPreparationTests: XCTestCase {
         XCTAssertTrue(hit.label.contains("Audio on this device"))
         if hit.frame.maxY > app.frame.height - 150 { app.swipeUp() }
         capture("Saved notes after offline launch")
+    }
+}
+
+@MainActor
+final class MixJourneyTests: XCTestCase {
+    func testRemoveDownloadCancelRegenerateAndConfirmOffline() {
+        let app = localQueue(downloadAll: true)
+        func button(_ prefix: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        func build() {
+            tap(app.buttons["Build a mix"], in: app)
+            XCTAssertTrue(app.navigationBars["Build a mix"].waitForExistence(timeout: 5))
+            let time = app.progressIndicators["Listening time"].firstMatch
+            XCTAssertTrue(time.waitForExistence(timeout: 8))
+            XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+            // At accessibility sizes the first lazy episode is below the sheet.
+            if !app.staticTexts["Local episode 3"].exists {
+                capture("Large text controls")
+                app.staticTexts["Your mix"].swipeUp()
+            }
+            XCTAssertTrue(app.staticTexts["Local episode 3"].waitForExistence(timeout: 8))
+        }
+        func checkOrder() {
+            let first = app.buttons["Play Local episode 3"]
+            let second = app.buttons["Play Local episode 2"]
+            XCTAssertTrue(first.waitForExistence(timeout: 6))
+            XCTAssertTrue(second.waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Play Local episode 1"].exists)
+            XCTAssertLessThan(first.frame.minY, second.frame.minY)
+        }
+
+        app.buttons["Library"].firstMatch.tap()
+        build()
+        XCTAssertTrue(app.staticTexts["Local episode 1"].exists)
+        capture("90 minute preview")
+        tap(app.buttons["Remove download"].firstMatch, in: app)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(app.staticTexts["Local episode 1"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Local episode 3"].waitForExistence(timeout: 8))
+        capture("Updated after removing audio")
+        app.navigationBars.buttons["Cancel"].tap()
+        button("Up Next").tap()
+        XCTAssertTrue(app.buttons["Play Local episode 1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Download episode"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        build()
+        XCTAssertFalse(app.staticTexts["Local episode 1"].exists)
+        tap(app.buttons["Save as playlist"], in: app)
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText("Commute")
+        alert.buttons["Create"].tap()
+        XCTAssertTrue(button("Commute").waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        button("Up Next").tap()
+        XCTAssertTrue(app.buttons["Play Local episode 1"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        build()
+        tap(app.buttons["Replace Up Next"], in: app)
+        alert.buttons["Cancel"].tap()
+        tap(app.buttons["Replace Up Next"], in: app)
+        capture("Confirm Up Next")
+        alert.buttons["Replace Up Next"].tap()
+        XCTAssertTrue(app.buttons["Build a mix"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 15))
+        app.buttons["Library"].firstMatch.tap()
+        tap(button("Commute"), in: app)
+        checkOrder()
+        capture("Saved mix after relaunch")
+        app.navigationBars.buttons.firstMatch.tap()
+        button("Up Next").tap()
+        checkOrder()
+        capture("Up Next after relaunch")
     }
 }
