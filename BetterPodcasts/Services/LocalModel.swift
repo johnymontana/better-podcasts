@@ -182,6 +182,7 @@ struct FixtureModel: LocalModel {
         switch behavior {
         case "delayed", "refused", "interrupted", "extract": .ready
         case "disabled": .intelligenceOff
+        case "missing": .modelNotReady
         default: .ineligible
         }
     }
