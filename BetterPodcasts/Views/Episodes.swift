@@ -82,7 +82,10 @@ struct ShowView: View {
                     ContentUnavailableView("No cached episodes", systemImage: "tray",
                         description: Text("Connect to the internet to check this publisher’s feed."))
                 }
-                if let failure {
+                if !app.policy.allowsNetwork {
+                    Text("Turn off Offline mode to check for new episodes.")
+                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                } else if let failure {
                     VStack(alignment: .leading, spacing: 8) {
                         if !episodes.isEmpty {
                             Text("Episodes may be out of date.").font(.subheadline.bold())
@@ -118,7 +121,7 @@ struct ShowView: View {
         .background(Color.sand.ignoresSafeArea())
         .navigationTitle("Show").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ShareLink(item: show.feed, subject: Text(show.title))
+            if app.policy.allowsNetwork { ShareLink(item: show.feed, subject: Text(show.title)) }
         }
         .refreshable { await startManualRefresh().value }
         .task(id: phase == .active ? app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty") : nil) {
@@ -184,6 +187,7 @@ struct ShowView: View {
         defer { if request == token { loading = false } }
         do {
             if !manual || episodes.isEmpty { try await readLocal(token) }
+            guard app.policy.allowsNetwork else { return }
             let update = try await app.refresh(show, manual: manual)
             guard request == token, !Task.isCancelled else { return }
             if update.revision != nil { try await readLocal(token) }
@@ -198,7 +202,7 @@ struct ShowView: View {
             }
         } catch {
             guard request == token, !Task.isCancelled else { return }
-            failure = "Couldn’t update the local episode list. Try again."
+            if !(error is CancellationError) { failure = "Couldn’t update the local episode list. Try again." }
         }
     }
 }
@@ -375,7 +379,7 @@ struct EpisodeMenu: View {
                 if record?.finished == true { Label("Mark Unplayed", systemImage: "circle") }
                 else { Label("Mark Played", systemImage: "checkmark.circle") }
             }
-            ShareLink(item: episode.audioURL, subject: Text(episode.title))
+            if app.policy.allowsNetwork { ShareLink(item: episode.audioURL, subject: Text(episode.title)) }
         } label: {
             Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -415,7 +419,7 @@ struct EpisodeView: View {
                     if app.downloads.localURL(for: episode) != nil {
                         Text("Downloaded").foregroundStyle(Color.lagoon)
                     } else if let progress = app.downloads.progress(for: episode) {
-                        Text("Downloading · \(progress.formatted(.percent))")
+                        Text(app.policy.allowsNetwork ? "Downloading · \(progress.formatted(.percent))" : "Download paused")
                     } else {
                         Text("Not downloaded")
                     }

@@ -8,6 +8,9 @@ extension Data {
 }
 
 struct FeedClient: Sendable {
+    // The macOS starter-catalog tool only parses local XML.
+    #if os(iOS)
+    var policy = AppServices.current.policy
     #if DEBUG
     var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
     var fixtures = AppServices.current.fixtures
@@ -47,6 +50,11 @@ struct FeedClient: Sendable {
 
     @concurrent
     func fetch(_ show: Podcast, validators: Validators) async throws -> Response {
+        try await policy.request { try await load(show, validators: validators) }
+    }
+
+    @concurrent
+    private func load(_ show: Podcast, validators: Validators) async throws -> Response {
         await Self.loads.acquire()
         defer { Task { await Self.loads.release() } }
         try Task.checkCancellation()
@@ -86,6 +94,8 @@ struct FeedClient: Sendable {
         guard let parser = parser() else { throw FeedError.invalid }
         return try Response(validators: Validators(etag: etag, modified: modified), episodes: Self.parse(parser, for: show))
     }
+
+    #endif
 
     static func parse(_ parser: XMLParser, for show: Podcast) throws -> [Episode] {
         let reader = FeedReader(show: show)

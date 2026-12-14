@@ -3,8 +3,11 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
-    let player = Playback()
-    let downloads = Downloads.shared
+    private let services: AppServices
+    var policy: NetworkPolicy { services.policy }
+    let player: Playback
+    let downloads: Downloads
+    var missingDownload: Episode?
     private(set) var catalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
     var library = Library() {
@@ -22,7 +25,35 @@ final class AppModel {
     private(set) var snapshotError: String?
     private(set) var feedRevision: String?
     private(set) var selectableTopics: [Topic] = []
-    private let feeds = FeedRefresh()
+    private let feeds: FeedRefresh
+
+    init(services: AppServices = .current) {
+        self.services = services
+        player = Playback(services: services)
+        downloads = Downloads(services: services)
+        #if DEBUG
+        feeds = FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
+        #else
+        feeds = FeedRefresh(client: FeedClient(policy: services.policy))
+        #endif
+    }
+
+    func setOffline(_ offline: Bool) {
+        guard policy.state == (offline ? .online : .offline) else { return }
+        policy.setOffline(offline)
+        downloads.setTransfersAllowed(!offline)
+        if offline {
+            cancelLatest()
+            player.stopRemoteWork()
+            Task { await finishTransition() }
+        }
+    }
+
+    private func finishTransition() async {
+        guard policy.state == .stopping else { return }
+        await downloads.waitForSuspension()
+        await policy.confirmOffline()
+    }
 
     func topic(for show: Podcast) -> Topic? {
         store?.taxonomy.topic(named: show.category)
@@ -43,7 +74,6 @@ final class AppModel {
         defer { loading = false }
         startupError = nil
         do {
-            let services = AppServices.current
             guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             if let path = services.databaseURL {
@@ -57,7 +87,8 @@ final class AppModel {
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             state.records = try await downloads.restore(store: database, library: loaded)
-            downloads.setTransfersAllowed(true)
+            downloads.setTransfersAllowed(policy.allowsNetwork)
+            await finishTransition()
             install(state, catalog: podcasts, store: database)
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {
@@ -94,7 +125,7 @@ final class AppModel {
         discussionFailed = false
         let repository = DiscussionRepository(store: store)
         do {
-            try await repository.importSeed(DiscussionRepository.Seed.bundled())
+            try await repository.importSeed(DiscussionRepository.Seed.bundled(services: services))
             discussion = repository
         } catch {
             discussionFailed = true
@@ -107,7 +138,7 @@ final class AppModel {
         snapshotError = nil
         defer { preparingSnapshot = false }
         do {
-            guard let seed = try await EpisodeRepository.Seed.bundled() else { return }
+            guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
             try await episodes.importSeed(seed)
             snapshot = try await episodes.publishedRevision()
         } catch {
@@ -165,6 +196,8 @@ final class AppModel {
 
     private func connectServices() {
         player.onError = { [weak self] message in self?.error = message }
+        player.onMissing = { [weak self] in self?.missingDownload = $0 }
+        player.resolveLocal = { [weak self] in self?.downloads.localURL(for: $0) }
         downloads.onError = player.onError
         downloads.onChange = { [weak self] episode, saved in
             guard let self else { return }
@@ -197,20 +230,20 @@ final class AppModel {
         library.currentID = episode.id
     }
 
-    func play(_ episode: Episode) {
-        guard let show = shows[episode.showID] else { return }
-        latestRequest?.cancel()
-        fetchingLatest = nil
+    @discardableResult
+    func play(_ episode: Episode) -> Bool {
+        guard let show = shows[episode.showID] else { return false }
+        cancelLatest()
         let start = library.records[episode.id]?.resumeAt ?? 0
-        player.start(episode, show: show, localURL: downloads.localURL(for: episode), from: start)
+        guard player.start(episode, show: show, localURL: downloads.localURL(for: episode), from: start) else { return false }
         library.queue.episodeIDs.removeAll { $0 == episode.id }
         progress(episode, position: start, duration: episode.duration)
+        return true
     }
 
     func toggle(_ episode: Episode) {
         if player.episode?.id == episode.id {
-            latestRequest?.cancel()
-            fetchingLatest = nil
+            cancelLatest()
             player.toggle()
         } else {
             play(episode)
@@ -232,9 +265,15 @@ final class AppModel {
         return update
     }
 
-    func playLatest(_ show: Podcast) {
+    private func cancelLatest() {
         latestRequest?.cancel()
-        if fetchingLatest == show.id { fetchingLatest = nil; return }
+        fetchingLatest = nil
+    }
+
+    func playLatest(_ show: Podcast) {
+        let isFetching = fetchingLatest == show.id
+        cancelLatest()
+        if isFetching { return }
         fetchingLatest = show.id
         latestRequest = Task {
             defer { if !Task.isCancelled { fetchingLatest = nil } }
@@ -245,6 +284,10 @@ final class AppModel {
                     .max(by: { ($0.published ?? .distantPast) < ($1.published ?? .distantPast) }) {
                     try Task.checkCancellation()
                     play(cached)
+                    return
+                }
+                guard policy.allowsNetwork else {
+                    error = "No cached episodes. Turn off Offline mode to check this show."
                     return
                 }
                 let update = try await refresh(show, manual: true)
@@ -275,8 +318,8 @@ final class AppModel {
     func playList(_ list: Playlist, shuffle: Bool = false) {
         let items = shuffle ? list.episodeIDs.shuffled() : list.episodeIDs
         guard let first = items.first, let episode = library.records[first]?.episode else { return }
+        guard play(episode) else { return }
         library.queue.episodeIDs = Array(items.dropFirst())
-        play(episode)
     }
 
     func createPlaylist(_ name: String, episode: Episode? = nil) {
@@ -345,6 +388,10 @@ final class AppModel {
     }
 
     func download(_ episode: Episode) {
+        guard policy.allowsNetwork else {
+            missingDownload = episode
+            return
+        }
         library.remember(episode)
         downloads.start(episode)
     }

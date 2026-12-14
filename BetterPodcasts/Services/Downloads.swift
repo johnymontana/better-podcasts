@@ -28,17 +28,31 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
+@MainActor
+protocol DownloadTask: AnyObject {
+    var taskIdentifier: Int { get }
+    var taskDescription: String? { get set }
+    var state: URLSessionTask.State { get }
+    var countOfBytesReceived: Int64 { get }
+    var countOfBytesExpectedToReceive: Int64 { get }
+    func resume()
+    func suspend()
+    func cancel()
+}
+
+extension URLSessionDownloadTask: DownloadTask {}
+
 @MainActor @Observable
 final class Downloads: NSObject, URLSessionDownloadDelegate {
-    static let shared = Downloads()
     private let services: AppServices
     private let files: AudioFiles
     private(set) var manifest: [String: DownloadManifest] = [:]
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var records: [String: ListeningRecord] = [:]
-    @ObservationIgnored private var active: [String: URLSessionDownloadTask] = [:]
+    @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var allowed = false
+    @ObservationIgnored private var enabled = false
+    private var allowed: Bool { enabled && services.policy.allowsNetwork }
     @ObservationIgnored var onChange: ((Episode, Bool) -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
 
@@ -74,9 +88,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func waitForIdle() async { await work?.value }
 
-    private func tasks() async -> [URLSessionDownloadTask] {
+    private func tasks() async -> [any DownloadTask] {
         #if DEBUG
-        if services.fixtures != nil { return [] }
+        if let fixtures = services.fixtures { return fixtures.transfers }
         #endif
         return await session.allTasks.compactMap { $0 as? URLSessionDownloadTask }
     }
@@ -94,10 +108,36 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     func setTransfersAllowed(_ permitted: Bool) {
-        allowed = permitted
-        for task in active.values {
-            if permitted, task.state == .suspended { task.resume() }
-            if !permitted, task.state == .running { task.suspend() }
+        if !permitted {
+            enabled = false
+            suspendRunning(active.values)
+            return
+        }
+        // A cancellation requested just before the toggle must commit before any resume.
+        enqueue { [self] in
+            enabled = services.policy.allowsNetwork
+            for (id, task) in active { resumeIfEligible(task, id: id) }
+        }
+    }
+
+    private func suspendRunning(_ tasks: some Sequence<any DownloadTask>) {
+        for task in tasks where task.state == .running { task.suspend() }
+    }
+
+    private func resumeIfEligible(_ task: any DownloadTask, id: String) {
+        guard allowed, task.state == .suspended,
+              let item = manifest[id], item.state == .pending,
+              item.taskID == task.taskIdentifier, !item.pins.isEmpty else { return }
+        task.resume()
+    }
+
+    func waitForSuspension() async {
+        await waitForIdle()
+        while true {
+            let outstanding = await tasks().filter { $0.state == .running || $0.state == .canceling }
+            if outstanding.isEmpty { return }
+            suspendRunning(outstanding)
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
 
@@ -163,9 +203,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             item = DownloadManifest(state: .pending, pins: item.pins)
             #if DEBUG
             if let fixtures = services.fixtures {
+                if fixtures.holdTransfers {
+                    let task = FixtureTransfer(id: fixtures.transfers.count + 1)
+                    fixtures.transfers.append(task)
+                    try await begin(task, episode: episode, item: item)
+                    return
+                }
                 item.taskID = -1
                 try await commit(item, for: episode)
                 do {
+                    guard allowed else { throw CancellationError() }
                     let clip = try fixtures.audio(from: episode.audioURL, for: .backgroundTransfer)
                     let stage = try await files.stageFixture(clip, episode: episode, taskID: -1)
                     try await verify([stage], for: episode, item: item)
@@ -175,15 +222,19 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 return
             }
             #endif
-            let description = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
-            let task = session.downloadTask(with: episode.audioURL)
-            task.taskDescription = description
-            item.taskID = task.taskIdentifier
-            do { try await commit(item, for: episode) }
-            catch { task.cancel(); throw error }
-            active[episode.id] = task
-            if allowed { task.resume() }
+            try await begin(session.downloadTask(with: episode.audioURL), episode: episode, item: item)
         }
+    }
+
+    private func begin(_ task: any DownloadTask, episode: Episode, item: DownloadManifest) async throws {
+        var item = item
+        item.taskID = task.taskIdentifier
+        do {
+            task.taskDescription = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
+            try await commit(item, for: episode)
+        } catch { task.cancel(); throw error }
+        active[episode.id] = task
+        resumeIfEligible(task, id: episode.id)
     }
 
     func cancel(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
@@ -271,7 +322,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return try await files.contents().first { $0.deletingPathExtension().lastPathComponent == ".\(episode.id).\(taskID)" }
     }
 
-    func reconcile(tasks: [URLSessionDownloadTask]) async throws {
+    func reconcile(tasks: [any DownloadTask]) async throws {
+        if !allowed {
+            suspendRunning(tasks)
+        }
         let paths: [URL]
         do {
             paths = try await files.contents()
@@ -287,12 +341,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let byName = Dictionary(grouping: paths, by: { $0.deletingPathExtension().lastPathComponent })
         active.removeAll()
         for task in tasks where task.state == .running || task.state == .suspended {
-            guard let episode = Self.metadata(for: task), active[episode.id] == nil,
-                  manifest[episode.id] == nil || manifest[episode.id]?.taskID == task.taskIdentifier else {
+            guard let episode = Self.metadata(for: task.taskDescription), active[episode.id] == nil else {
                 task.cancel()
                 continue
             }
-            if !allowed, task.state == .running { task.suspend() }
+            // A matching transfer can arrive after an empty session snapshot.
+            // Cancellation removes its pins and task ID. Older libraries have no manifest.
+            if let item = manifest[episode.id], item.taskID != task.taskIdentifier || item.pins.isEmpty {
+                task.cancel()
+                continue
+            }
             active[episode.id] = task
             if records[episode.id] == nil { records[episode.id] = ListeningRecord(episode: episode) }
         }
@@ -313,7 +371,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 item.receivedBytes = max(item.receivedBytes, task.countOfBytesReceived)
                 if task.countOfBytesExpectedToReceive > 0 { item.expectedBytes = task.countOfBytesExpectedToReceive }
                 try await commit(item, for: episode)
-                if allowed, task.state == .suspended { task.resume() }
+                resumeIfEligible(task, id: id)
             } else if !finals.isEmpty {
                 // A crash after rename can leave two extensions and no committed revision.
                 let preferred = item.audio?.ext
@@ -334,8 +392,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    nonisolated private static func metadata(for task: URLSessionTask) -> Episode? {
-        guard let json = task.taskDescription else { return nil }
+    nonisolated private static func metadata(for description: String?) -> Episode? {
+        guard let json = description else { return nil }
         return try? JSONDecoder().decode(Episode.self, from: Data(json.utf8))
     }
 
@@ -371,7 +429,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         _ session: URLSession, downloadTask task: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
-        guard let episode = Self.metadata(for: task) else { return }
+        guard let episode = Self.metadata(for: task.taskDescription) else { return }
         DispatchQueue.main.async {
             self.progress(episode, taskID: task.taskIdentifier, written: totalBytesWritten,
                           expected: totalBytesExpectedToWrite)
@@ -381,7 +439,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     nonisolated func urlSession(
         _ session: URLSession, downloadTask task: URLSessionDownloadTask, didFinishDownloadingTo location: URL
     ) {
-        guard let episode = Self.metadata(for: task) else { return }
+        guard let episode = Self.metadata(for: task.taskDescription) else { return }
         let result = Result {
             try files.stage(location, episode: episode, taskID: task.taskIdentifier, response: task.response,
                             expected: task.countOfBytesExpectedToReceive)
@@ -390,7 +448,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error, let episode = Self.metadata(for: task) else { return }
+        guard let error, let episode = Self.metadata(for: task.taskDescription) else { return }
         DispatchQueue.main.async { self.received(episode, taskID: task.taskIdentifier, result: .failure(error)) }
     }
 

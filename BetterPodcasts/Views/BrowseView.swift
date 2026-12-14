@@ -286,6 +286,7 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                OfflineModeSection()
                 Section("About") {
                     Text("Better Podcasts").font(.beach(.title2))
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {

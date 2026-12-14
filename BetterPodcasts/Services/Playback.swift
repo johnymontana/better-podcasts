@@ -17,12 +17,15 @@ final class Playback {
     var onFinished: ((Episode) -> Void)?
     var onError: ((String) -> Void)?
     var onNext: (() -> Void)?
+    var onMissing: ((Episode) -> Void)?
+    var resolveLocal: ((Episode) -> URL?)?
 
     private let services: AppServices
     private let player: AVPlayer
     private let session = AVAudioSession.sharedInstance()
     private var show: Podcast?
     private var localURL: URL?
+    private var streaming = false
     private var completed = false
     private var resumeAfterInterruption = false
     private var lastSave = Date.distantPast
@@ -63,7 +66,12 @@ final class Playback {
         sleepTask?.cancel()
     }
 
-    func start(_ episode: Episode, show: Podcast, localURL: URL?, from: Double, autoplay: Bool = true) {
+    @discardableResult
+    func start(_ episode: Episode, show: Podcast, localURL: URL?, from: Double, autoplay: Bool = true) -> Bool {
+        if autoplay, !services.policy.allowsNetwork, availableFile(localURL) == nil {
+            onMissing?(episode)
+            return false
+        }
         saveProgress()
         unload()
         self.episode = episode
@@ -81,6 +89,21 @@ final class Playback {
         } else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         }
+        return true
+    }
+
+    private func availableFile(_ url: URL?) -> URL? {
+        guard let url, url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    func stopRemoteWork() {
+        artworkTask?.cancel()
+        guard streaming else { return }
+        tick()
+        pause()
+        player.currentItem?.asset.cancelLoading()
+        unload()
     }
 
     func clear() {
@@ -97,8 +120,18 @@ final class Playback {
         if isPlaying { pause() } else { play() }
     }
 
-    private func play() {
+    // Shared by remote Play, a toggle, an interruption ending and an explicit start.
+    func play() {
         guard let episode, let show, !isPlaying else { return }
+        if let resolveLocal { localURL = resolveLocal(episode) }
+        let source = availableFile(localURL)
+        if !services.policy.allowsNetwork {
+            if streaming { stopRemoteWork() }
+            guard source != nil else {
+                onMissing?(episode)
+                return
+            }
+        }
         do {
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
@@ -111,7 +144,6 @@ final class Playback {
         resumeAfterInterruption = false
         if completed { seek(to: 0) }
         if player.currentItem == nil {
-            let source = localURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
             var url = source ?? episode.audioURL
             #if DEBUG
             if let fixtures = services.fixtures, !url.isFileURL {
@@ -123,6 +155,8 @@ final class Playback {
                 }
             }
             #endif
+            // A fixture stream also uses a file URL after transport substitution.
+            streaming = source == nil
             let item = AVPlayerItem(url: url)
             item.audioTimePitchAlgorithm = .timeDomain
             observe(item)
@@ -221,15 +255,21 @@ final class Playback {
         pendingSeek = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
+        streaming = false
         isPlaying = false
         isBuffering = false
+    }
+
+    private func currentItem(matching id: ObjectIdentifier) -> AVPlayerItem? {
+        guard let item = player.currentItem, ObjectIdentifier(item) == id else { return nil }
+        return item
     }
 
     private func observe(_ item: AVPlayerItem) {
         let id = ObjectIdentifier(item)
         status = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
-                guard let self, let item = self.player.currentItem, ObjectIdentifier(item) == id else { return }
+                guard let self, let item = self.currentItem(matching: id) else { return }
                 if item.status == .failed {
                     self.fail(item.error?.localizedDescription)
                 } else if item.status == .readyToPlay {
@@ -243,12 +283,18 @@ final class Playback {
         itemObservers = [
             center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
                                object: item, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.finish() }
+                MainActor.assumeIsolated {
+                    guard let self, self.currentItem(matching: id) != nil else { return }
+                    self.finish()
+                }
             },
             center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
                                object: item, queue: .main) { [weak self] note in
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-                MainActor.assumeIsolated { self?.fail(error?.localizedDescription) }
+                MainActor.assumeIsolated {
+                    guard let self, self.currentItem(matching: id) != nil else { return }
+                    self.fail(error?.localizedDescription)
+                }
             }
         ]
     }
@@ -333,6 +379,7 @@ final class Playback {
     }
 
     private func loadArtwork(_ url: URL) {
+        guard services.policy.allowsNetwork else { return }
         artworkTask = Task { [weak self, services] in
             guard let data = try? await services.artworkData(from: url), !Task.isCancelled,
                   let image = UIImage(data: data), let self else { return }
