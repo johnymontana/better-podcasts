@@ -2,7 +2,18 @@
 set -euo pipefail
 scheme=${1:?Provide the scheme}
 out=${2:?Provide a result directory}
-unset TEST_RUNNER_BP_LIVE_TESTS BP_LIVE_TESTS
+lane=${3:-isolated}
+selectors=()
+if [[ $lane == live && $scheme == BetterPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
+  selectors=(-only-testing:BetterPodcastsTests/LiveMediaTests
+             -only-testing:BetterPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
+elif [[ $lane == isolated ]]; then
+  unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
+  unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
+else
+  echo "Use isolated or opt in to live BetterPodcasts tests with TEST_RUNNER_BP_LIVE_TESTS=1" >&2
+  exit 1
+fi
 mkdir -p "$out"
 case "$scheme" in
   BetterPodcasts)
@@ -27,7 +38,12 @@ xcodebuild -project "$project" -scheme "$scheme" \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
   -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
-  -collect-test-diagnostics never -resultBundlePath "$bundle" -quiet test || status=$?
+  -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} -quiet test || status=$?
+
+if [[ $lane == live && $status == 0 ]]; then
+  xcrun xcresulttool get test-results summary --path "$bundle" |
+    jq -e '.passedTests == 2 and .skippedTests == 0' >/dev/null || status=1
+fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.
 {
@@ -35,6 +51,11 @@ xcodebuild -project "$project" -scheme "$scheme" \
   if [[ -d $bundle ]]; then
     xcrun xcresulttool get test-results summary --path "$bundle" |
       jq -r '"Passed \(.passedTests), failed \(.failedTests), skipped \(.skippedTests), \((.finishTime - .startTime) | round)s"'
+    if [[ $lane == live ]]; then
+      xcrun xcresulttool get test-results summary --path "$bundle" |
+        jq -r '.testFailures[]? | if (.failureText | contains("Publisher ")) then
+          "Publisher unavailable or source changed" else "Investigate test or player failure" end'
+    fi
     xcrun xcresulttool get test-results tests --path "$bundle" |
       jq -r '.. | objects | select(.nodeType == "Test Case" and .result != "Passed") |
         "\(.result) \(.nodeIdentifier)"'

@@ -32,9 +32,8 @@ Leave starter import and page reads to [#5](https://github.com/johnymontana/bett
 
 **Keep the old library usable and make the new catalog available immediately.**
 
-- [#1](https://github.com/johnymontana/better-podcasts/issues/1) establishes CI. [#2](https://github.com/johnymontana/better-podcasts/issues/2) isolates the app, unit-test host, files and transfers. The initial
-  suite can load artwork even with the live lane disabled. Claim network isolation only
-  after the negative controls pass.
+- [#1](https://github.com/johnymontana/better-podcasts/issues/1) establishes CI. [#2](https://github.com/johnymontana/better-podcasts/issues/2) isolates the app, unit-test host, files and transfers. Repeat the
+  [five service controls](CI.md#isolated-player-tests) when adding a request path.
 - [#3](https://github.com/johnymontana/better-podcasts/issues/3) owns migration and field ownership. [#4](https://github.com/johnymontana/better-podcasts/issues/4) supplies a dated, reviewed episode seed.
   [#5](https://github.com/johnymontana/better-podcasts/issues/5) integrates both using local pages. [#6](https://github.com/johnymontana/better-podcasts/issues/6) refreshes those pages without losing edits.
 - [#35](https://github.com/johnymontana/better-podcasts/issues/35) takes the production shell from Browse, Library, Playlists and Downloads to Discover,

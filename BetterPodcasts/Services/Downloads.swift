@@ -11,7 +11,7 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
-        guard identifier == Downloads.sessionID else { return completionHandler() }
+        guard identifier == AppServices.current.sessionID else { return completionHandler() }
         Self.completion = completionHandler
     }
 
@@ -27,8 +27,7 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
 @MainActor @Observable
 final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
     static let shared = Downloads()
-    static let sessionID = (Bundle.main.bundleIdentifier ?? "BetterPodcasts") + ".downloads"
-    private let folder = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
+    private let services: AppServices
     private var files: [String: URL] = [:]
     private var active: [String: URLSessionDownloadTask] = [:]
     private var fractions: [Int: Double] = [:]
@@ -45,19 +44,31 @@ final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
     @ObservationIgnored var onError: ((String) -> Void)?
 
     @ObservationIgnored private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
+        let config = URLSessionConfiguration.background(withIdentifier: services.sessionID)
+        #if DEBUG
+        if services.databaseURL != nil {
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+        }
+        #endif
         config.httpMaximumConnectionsPerHost = 3
         return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
 
-    override init() {
+    init(services: AppServices = .current) {
+        self.services = services
         super.init()
         let contents = try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+            at: services.downloadsDirectory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
         )
         for url in contents ?? [] {
             files[url.deletingPathExtension().lastPathComponent] = url
         }
+        #if DEBUG
+        // Never reattach to a background session in the unit host or fixture app.
+        if services.fixtures != nil { return }
+        #endif
         Task {
             for case let task as URLSessionDownloadTask in await session.allTasks where task.state == .running {
                 guard let episode = metadata(for: task), files[episode.id] == nil else {
@@ -84,6 +95,20 @@ final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
     func start(_ episode: Episode) {
         guard active[episode.id] == nil, files[episode.id] == nil else { return }
         do {
+            #if DEBUG
+            if let fixtures = services.fixtures {
+                let clip = try fixtures.audio(from: episode.audioURL, for: .backgroundTransfer)
+                let root = services.downloadsDirectory.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                let temporary = root.appending(component: UUID().uuidString)
+                try FileManager.default.copyItem(at: clip, to: temporary)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                let response = HTTPURLResponse(url: episode.audioURL, statusCode: 200, httpVersion: nil,
+                                               headerFields: ["Content-Type": "audio/mp4"])
+                try save(episode, response: response, at: temporary)
+                return
+            }
+            #endif
             // URLSession keeps the description with the task across process launches.
             let description = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
             let task = session.downloadTask(with: episode.audioURL)
@@ -144,19 +169,23 @@ final class Downloads: NSObject, @preconcurrency URLSessionDownloadDelegate {
 
         do {
             // The temporary file is only guaranteed to exist during this callback.
-            let ext = try Self.audioExtension(for: task.response, at: location)
-            var directory = folder
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-            let url = directory.appending(component: episode.id).appendingPathExtension(ext)
-            try FileManager.default.moveItem(at: location, to: url)
-            files[episode.id] = url
-            notify(episode, saved: true)
+            try save(episode, response: task.response, at: location)
         } catch {
             onError?("Couldn’t download “\(episode.title)”. \(error.localizedDescription)")
         }
+    }
+
+    private func save(_ episode: Episode, response: URLResponse?, at location: URL) throws {
+        let ext = try Self.audioExtension(for: response, at: location)
+        var directory = services.downloadsDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        let url = directory.appending(component: episode.id).appendingPathExtension(ext)
+        try FileManager.default.moveItem(at: location, to: url)
+        files[episode.id] = url
+        notify(episode, saved: true)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

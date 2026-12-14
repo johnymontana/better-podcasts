@@ -24,15 +24,14 @@ final class AppModel {
         guard store == nil else { return }
         startupError = nil
         do {
-            guard let url = Bundle.main.url(forResource: "Catalog", withExtension: "json")
+            let services = AppServices.current
+            guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
-            var testURL: URL?
-            #if DEBUG
-            if let id = ProcessInfo.processInfo.environment["BP_TEST_LIBRARY"], let uuid = UUID(uuidString: id) {
-                testURL = URL.temporaryDirectory.appending(component: uuid.uuidString + ".rl")
+            if let path = services.databaseURL {
+                try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
             }
-            #endif
-            let database = try await LibraryStore.open(at: testURL)
+            let database = try await LibraryStore.open(at: services.databaseURL)
             let (podcasts, state) = try await database.load(catalog: Data(contentsOf: url))
             catalog = podcasts
             shows = Dictionary(uniqueKeysWithValues: podcasts.map { ($0.id, $0) })

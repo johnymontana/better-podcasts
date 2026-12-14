@@ -2,6 +2,11 @@ import CryptoKit
 import Foundation
 
 struct FeedClient: Sendable {
+    #if DEBUG
+    var fixtures = AppServices.current.fixtures
+    var response: FixtureServices.Response = .normal
+    #endif
+
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 25
@@ -11,6 +16,12 @@ struct FeedClient: Sendable {
 
     @concurrent
     func episodes(for show: Podcast) async throws -> [Episode] {
+        #if DEBUG
+        if let fixtures {
+            let data = try await fixtures.feed(from: show.feed, response: response)
+            return try Self.parse(XMLParser(data: data), for: show)
+        }
+        #endif
         // Avoid holding both a large archive and the decoded episodes in memory.
         let (file, response) = try await Self.session.download(from: show.feed)
         defer { try? FileManager.default.removeItem(at: file) }

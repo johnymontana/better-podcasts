@@ -1,0 +1,145 @@
+#if DEBUG
+import AVFoundation
+import XCTest
+@testable import BetterPodcasts
+
+@MainActor
+final class FixtureIsolationTests: XCTestCase {
+    private func testServices(mode: String = "fixtures") -> AppServices {
+        let services = AppServices(environment: ["BP_TEST_MODE": mode, "BP_TEST_LIBRARY": UUID().uuidString])
+        addTeardownBlock {
+            if let root = services.databaseURL?.deletingLastPathComponent() {
+                try? FileManager.default.removeItem(at: root)
+            }
+            services.preferences.removePersistentDomain(forName: services.sessionID)
+        }
+        return services
+    }
+
+    private func catalog() throws -> [Podcast] {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "FixtureCatalog", withExtension: "json"))
+        return try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
+    }
+
+    func testUnitHostAndLibraryIdentities() throws {
+        let host = AppServices.current
+        XCTAssertNotNil(host.databaseURL)
+        XCTAssertEqual(host.catalogName, "FixtureCatalog")
+        XCTAssertEqual(try XCTUnwrap(host.fixtures).blocked, [:])
+
+        let first = testServices()
+        let second = testServices()
+        let live = testServices(mode: "live")
+        XCTAssertNil(live.fixtures)
+        XCTAssertEqual(live.catalogName, "Catalog")
+        let all = [first, second, live, host]
+        XCTAssertEqual(Set(all.compactMap(\.databaseURL)).count, all.count)
+        XCTAssertEqual(Set(all.map(\.downloadsDirectory)).count, all.count)
+        XCTAssertEqual(Set(all.map(\.artworkDirectory)).count, all.count)
+        XCTAssertEqual(Set(all.map(\.sessionID)).count, all.count)
+        first.preferences.set(true, forKey: "fixtureMarker")
+        let id = try XCTUnwrap(first.databaseURL?.deletingLastPathComponent().lastPathComponent)
+        let relaunch = AppServices(environment: ["BP_TEST_LIBRARY": id])
+        XCTAssertEqual(first.databaseURL, relaunch.databaseURL)
+        XCTAssertEqual(first.sessionID, relaunch.sessionID)
+        XCTAssertTrue(relaunch.preferences.bool(forKey: "fixtureMarker"))
+        XCTAssertFalse(second.preferences.bool(forKey: "fixtureMarker"))
+        XCTAssertFalse(live.preferences.bool(forKey: "fixtureMarker"))
+    }
+
+    func testLocalFeedsArtworkTransferAndPlayerItem() async throws {
+        let services = testServices()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let shows = try catalog()
+        let client = FeedClient(fixtures: fixtures)
+        let episodes = try await client.episodes(for: shows[0])
+        XCTAssertEqual(episodes.map(\.title), ["Morning ferry"])
+        let atom = try await client.episodes(for: shows[1])
+        XCTAssertEqual(atom.map(\.title), ["Crossing the bay"])
+        let cover = await ArtworkCache(services: services).image(for: shows[0])
+        XCTAssertNotNil(cover)
+        let episode = try XCTUnwrap(episodes.first)
+        let downloads = Downloads(services: services)
+        downloads.onError = { XCTFail($0) }
+        downloads.start(episode)
+        let file = try XCTUnwrap(downloads.localURL(for: episode))
+        XCTAssertEqual(file.deletingLastPathComponent(), services.downloadsDirectory)
+        XCTAssertEqual(Downloads(services: services).localURL(for: episode), file)
+        XCTAssertNil(Downloads(services: testServices()).localURL(for: episode))
+
+        let player = AVPlayer()
+        let playback = Playback(player: player, services: services)
+        defer { playback.pause() }
+        playback.start(episode, show: shows[0], localURL: file, from: 0)
+        XCTAssertTrue(player.isMuted)
+        XCTAssertEqual((player.currentItem?.asset as? AVURLAsset)?.url.standardizedFileURL, file.standardizedFileURL)
+        XCTAssertEqual(fixtures.blocked, [:])
+    }
+
+    func testMalformedOfflineSlowAndCancelledFeeds() async throws {
+        let fixtures = try XCTUnwrap(testServices().fixtures)
+        let show = try XCTUnwrap(catalog().first)
+        do {
+            _ = try await FeedClient(fixtures: fixtures, response: .malformed).episodes(for: show)
+            XCTFail("Malformed XML parsed")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The publisher's podcast feed couldn’t be read.")
+        }
+        do {
+            _ = try await FeedClient(fixtures: fixtures, response: .offline).episodes(for: show)
+            XCTFail("Offline request succeeded")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        let start = ContinuousClock.now
+        _ = try await FeedClient(fixtures: fixtures, response: .slow(.milliseconds(50))).episodes(for: show)
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(50))
+        let task = Task {
+            try await FeedClient(fixtures: fixtures, response: .slow(.seconds(10))).episodes(for: show)
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled feed completed")
+        } catch is CancellationError {}
+        XCTAssertEqual(fixtures.blocked, [:])
+    }
+
+    func testEveryOutboundPathIsBlockedBeforeDispatch() async throws {
+        // Only this negative control records denials instead of terminating the test process.
+        var services = testServices()
+        let spy = FixtureServices { _ in }
+        services.fixtures = spy
+        let url = URL(string: "https://forbidden.invalid/never-send")!
+        let show = Podcast(id: "blocked", title: "", author: "", artwork: url, feed: url,
+                           category: "", commentID: 50876124)
+        let episode = Episode(id: "blocked", showID: show.id, title: "", summary: "",
+                              audioURL: url, published: nil, duration: 0)
+        do {
+            _ = try await FeedClient(fixtures: spy).episodes(for: show)
+            XCTFail("Unexpected feed")
+        } catch let service as FixtureServices.Service {
+            XCTAssertEqual(service, .feed)
+        }
+        let image = await ArtworkCache(services: services).image(for: show)
+        XCTAssertNil(image)
+        let transfers = Downloads(services: services)
+        var errorMessage: String?
+        transfers.onError = { errorMessage = $0 }
+        transfers.start(episode)
+        XCTAssertEqual(errorMessage, FixtureServices.Service.backgroundTransfer.localizedDescription)
+        XCTAssertNil(transfers.progress(for: episode))
+        XCTAssertNil(transfers.localURL(for: episode))
+
+        let avPlayer = AVPlayer()
+        let playback = Playback(player: avPlayer, services: services)
+        playback.onError = { errorMessage = $0 }
+        playback.start(episode, show: show, localURL: nil, from: 0)
+        XCTAssertEqual(errorMessage, FixtureServices.Service.playerItem.localizedDescription)
+        XCTAssertNil(avPlayer.currentItem)
+        XCTAssertFalse(playback.isPlaying)
+        spy.openURL(url) { accepted in XCTAssertFalse(accepted) }
+        XCTAssertEqual(spy.blocked, Dictionary(uniqueKeysWithValues: FixtureServices.Service.allCases.map { ($0, 1) }))
+    }
+}
+#endif
