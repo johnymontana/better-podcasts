@@ -227,7 +227,9 @@ final class PostcardShellTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func openDiscover(largeText: Bool = false, feed: String = "offline", download: String = "normal") -> XCUIApplication {
+    func openDiscover(
+        largeText: Bool = false, feed: String = "offline", download: String = "normal", discussion: String? = nil
+    ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -236,6 +238,7 @@ private extension XCTestCase {
             "BP_TEST_FEED": feed,
             "BP_TEST_DOWNLOAD": download
         ]
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
@@ -638,5 +641,77 @@ final class OfflineSwitchTests: XCTestCase {
         toggle(app, on: false)
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Cancel download"].exists)
+    }
+}
+
+@MainActor
+final class SupporterNavigationTests: XCTestCase {
+    func testOfflineEvidenceAndRetractionAfterRelaunch() {
+        let app = openDiscover(discussion: "pair")
+        let acquired = app.buttons["show.1050462261"]
+        let partner = app.buttons["recommended.173001861"]
+        let evidence = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch
+        tap(acquired, in: app)
+        XCTAssertTrue(partner.waitForExistence(timeout: 5))
+        XCTAssertTrue(partner.label.contains("2 people recommended both"))
+        XCTAssertTrue(partner.label.contains("Hardcore History"))
+        tap(partner, in: app)
+        XCTAssertTrue(app.staticTexts["Dan Carlin’s Hardcore History"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(evidence, in: app)
+        let seed = app.buttons["evidence.11"]
+        let candidate = app.buttons["evidence.12"]
+        let both = app.buttons["evidence.50876509"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+        XCTAssertTrue(seed.label.contains("Acquired"))
+        XCTAssertTrue(candidate.label.contains("Hardcore History"))
+        XCTAssertTrue(both.label.contains("Both shows"))
+        app.swipeUp()
+        capture("Sources grouped by contributor")
+        for (source, text) in [(seed, "A listener recommends Acquired."),
+                               (candidate, "The same listener recommends Hardcore History.")] {
+            tap(source, in: app)
+            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "retracted"
+        app.launch()
+        XCTAssertTrue(acquired.waitForExistence(timeout: 10))
+        tap(acquired, in: app)
+        XCTAssertTrue(partner.waitForExistence(timeout: 5))
+        XCTAssertTrue(partner.label.contains("1 person recommended both"))
+        tap(evidence, in: app)
+        XCTAssertTrue(both.waitForExistence(timeout: 5))
+        XCTAssertFalse(seed.exists)
+        XCTAssertFalse(candidate.exists)
+        tap(both, in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
+        XCTAssertTrue(app.buttons["mention.173001861"].label.contains("Positive mention"))
+        capture("One source for both shows")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(partner.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(acquired.waitForExistence(timeout: 5))
+    }
+
+    func testNeutralMentionIsNotARecommendation() {
+        let app = openDiscover()
+        tap(app.buttons["show.1050462261"], in: app)
+        XCTAssertTrue(app.staticTexts["No shared recommendations in this discussion yet."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["recommended.394775318"].exists)
+    }
+
+    func testSingleContributorAtLargerText() {
+        let app = openDiscover(largeText: true, discussion: "retracted")
+        tap(app.buttons["show.1050462261"], in: app)
+        let partner = app.buttons["recommended.173001861"]
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch, in: app)
+        XCTAssertTrue(partner.label.contains("1 person recommended both"))
+        app.swipeUp()
+        capture("Single contributor at accessibility large")
+        tap(app.buttons["evidence.50876509"], in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
     }
 }

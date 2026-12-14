@@ -1,0 +1,16 @@
+{
+  "story": 50876124,
+  "revision": "pair-1",
+  "posts": [
+    {"id":50876124, "ordinal":0, "author":1, "state":"present"},
+    {"id":50876509, "parent":50876124, "ordinal":0, "author":2, "state":"present"},
+    {"id":11, "parent":50876124, "ordinal":1, "author":3, "state":"present"},
+    {"id":12, "parent":11, "ordinal":0, "author":3, "state":"present"}
+  ],
+  "mentions": [
+    {"post":50876509, "show":"1050462261", "method":"title", "start":0, "end":8, "stance":"positive", "context":"A listener recommends both shows."},
+    {"post":50876509, "show":"173001861", "method":"alias", "start":14, "end":30, "stance":"positive"},
+    {"post":11, "show":"1050462261", "method":"title", "start":0, "end":8, "stance":"positive", "context":"A listener recommends Acquired."},
+    {"post":12, "show":"173001861", "method":"alias", "start":0, "end":16, "stance":"positive", "context":"The same listener recommends Hardcore History."}
+  ]
+}
