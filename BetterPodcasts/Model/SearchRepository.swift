@@ -209,6 +209,7 @@ extension SearchRepository {
         var unfinished = false
         var maxMinutes: Int?
         var localOnly = false
+        var showID: String?
 
         var searchTerm: String { String(term.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256)) }
 
@@ -293,6 +294,9 @@ extension SearchRepository {
             var filters: Statement = ""
             if query.requireShared {
                 filters = try "AND p.id IN \(Array(evidence.keys))"
+            }
+            if let show = query.showID {
+                filters = try "\(filters) AND p.id = \(show)"
             }
             if query.localOnly {
                 filters = try "\(filters) AND e.downloaded = true \(files)"

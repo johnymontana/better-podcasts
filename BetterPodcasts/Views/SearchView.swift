@@ -4,11 +4,13 @@ struct SearchView: View {
     @Environment(AppModel.self) private var app
     @State private var query = SearchRepository.Query()
     @State private var editing = false
+    @State private var appliedTerm: String?
 
     private var summary: String {
         var labels = query.topicIDs.sorted().map { id in
             app.selectableTopics.first(where: { $0.id == id })?.label ?? "Topic unavailable"
         }
+        if let id = query.showID { labels.append(app.shows[id]?.title ?? "Show unavailable") }
         if let seed = query.seedShowID, let name = app.shows[seed]?.title {
             labels.append(query.requireShared ? "Also recommended with \(name)" : "Prefer recommendations with \(name)")
         }
@@ -32,50 +34,15 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 16) {
                 PostcardTitle(title: "Search")
                 SearchField(text: $query.term, prompt: "Shows, episodes, comments")
-                AvailabilityPicker(localOnly: $query.localOnly)
-                topics
-                HStack {
-                    Button { editing = true } label: {
-                        Label("Filters", systemImage: "slider.horizontal.3")
+                if appliedTerm != term && SearchIntent.recognizes(term) {
+                    IntentReview(controls: query) { filters in
+                        appliedTerm = filters.term
+                        query = filters
                     }
-                    Spacer()
-                    if !summary.isEmpty {
-                        Button("Clear filters") { query = .init(term: query.term) }
-                    }
-                }
-                .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-                if !summary.isEmpty {
-                    Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
-                }
-                AnswerPreference()
-                if term.isEmpty && summary.isEmpty {
-                    if let show = app.catalog.featured.first {
-                        Button { query.term = question(for: show) } label: {
-                            HStack {
-                                Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Color.lagoon)
-                                    .accessibilityHidden(true)
-                                Text(question(for: show)).multilineTextAlignment(.leading)
-                                Spacer()
-                                Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Color.mutedInk)
-                                    .accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                    }
-                    Text("Find a show, creator, guest or phrase in cached episodes, notes and approved discussion excerpts.")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk)
-                }
-                let show = questionShow
-                if !episodeOnly, show == nil, app.library.following.count > 1 {
-                    GuestResults(topicID: query.topicIDs.first) { directory in
-                        let guests = directory?.guests.filter { $0.matches(term) } ?? []
-                        ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
-                            GuestLink(guest: guest, spotlight: term.isEmpty, topicID: query.topicIDs.first)
-                        }
-                        results(hasGuests: !guests.isEmpty)
-                    }
+                    .id(query)
+                    AnswerPreference()
                 } else {
-                    results(show: show)
+                    ordinarySearch
                 }
             }
             .padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity)
@@ -84,11 +51,63 @@ struct SearchView: View {
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: term) { if appliedTerm != term { appliedTerm = nil } }
         .sheet(isPresented: $editing) { EpisodeFilters(query: $query) }
     }
 
+    private func suggestion(_ phrase: String, icon: String) -> some View {
+        Button { query.term = phrase } label: {
+            HStack {
+                Image(systemName: icon).foregroundStyle(Color.lagoon).accessibilityHidden(true)
+                Text(phrase).multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+    }
+
+    @ViewBuilder private var ordinarySearch: some View {
+        AvailabilityPicker(localOnly: $query.localOnly)
+        topics
+        HStack {
+            Button { editing = true } label: {
+                Label("Filters", systemImage: "slider.horizontal.3")
+            }
+            Spacer()
+            if !summary.isEmpty {
+                Button("Clear filters") { query = .init(term: query.term) }
+            }
+        }
+        .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+        if !summary.isEmpty {
+            Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
+        }
+        AnswerPreference()
+        if term.isEmpty && summary.isEmpty {
+            if let show = app.catalog.featured.first {
+                suggestion(question(for: show), icon: "bubble.left.and.bubble.right")
+            }
+            suggestion("Build a 90-minute mix", icon: "timer")
+            Text("Find a show, creator, guest or phrase in cached episodes, notes and approved discussion excerpts.")
+                .font(.subheadline).foregroundStyle(Color.mutedInk)
+        }
+        let show = questionShow
+        if !episodeOnly, show == nil, app.library.following.count > 1 {
+            GuestResults(topicID: query.topicIDs.first) { directory in
+                let guests = directory?.guests.filter { $0.matches(term) } ?? []
+                ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
+                    GuestLink(guest: guest, spotlight: term.isEmpty, topicID: query.topicIDs.first)
+                }
+                results(hasGuests: !guests.isEmpty)
+            }
+        } else {
+            results(show: show)
+        }
+    }
+
     private var episodeOnly: Bool {
-        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil
+        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil || query.showID != nil
             || query.topicIDs.count > 1 || (term.isEmpty && !query.topicIDs.isEmpty)
     }
 

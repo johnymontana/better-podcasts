@@ -305,6 +305,47 @@ latency, peak memory and stalls. Omit prompts, responses and library content.
 Leave the device decision open until verified. See
 [ADR-0016](adr/0016-local-answers.md).
 
+## Listening requests
+
+For [6B](https://github.com/johnymontana/better-podcasts/issues/31),
+[R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) and
+[L3](../DesignSpike/UserStories.md#l3-build-a-time-limited-mix), run the
+[production command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/IntentTests -only-testing:BetterPodcastsUITests/IntentPreviewTests`.
+Require both suites in isolated PR CI and zero failures. Compare the
+[Search](../DesignSpike/Previews/search.png) and [mix](../DesignSpike/Previews/mix.png)
+references on iPhone and iPad. Production adds editable filters before the
+same Library sheet, with explicit resolution for unclear requests.
+
+1. Follow the [local mix setup](../README.md#time-limited-mixes) through
+   Offline mode. With answers off, open Search → Build a 90-minute mix →
+   Preview mix. Inspect Time limit and Topics, then cancel. Change the
+   total to 45 minutes and pick Business. Preview and save as Flight.
+   Reopen the same fixture library. Expect Flight in order 1, 3, 2 and
+   Up Next still 1, 2, 3. The unit fixture also checks fractional progress
+   after reopening, completed episodes, a missing file and an empty result.
+2. Enter “45 minutes on payment networks, downloaded only, excluding finished
+   episodes”. Check that the keyword phrase is payment networks, the budget
+   is 45 minutes and both download and unfinished filters are set. Append
+   “, 15 minutes each”. Check individual and summed remaining audio at the
+   current speed. Missing audio and unknown durations cannot count.
+   Repeat with “don’t include finished episodes” or “never include finished
+   episodes” in place of the exclusion. Expect the same phrase and filters.
+3. Try “Build a mix, 45 minutes, 90 minutes” or “45 minutes, from Unlisted”.
+   The request and warning must remain visible with execution disabled.
+   Edit the request or explicitly choose the displayed filters.
+   In [fixture mode](#isolated-player-tests) with `BP_TEST_MODEL=refused`,
+   turn on answers and tap **Suggest filters on this device** for the
+   payment phrase. Verify that manual entry and cancellation still work.
+4. For [#34](https://github.com/johnymontana/better-podcasts/issues/34), repeat
+   [the device procedure](#device-run-for-34) using a free-text mix request.
+   Compare a suggestion against reviewed show and topic names. Try opt-out,
+   cancellation, Airplane Mode, VoiceOver, dark appearance, larger text and
+   Reduce Motion. Check that network activity stays at zero, no generation
+   starts automatically and a suggestion cannot save or replace the queue.
+   Record [release evidence](Delivery.md#evidence-and-sign-off) without
+   library contents. See [ADR-0025](adr/0025-search-intents.md).
+
 ## Offline text search
 
 For [2D](https://github.com/johnymontana/better-podcasts/issues/11),

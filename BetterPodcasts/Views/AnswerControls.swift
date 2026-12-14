@@ -77,7 +77,7 @@ struct AnswerPrompt: View {
 
     private var status: String? {
         switch app.answers.state {
-        case .idle: nil
+        case .idle, .filters: nil
         case .working: "Looking for an answer on this device…"
         case .excerpt: "On-device selection from the discussion"
         case .noMatch: "No matching excerpt found. Read the discussion for context."

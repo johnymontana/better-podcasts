@@ -15,6 +15,10 @@ final class LocalModelTests: XCTestCase {
             return current
         }
 
+        func suggestFilters(for phrase: String) async throws -> SearchIntent.Suggestion {
+            .init(phrase: try await respond(to: phrase, context: phrase))
+        }
+
         func respond(to question: String, context: String) async throws -> String {
             calls += 1
             return try await generate()
