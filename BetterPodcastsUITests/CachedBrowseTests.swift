@@ -83,9 +83,7 @@ final class CachedBrowseTests: XCTestCase {
         open("394775318", in: app)
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         XCTAssertFalse(stale.exists)
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
-        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        app.pullToRefreshShow()
         XCTAssertTrue(stale.waitForExistence(timeout: 5))
         XCTAssertTrue(play.exists)
         app.terminate()
@@ -109,5 +107,14 @@ final class CachedBrowseTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch.tap()
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         XCTAssertTrue(episode.waitForExistence(timeout: 5))
+    }
+}
+
+@MainActor
+extension XCUIApplication {
+    func pullToRefreshShow() {
+        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        let end = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
     }
 }

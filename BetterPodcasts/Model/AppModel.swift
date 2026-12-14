@@ -21,7 +21,12 @@ final class AppModel {
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
     private(set) var feedRevision: String?
+    private(set) var selectableTopics: [Topic] = []
     private let feeds = FeedRefresh()
+
+    func topic(for show: Podcast) -> Topic? {
+        store?.taxonomy.topic(named: show.category)
+    }
 
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var saved = Library()
@@ -48,6 +53,7 @@ final class AppModel {
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
+            selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             state.records = try await downloads.restore(store: database, library: loaded)
@@ -215,6 +221,8 @@ final class AppModel {
                 library.records[episode.id]?.episode = episode
             }
             feedRevision = revision
+            let topics = try await episodes.store.selectableTopics()
+            if revision == feedRevision { selectableTopics = topics }
         }
         return update
     }

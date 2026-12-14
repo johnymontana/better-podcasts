@@ -179,6 +179,34 @@ the bundled positions, and withdraw references before and after feed refresh.
    Record physical device results and outstanding issues in
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
 
+## Reviewed topics
+
+For [2F](https://github.com/johnymontana/better-podcasts/issues/39) compare the
+[Discover](../DesignSpike/Previews/home.png) picker on iPhone and iPad at
+larger text sizes and in dark appearance. Run the production command in
+[AGENTS.md](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/TopicGraphTests -only-testing:BetterPodcastsUITests/TopicFilterTests`.
+Use one new `BP_TEST_LIBRARY` UUID and `BP_TEST_MODE=fixtures` for these launches.
+
+1. **[D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog)** — Start
+   with `BP_TEST_FEED=offline`. Select Business under New episodes and find
+   Morning ferry. Select Arts and clear the empty result. Check Business
+   in See all includes Acquired.
+2. Relaunch with `BP_TEST_FEED=topics`. Choose Business again and open Acquired.
+   When the publisher date appears, go back. Expect Business to remain selected
+   with no matches. Clear it and choose Science to find Morning ferry.
+3. Relaunch with `BP_TEST_FEED=normal`, select Science, open Acquired and pull
+   down to refresh. Go back. Expect Science (unavailable), no matches and a
+   working Show all episodes button. Check spoken labels and Reduce Motion
+   on hardware during [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+4. **[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea)** — Reuse
+   [FixtureTopics.xml](../BetterPodcasts/Fixtures/FixtureTopics.xml) and
+   [FixtureRSS.xml](../BetterPodcasts/Fixtures/FixtureRSS.xml) for
+   [#11](https://github.com/johnymontana/better-podcasts/issues/11). The same
+   GUID moves from explicit `science` to inherited `business`. Unreviewed
+   never becomes a selectable topic. Compare labels with the
+   [Search mock](../DesignSpike/Previews/search.png) when Search adds topic chips.
+
 ## Live publishers
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.

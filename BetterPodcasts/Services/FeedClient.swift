@@ -13,6 +13,7 @@ struct FeedClient: Sendable {
     var fixtures = AppServices.current.fixtures
     var response: FixtureServices.Response = {
         switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
+        case "topics": .topics
         case "hanging": .slow(.seconds(120))
         case "offline": .offline
         default: .normal
@@ -147,6 +148,12 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         var audioURL: URL?
         var published: Date?
         var duration: Double = 0
+        var tags: Set<String> = []
+
+        mutating func addTag(_ text: String) {
+            let tag = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if tags.count < 16, (1...128).contains(tag.utf8.count) { tags.insert(tag) }
+        }
     }
 
     private let show: Podcast
@@ -180,6 +187,10 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         if itemDepth == 2 {
             field = name.hasPrefix("atom:") ? String(name.dropFirst(5)) : name
             text = ""
+            if field == "category", let term = attributes["term"] {
+                item.addTag(term)
+                field = ""
+            }
         } else if ["p", "br", "div", "li"].contains(name) {
             text += "\n"
         }
@@ -210,6 +221,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         switch field {
         case "title": item.title = Self.plainText(value)
         case "itunes:title" where item.title.isEmpty: item.title = Self.plainText(value)
+        case "category": item.addTag(value)
         case "guid", "id": item.guid = value
         case "description", "summary", "itunes:summary", "content:encoded", "content":
             if value.utf8.count > item.summary.utf8.count {
@@ -230,7 +242,8 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         guard seen.insert(id).inserted else { return }
         episodes.append(Episode(
             id: id, showID: show.id, title: item.title, summary: item.summary,
-            audioURL: audio, published: item.published, duration: item.duration
+            audioURL: audio, published: item.published, duration: item.duration,
+            publisherTags: item.tags.isEmpty ? nil : item.tags.sorted()
         ))
     }
 

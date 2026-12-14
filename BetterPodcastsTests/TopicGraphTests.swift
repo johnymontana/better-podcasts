@@ -1,0 +1,158 @@
+import Relate
+import XCTest
+@testable import BetterPodcasts
+
+final class TopicGraphTests: EpisodeFixtureTests {
+    func testInterruptedRebuildReplacesEdgesAcrossCatalogBatches() async throws {
+        let url = try temporaryStore()
+        let catalog = try catalog("Catalog")
+        do {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            // Simulate a stopped rebuild before its completion marker.
+            try await store.db.write("MATCH (s:Player) REMOVE s.taxonomy")
+            try await store.checkpoint()
+        }
+        let store = try await LibraryStore.open(at: url)
+        let (shows, _) = try await store.load(catalog: catalog)
+        let linked = try await store.db.read("MATCH (p:Podcast)-[:ABOUT]->(:Topic) RETURN p.id AS id")
+        XCTAssertEqual(try linked.map { try $0.get("id", as: String.self) }.sorted(), shows.map(\.id).sorted())
+    }
+
+    func testRenameAndRetirementOnReopenedLibrary() async throws {
+        let url = try temporaryStore()
+        let original = try catalog()
+        let renamed = Topic(id: "business", label: "Commerce", aliases: ["Business", "Trade"])
+        let revised = TopicTaxonomy(revision: 2, topics: [renamed], episodeTags: [:])
+        let cursor: EpisodeRepository.Cursor
+        let ferry: Episode
+        do {
+            let store = try await LibraryStore.open(at: url)
+            let (shows, empty) = try await store.load(catalog: original)
+            let acquired = try XCTUnwrap(shows.first { $0.id == show })
+            let repository = EpisodeRepository(store: store)
+            let entries = try await FeedClient(response: .topics).episodes(for: acquired)
+            ferry = try XCTUnwrap(entries.first)
+            let seed = try seed([episode("older"), ferry])
+            try await repository.importSeed(seed)
+            try await repository.importSeed(seed)
+            _ = try await repository.publish(entries, for: acquired, status: FeedStatus(checked: .now))
+            var edits = empty
+            edits.remember(ferry)
+            edits.records[ferry.id]?.position = 21.25
+            edits.queue.episodeIDs = [ferry.id]
+            try await store.save(edits, replacing: empty)
+            let page = try await repository.discover(limit: 1)
+            cursor = try XCTUnwrap(page.next)
+            try await store.checkpoint()
+        }
+
+        for taxonomy in [TopicTaxonomy.reviewed, revised, revised] {
+            let store = try await LibraryStore.open(at: url, taxonomy: taxonomy)
+            _ = try await store.load(catalog: original)
+            let (shows, state) = try await store.load(catalog: original)
+            XCTAssertEqual(shows.count, 2)
+            XCTAssertEqual(state.records[ferry.id]?.position, 21.25)
+            XCTAssertEqual(state.queue.episodeIDs, [ferry.id])
+            let repository = EpisodeRepository(store: store)
+            let evidence = try await repository.topics(for: ferry.id)
+            let options = try await store.selectableTopics()
+            let business = try await repository.discover(topicID: "business")
+            let science = try await repository.discover(topicID: "science")
+            let edges = try await store.db.read("""
+                MATCH ()-[r:ABOUT]->(t:Topic)
+                RETURN r.source AS origin, r.revision AS revision, t.revision AS version, t.source AS editor
+                """)
+            for edge in edges {
+                XCTAssertEqual(try edge.get("revision", as: Int.self), taxonomy.revision)
+                XCTAssertEqual(try edge.get("version", as: Int.self), taxonomy.revision)
+                XCTAssertEqual(try edge.get("editor", as: String.self), "editorial")
+            }
+            let sources = try edges.map { try $0.get("origin", as: String.self) }.sorted()
+            if taxonomy.revision == 1 {
+                XCTAssertEqual(sources, ["Episode.category", "Podcast.category", "Podcast.category"])
+                XCTAssertEqual(options.map(\.id), ["arts", "business", "science"])
+                XCTAssertEqual(science.episodes, [ferry])
+                XCTAssertEqual(business.episodes.map(\.id), ["older"])
+                XCTAssertEqual(evidence.map(\.inherited), [false])
+                XCTAssertEqual(evidence.map(\.source), ["Episode.category"])
+            } else {
+                XCTAssertEqual(sources, ["Podcast.category"])
+                XCTAssertEqual(options, [renamed])
+                XCTAssertEqual(taxonomy.topic(named: "Trade"), renamed)
+                XCTAssertEqual(taxonomy.topic(named: "Business"), renamed)
+                XCTAssertEqual(evidence, [TopicEvidence(topic: renamed, source: "Podcast.category", inherited: true)])
+                XCTAssertEqual(business.episodes.map(\.id), [ferry.id, "older"])
+                XCTAssertTrue(science.episodes.isEmpty)
+                let vocabulary = try await store.db.read("MATCH (t:Topic) RETURN t.label AS label")
+                XCTAssertEqual(try vocabulary.map { try $0.get("label", as: String.self) }, ["Commerce"])
+                do {
+                    _ = try await repository.discover(after: cursor)
+                    XCTFail("A taxonomy change must invalidate the cursor")
+                } catch is EpisodeRepository.ExpiredCursor {}
+            }
+            try await store.checkpoint()
+        }
+    }
+
+    func testTagOnlyCorrectionsAndUnmappedPublisherValues() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, _) = try await store.load(catalog: catalog())
+        let acquired = try XCTUnwrap(shows.first { $0.id == show })
+        let repository = EpisodeRepository(store: store)
+        let xml = """
+            <feed><category term="History"/><entry><id>one</id><title>One</title>
+            <category term="Tech"/><category term="Technology"/><category term="Science"/>
+            <link rel="enclosure" href="/clip.m4a"/></entry></feed>
+            """
+        let entries = try FeedClient.parse(XMLParser(data: Data(xml.utf8)), for: acquired)
+        var item = try XCTUnwrap(entries.first)
+        var update = try await repository.publish(entries, for: acquired, status: FeedStatus(checked: .now))
+        let direct = try await repository.topics(for: item.id)
+        XCTAssertEqual(direct.map(\.topic.id), ["science", "technology"])
+        XCTAssertFalse(direct.contains(where: \.inherited))
+        let unchanged = try await repository.publish(entries, for: acquired, status: update.status)
+        XCTAssertNil(unchanged.revision)
+        item.publisherTags = ["Art", "Unreviewed"]
+        update = try await repository.publish([item], for: acquired, status: unchanged.status)
+        XCTAssertEqual(update.changed, [item])
+        XCTAssertNotNil(update.revision)
+        let matched = try await repository.discover(topicID: "business")
+        XCTAssertEqual(matched.episodes, [item])
+        let previous = try await repository.discover(topicID: "science")
+        XCTAssertTrue(previous.episodes.isEmpty)
+        let invalid = try await repository.discover(topicID: "Unreviewed")
+        XCTAssertTrue(invalid.episodes.isEmpty)
+        let inherited = try await repository.topics(for: item.id)
+        XCTAssertEqual(inherited.map(\.inherited), [true])
+        XCTAssertEqual(inherited.map(\.topic.id), ["business"])
+        item.publisherTags = nil
+        _ = try await repository.publish([item], for: acquired, status: update.status)
+        let cleared = try await repository.episode(id: item.id)
+        XCTAssertEqual(cleared, item)
+    }
+
+    func testUnknownCatalogValueAndInactiveShowsCannotCreateTopicsOrMembership() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let original = try catalog()
+        let changed = String(decoding: original, as: UTF8.self).replacingOccurrences(of: "Business", with: "Unmapped")
+        let (shows, _) = try await store.load(catalog: Data(changed.utf8))
+        let acquired = try XCTUnwrap(shows.first { $0.id == show })
+        XCTAssertEqual(acquired.category, "Unmapped")
+        let repository = EpisodeRepository(store: store)
+        let entries = try await FeedClient(response: .topics).episodes(for: acquired)
+        _ = try await repository.publish(entries, for: acquired, status: FeedStatus(checked: .now))
+        let topics = try await store.selectableTopics()
+        XCTAssertEqual(topics.map(\.id), ["arts", "science"])
+        let (active, _) = try await store.load(catalog: Data("[]".utf8))
+        XCTAssertTrue(active.isEmpty)
+        let links = try await store.db.read("MATCH ()-[r:ABOUT]->(:Topic) RETURN r")
+        XCTAssertTrue(links.isEmpty)
+        let noShows = try await repository.discover(topicID: "science")
+        XCTAssertTrue(noShows.episodes.isEmpty)
+        let restored = try await store.load(catalog: original)
+        XCTAssertEqual(restored.0.count, 2)
+        let science = try await repository.discover(topicID: "science")
+        XCTAssertEqual(science.episodes, entries)
+    }
+}

@@ -45,7 +45,9 @@ struct ShowView: View {
                 header {
                     Cover(show: show, radius: 17).frame(width: 122)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(show.category.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
+                        if let topic = app.topic(for: show) {
+                            Text(topic.label.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
+                        }
                         Text(show.title).font(.beach(.title)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                         Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk)
                     }

@@ -4,19 +4,24 @@ import Relate
 
 struct LibraryStore: Sendable {
     let db: Database
+    let taxonomy: TopicTaxonomy
 
-    private init(db: Database) { self.db = db }
+    private init(db: Database, taxonomy: TopicTaxonomy) {
+        self.db = db
+        self.taxonomy = taxonomy
+    }
 
     struct NewerLibrary: LocalizedError {
         var errorDescription: String? { "Update Better Podcasts to open this newer library." }
     }
 
-    static func open(at url: URL? = nil) async throws -> LibraryStore {
+    static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
         let db = try Database(url: url)
         var migrator = Migrator()
         migrator.schema = [
             "CREATE CONSTRAINT show_id IF NOT EXISTS FOR (p:Podcast) REQUIRE p.id IS UNIQUE",
+            "CREATE CONSTRAINT topic_id IF NOT EXISTS FOR (t:Topic) REQUIRE t.id IS UNIQUE",
             "CREATE CONSTRAINT episode_id IF NOT EXISTS FOR (e:Episode) REQUIRE e.id IS UNIQUE",
             "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE",
             "CREATE INDEX interacted IF NOT EXISTS FOR (e:Episode) ON (e.interacted)"
@@ -37,23 +42,26 @@ struct LibraryStore: Sendable {
             }
         }
         try await migrator.migrate(db)
-        return LibraryStore(db: db)
+        return LibraryStore(db: db, taxonomy: taxonomy)
     }
 
     // Keep older show nodes for saved episodes even if a future catalog drops a feed.
     func load(catalog: Data) async throws -> ([Podcast], Library) {
         let revision = Data(SHA256.hash(data: catalog)).base64EncodedString()
-        let current = try await db.read("MATCH (s:Player) RETURN s.catalog AS revision LIMIT 1")
-        if try current.first?.get("revision", as: String?.self) != revision {
+        let current = try await db.read("MATCH (s:Player) RETURN s.catalog AS revision, s.taxonomy AS taxonomy LIMIT 1")
+        let changed = try current.first?.get("revision", as: String?.self) != revision
+        let oldTaxonomy = try current.first?.get("taxonomy", as: Int?.self)
+        if changed {
             let shows = try JSONDecoder().decode([Podcast].self, from: catalog)
             try await db.write { tx in
                 try tx.run("""
                     UNWIND \(try CypherValue(encoding: shows)) AS show
                     MERGE (p:Podcast {id: show.id}) SET p += show, p.catalog = \(revision)
                     """)
-                try tx.run("MERGE (s:Player) SET s.catalog = \(revision)")
+                try tx.run("MERGE (s:Player) SET s.catalog = \(revision) REMOVE s.taxonomy")
             }
         }
+        if changed || oldTaxonomy != taxonomy.revision { try await rebuildTopics() }
         return try await db.read { tx in
             var library = Library()
             for row in try tx.run("MATCH (p:Podcast) WHERE p.followed = true RETURN p.id AS id") {
