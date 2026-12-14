@@ -11,7 +11,13 @@ final class AppModel {
     private(set) var catalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
     var library = Library() {
-        didSet { if store != nil { scheduleSave() } }
+        didSet {
+            if !library.trips.isEmpty, library.queue != oldValue.queue ||
+                library.playlists != oldValue.playlists || library.currentID != oldValue.currentID {
+                library.pruneTrips()
+            }
+            if store != nil { scheduleSave() }
+        }
     }
     var startupError: String?
     var error: String?
@@ -30,7 +36,14 @@ final class AppModel {
     private(set) var selectableTopics: [Topic] = []
     private let feeds: FeedRefresh
 
-    init(services: AppServices = .current, playback: Playback? = nil) {
+    let capacity: @Sendable () async -> Int64?
+    private let now: @Sendable () -> Date
+
+    init(services: AppServices = .current, playback: Playback? = nil,
+         now: @escaping @Sendable () -> Date = { .now },
+         capacity: @escaping @Sendable () async -> Int64? = AppServices.freeSpace) {
+        self.now = now
+        self.capacity = capacity
         self.services = services
         player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
@@ -89,6 +102,7 @@ final class AppModel {
             selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
+            downloads.onError = { [weak self] message in self?.error = message }
             state.records = try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
@@ -174,6 +188,7 @@ final class AppModel {
                 while saved != library {
                     let snapshot = library
                     try await store.save(snapshot, replacing: saved)
+                    if snapshot.trips != saved.trips { downloads.syncTripPins(snapshot) }
                     saved = snapshot
                 }
             } catch {
@@ -207,6 +222,7 @@ final class AppModel {
             progress(episode, position: player.position, duration: player.duration)
         }
         scheduleSave()
+        await saving?.value
         await downloads.waitForIdle()
         await saving?.value
         do { try await store?.checkpoint() }
@@ -221,7 +237,6 @@ final class AppModel {
             failedStart = PlaybackRequest(episode: episode, remaining: nil)
             playbackError = message
         }
-        downloads.onError = { [weak self] message in self?.error = message }
         downloads.onChange = { [weak self] episode, saved in
             guard let self else { return }
             library.remember(episode)
@@ -283,12 +298,12 @@ final class AppModel {
         pendingStart = nil
         switch result {
         case .started:
+            progress(request.episode, position: player.position, duration: player.duration)
             if let remaining = request.remaining {
                 library.queue.episodeIDs = remaining
             } else {
                 library.queue.episodeIDs.removeAll { $0 == request.episode.id }
             }
-            progress(request.episode, position: player.position, duration: player.duration)
         case .cancelled:
             break
         case .missing:
@@ -482,12 +497,44 @@ final class AppModel {
         if !played { library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970 }
     }
 
+    func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async {
+        guard !episodes.isEmpty else { return }
+        var seen = Set<String>()
+        let items = episodes.filter { seen.insert($0.id).inserted }
+        switch pin {
+        case .manual: return
+        case .playlist(let id):
+            guard library.playlist(id)?.episodeIDs == items.map(\.id) else { return }
+        case .show(let id):
+            guard let window, Trip.windows.contains(window), items.count <= window,
+                  items.allSatisfy({ $0.showID == id }) else { return }
+        }
+        let plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
+        var next = library
+        for episode in items { next.remember(episode) }
+        next.trips.removeAll { $0.pin == pin }
+        next.trips.append(plan)
+        library = next
+        await saving?.value
+        await downloads.waitForIdle()
+        let free = await capacity()
+        let summary = tripSummary(items)
+        guard !summary.needsSpace(free) else { return }
+        for episode in summary.missing {
+            guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { return }
+            guard let item = downloads.manifest[episode.id], item.pins.contains(pin), item.state != .pending else { continue }
+            downloads.start(episode, pin: pin)
+            await downloads.waitForIdle()
+        }
+    }
+
     func download(_ episode: Episode) {
         guard policy.allowsNetwork else {
             missingDownload = episode
             return
         }
         library.remember(episode)
-        downloads.start(episode)
+        let pins = downloads.manifest[episode.id]?.pins
+        downloads.start(episode, pin: pins?.first ?? .manual)
     }
 }

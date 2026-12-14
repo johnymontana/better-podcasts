@@ -32,7 +32,8 @@ struct AppServices: Sendable {
             let live = environment["BP_TEST_MODE"] == "live"
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
-                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging"
+                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
+                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial"
             )
             let discussion = environment["BP_TEST_DISCUSSION"]
             if !live, discussion == "pair" || discussion == "retracted" {
@@ -53,6 +54,13 @@ struct AppServices: Sendable {
         policy = NetworkPolicy(suite: nil)
         catalogName = "Catalog"
         artworkSession = .shared
+    }
+
+    @concurrent
+    static func freeSpace() async -> Int64? {
+        let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? values?.volumeAvailableCapacity.map(Int64.init)
     }
 
     var preferences: UserDefaults {

@@ -48,6 +48,15 @@ struct Library: Sendable, Equatable {
     var following: Set<String> = []
     var records: [String: ListeningRecord] = [:]
     var playlists: [Playlist] = []
+    #if os(iOS) // The standalone catalog parser does not link the download manifest.
+    // An absent plan field predates trip ownership. An explicitly empty
+    // collection can still require cleanup after an interrupted last unpin.
+    var storedTrips: [Trip]?
+    var trips: [Trip] {
+        get { storedTrips ?? [] }
+        set { storedTrips = newValue }
+    }
+    #endif
     var queue = Playlist(id: "queue", name: "Up Next", episodeIDs: [])
     var currentID: String?
     var rate: Float = 1

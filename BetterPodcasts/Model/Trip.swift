@@ -1,0 +1,120 @@
+import Foundation
+
+/// A confirmed snapshot. Browsing other scopes or refreshing a feed cannot replace it.
+struct Trip: Codable, Equatable, Sendable {
+    let pin: DownloadManifest.Pin
+    var episodeIDs: [String]
+    let window: Int?
+    let lastSync: Date
+    var skipped: Set<String> = []
+
+    static let windows = 1...20
+}
+
+extension Library {
+    func playlist(_ id: String) -> Playlist? {
+        id == queue.id ? queue : playlists.first { $0.id == id }
+    }
+
+    func trip(_ pin: DownloadManifest.Pin) -> Trip? {
+        trips.first { $0.pin == pin }
+    }
+
+    // Release removed members in the same transaction as an edit. A queue advance
+    // must keep the currently playing file available through pause and relaunch.
+    mutating func pruneTrips() {
+        trips = trips.compactMap { trip in
+            guard case .playlist(let id) = trip.pin else { return trip }
+            guard let list = playlist(id) else { return nil }
+            var retained = Set(list.episodeIDs)
+            if id == queue.id, let currentID { retained.insert(currentID) }
+            var updated = trip
+            updated.episodeIDs.removeAll { !retained.contains($0) }
+            updated.skipped.formIntersection(retained)
+            return updated
+        }
+    }
+}
+
+struct TripSummary {
+    var ready: [Episode] = []
+    var missing: [Episode] = []
+    var count: Int { ready.count + missing.count }
+    var bytes: Int64 = 0
+    var remainingBytes: Int64 = 0
+    var unknownSizes = 0
+    var seconds = 0.0
+    var unknownDurations = 0
+
+    func needsSpace(_ free: Int64?) -> Bool {
+        guard let free, !missing.isEmpty else { return false }
+        return free <= 0 || remainingBytes > free
+    }
+}
+
+extension AppModel {
+    func tripSummary(_ episodes: [Episode]) -> TripSummary {
+        var summary = TripSummary()
+        var seen = Set<String>()
+        for episode in episodes where seen.insert(episode.id).inserted {
+            let record = library.records[episode.id]
+            let observed = record?.duration ?? 0
+            let duration = observed > 0 ? observed : episode.duration
+            let item = downloads.manifest[episode.id]
+            if downloads.localURL(for: episode) != nil, let audio = item?.audio {
+                summary.ready.append(episode)
+                summary.bytes += audio.stamp.bytes
+                if duration.isFinite, duration > 0 {
+                    let left = record?.finished == true ? 0 : max(0, duration - (record?.position ?? 0))
+                    summary.seconds += left / Double(library.rate > 0 ? library.rate : 1)
+                } else {
+                    summary.unknownDurations += 1
+                }
+            } else {
+                summary.missing.append(episode)
+                let transferred = item?.state == .pending ? item?.receivedBytes ?? 0 : 0
+                let total = item?.expectedBytes ?? (duration > 0 && duration <= 31_536_000 ? Int64(duration * 16_000) : 0)
+                if total > 0 { summary.remainingBytes += max(0, total - transferred) }
+                else { summary.unknownSizes += 1 }
+            }
+        }
+        return summary
+    }
+
+    func pinName(_ pin: DownloadManifest.Pin) -> String {
+        switch pin {
+        case .manual: "Manual download"
+        case .show(let id): shows[id]?.title ?? "Show"
+        case .playlist(let id): library.playlist(id)?.name ?? "Playlist"
+        }
+    }
+
+    func tripWindow(for show: Podcast, limit: Int) async throws -> [Episode] {
+        guard let episodes, Trip.windows.contains(limit) else { return [] }
+        let cached = try await episodes.page(showID: show.id, limit: limit).episodes
+        guard cached.isEmpty, policy.allowsNetwork else { return cached }
+        _ = try await refresh(show, manual: true)
+        try Task.checkCancellation()
+        return try await episodes.page(showID: show.id, limit: limit).episodes
+    }
+
+    func cancelTrip(_ pin: DownloadManifest.Pin) {
+        guard let index = library.trips.firstIndex(where: { $0.pin == pin }) else { return }
+        let unfinished = library.trips[index].episodeIDs.filter { id in
+            guard let record = library.records[id] else { return true }
+            return downloads.localURL(for: record.episode) == nil
+        }
+        library.trips[index].skipped.formUnion(unfinished)
+    }
+
+    func unpin(_ pin: DownloadManifest.Pin) {
+        library.trips.removeAll { $0.pin == pin }
+    }
+
+    func release(_ pin: DownloadManifest.Pin, for episode: Episode) {
+        if pin == .manual { downloads.remove(episode) }
+        else if let index = library.trips.firstIndex(where: { $0.pin == pin }) {
+            library.trips[index].skipped.insert(episode.id)
+        }
+    }
+}

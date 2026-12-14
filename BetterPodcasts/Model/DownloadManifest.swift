@@ -3,7 +3,7 @@ import Relate
 
 struct DownloadManifest: Codable, Equatable, Sendable {
     enum State: String, Codable { case pending, ready, failed, missing }
-    enum Pin: Hashable, Codable { case manual, playlist(String) }
+    enum Pin: Hashable, Codable { case manual, playlist(String), show(String) }
 
     var state: State
     var pins: Set<Pin> = [.manual]
