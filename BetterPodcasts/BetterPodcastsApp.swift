@@ -103,7 +103,15 @@ extension View {
     }
 
     func errorAlert(_ app: AppModel) -> some View {
-        alert("Better Podcasts", isPresented: Binding(
+        alert("Changes weren’t saved", isPresented: Binding(
+            get: { app.saveFailed }, set: { _ in })
+        ) {
+            Button("Retry") { app.resolveSaveFailure(retry: true) }
+            Button("Discard changes", role: .cancel) { app.resolveSaveFailure(retry: false) }
+        } message: {
+            Text("The last saved library is still available. Check device storage and try again.")
+        }
+        .alert("Better Podcasts", isPresented: Binding(
             get: { app.error != nil }, set: { if !$0 { app.error = nil } })
         ) {
             Button("OK", role: .cancel) {}

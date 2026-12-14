@@ -346,3 +346,100 @@ final class DiscoverJourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Downloaded"].exists)
     }
 }
+
+@MainActor
+final class LibraryJourneyTests: XCTestCase {
+    func testOfflinePlaylistsAndQueueAfterRelaunch() {
+        let app = start()
+        func button(_ prefix: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        func create(_ name: String) {
+            app.buttons["New Playlist"].tap()
+            let alert = app.alerts.firstMatch
+            alert.textFields.firstMatch.typeText(name)
+            alert.buttons["Create"].tap()
+        }
+        func back() { app.navigationBars.buttons.firstMatch.tap() }
+        func openLibrary() {
+            XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
+            app.buttons["Library"].firstMatch.tap()
+        }
+
+        // Add a second local episode from fixture XML before disconnecting.
+        app.buttons["show.394775318"].tap()
+        app.buttons["Episode options"].firstMatch.tap()
+        app.buttons["Play Last"].tap()
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launch()
+        app.buttons["show.1050462261"].tap()
+        app.buttons["Follow"].tap()
+        app.buttons["Download episode"].tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        let options = app.buttons["Episode options"].firstMatch
+        options.tap()
+        app.buttons["Save Episode"].tap()
+        options.tap()
+        app.buttons["Add to Playlist"].tap()
+        create("Short trip")
+
+        openLibrary()
+        capture("Following and playlists")
+        app.buttons["Playlists"].tap()
+        create("  Long trip  ")
+        button("Long trip").tap()
+        XCTAssertTrue(app.staticTexts["No episodes yet"].waitForExistence(timeout: 5))
+        capture("Empty playlist")
+        app.buttons["Add episodes"].tap()
+        app.buttons["Morning ferry"].tap()
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["No episodes yet"].waitForExistence(timeout: 5))
+
+        app.buttons["Add episodes"].tap()
+        app.buttons["Morning ferry"].tap()
+        app.buttons["Crossing the bay"].tap()
+        capture("Add episodes")
+        app.buttons["Add"].tap()
+        app.buttons["Edit"].tap()
+        app.buttons["Move Crossing the bay up"].tap()
+        capture("Reordered playlist")
+        app.buttons["Done"].tap()
+        back()
+        button("Short trip").tap()
+        for action in ["Cancel", "Delete Playlist"] {
+            app.buttons["Playlist options"].tap()
+            app.buttons["Delete Playlist"].tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons[action].tap()
+            if action == "Cancel" { XCTAssertTrue(app.buttons["Play Morning ferry"].exists) }
+        }
+        XCTAssertTrue(button("Long trip").waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        openLibrary()
+        XCTAssertTrue(app.buttons["show.1050462261"].exists)
+        app.buttons["show.1050462261"].tap()
+        XCTAssertTrue(app.buttons["Following"].waitForExistence(timeout: 5))
+        back()
+        XCTAssertFalse(button("Short trip").exists)
+        button("Long trip").tap()
+        let first = app.buttons["Play Crossing the bay"]
+        let second = app.buttons["Play Morning ferry"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertLessThan(first.frame.minY, second.frame.minY)
+        XCTAssertTrue(app.buttons["Remove download"].exists)
+        capture("Playlist after relaunch")
+        back()
+        button("Saved episodes").tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        app.buttons[ferry].tap()
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        back()
+        back()
+        button("Up Next").tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(second.exists)
+    }
+}
