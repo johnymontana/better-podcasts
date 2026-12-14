@@ -210,12 +210,16 @@ extension SearchRepository {
         }
     }
 
-    static func remainingSeconds(_ episode: Episode, in library: Library) -> Double? {
+    static func remainingSeconds(_ episode: Episode, in library: Library, verifiedDuration: Double? = nil) -> Double? {
         let record = library.records[episode.id]
         let measured = record?.duration ?? 0
-        let duration = measured > 0 ? measured : episode.duration
+        let known = measured > 0 ? measured : episode.duration
+        let duration = verifiedDuration ?? known
         let elapsed = record?.resumeAt ?? 0
-        guard duration.isFinite, duration > 0, elapsed.isFinite, elapsed >= 0, elapsed < duration,
+        // A stale listing past its resume point causes Playback.start to reset to zero.
+        if verifiedDuration != nil, episode.duration > 0, elapsed >= episode.duration { return nil }
+        guard known.isFinite, known > 0, elapsed < known, duration.isFinite, duration > elapsed,
+              elapsed.isFinite, elapsed >= 0,
               library.rate.isFinite, library.rate > 0 else { return nil }
         return (duration - elapsed) / Double(library.rate)
     }

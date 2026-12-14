@@ -41,6 +41,13 @@ actor AudioFiles {
         try folder.setResourceValues(values)
     }
 
+    static func duration(of url: URL) async -> Double? {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let (duration, precise) = try? await asset.load(.duration, .providesPreciseDurationAndTiming),
+              precise else { return nil }
+        return duration.seconds
+    }
+
     func contents() throws -> [URL] {
         try prepare()
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)

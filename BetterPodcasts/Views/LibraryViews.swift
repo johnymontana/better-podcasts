@@ -7,6 +7,8 @@ private enum LibraryRoute: Hashable {
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @State private var creating = false
+    @State private var buildingMix = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 98
 
     var body: some View {
@@ -58,13 +60,21 @@ struct LibraryView: View {
                     collection("Guests", "person.2", nil, .guests)
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    NavigationLink(value: LibraryRoute.playlists) {
-                        HStack {
-                            Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("Playlists")
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    layout {
+                        NavigationLink(value: LibraryRoute.playlists) {
+                            HStack {
+                                Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("Playlists")
+                        if !typeSize.isAccessibilitySize { Spacer() }
+                        Button { buildingMix = true } label: {
+                            Label("Build a mix", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                        }
+                    }
                     ForEach(library.playlists) { PlaylistLink(list: $0) }
                     Button { creating = true } label: {
                         Label("New playlist", systemImage: "plus.circle").frame(minHeight: 44)
@@ -81,6 +91,7 @@ struct LibraryView: View {
         .background(Color.sand.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .playlistNameAlert(isPresented: $creating) { app.createPlaylist($0) }
+        .sheet(isPresented: $buildingMix) { MixView() }
         .navigationDestination(for: LibraryRoute.self) { route in
             switch route {
             case .saved: CollectionView(saved: true)
