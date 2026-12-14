@@ -35,7 +35,7 @@ final class AppModel {
             let database = try await LibraryStore.open(at: testURL)
             let (podcasts, state) = try await database.load(catalog: Data(contentsOf: url))
             catalog = podcasts
-            shows = Dictionary(uniqueKeysWithValues: podcasts.map { ($0.id, $0) })
+            shows = Dictionary(uniqueKeysWithValues: (podcasts + state.retainedShows).map { ($0.id, $0) })
             saved = state
             library = state
             store = database

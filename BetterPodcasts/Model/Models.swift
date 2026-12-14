@@ -43,6 +43,7 @@ struct ListeningRecord: Sendable, Equatable {
 }
 
 struct Library: Sendable, Equatable {
+    var retainedShows: [Podcast] = []
     var following: Set<String> = []
     var records: [String: ListeningRecord] = [:]
     var playlists: [Playlist] = []
@@ -51,8 +52,8 @@ struct Library: Sendable, Equatable {
     var rate: Float = 1
 
     mutating func remember(_ episode: Episode) {
-        if records[episode.id]?.episode != episode {
-            records[episode.id, default: ListeningRecord(episode: episode)].episode = episode
+        if records[episode.id] == nil {
+            records[episode.id] = ListeningRecord(episode: episode)
         }
     }
 

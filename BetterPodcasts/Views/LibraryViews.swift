@@ -4,7 +4,8 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let followed = app.catalog.filter { app.library.following.contains($0.id) }
+        let followed = app.library.following.compactMap { app.shows[$0] }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let history = app.library.history
         let saved = app.library.records.values.filter(\.saved).map(\.episode)
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
