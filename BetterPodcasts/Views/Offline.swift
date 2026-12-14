@@ -118,6 +118,52 @@ struct TripButton: View {
     }
 }
 
+private struct NotesPreparation: View {
+    @Environment(AppModel.self) private var app
+    let episodes: [Episode]
+
+    var body: some View {
+        let progress = app.indexProgress
+        let running = app.indexWork != nil
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Notes for search", systemImage: "text.magnifyingglass")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            if let progress, !progress.complete {
+                let count = "\(progress.cursor) of \(progress.total) notes"
+                ProgressView(value: Double(progress.cursor), total: Double(max(1, progress.total)))
+                    .accessibilityLabel("Preparing notes").accessibilityValue(count)
+                Text(count).monospacedDigit()
+            } else if let progress {
+                Text(progress.total == 0 ? "No notes in cached episodes." : "Prepared notes · \(progress.total)")
+            }
+            if let message = app.indexMessage { Text(message) }
+            if !running && progress?.complete != false {
+                Text("Start with this selection, downloads and saved episodes. Search stays available.")
+                    .foregroundStyle(Color.mutedInk)
+                Button("Prepare now") { app.prepareNotes(for: episodes) }
+                    .accessibilityLabel("Prepare notes now")
+                    .disabled(app.search == nil)
+                    .frame(minHeight: 44)
+            } else {
+                HStack(spacing: 24) {
+                    if !running {
+                        Button("Resume") { app.prepareNotes() }
+                            .accessibilityLabel("Resume preparing notes")
+                    }
+                    if progress?.stopped != true {
+                        Button("Stop") { app.stopNotes() }
+                            .accessibilityLabel("Stop preparing notes")
+                            .disabled(app.indexStopping)
+                    }
+                }.frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.lagoon)
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.foam, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 private struct TripPanel: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -199,6 +245,7 @@ private struct TripPanel: View {
                         Button("Remove pin", role: .destructive) { app.unpin(pin) }
                     } message: { Text(retention(plan)) }
             }
+            NotesPreparation(episodes: episodes)
         }
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)

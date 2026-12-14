@@ -46,7 +46,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.johnymontana.BetterPodcasts.notes]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts

@@ -97,7 +97,7 @@ struct SearchView: View {
                       episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(app.snapshot?.id).id(app.feedRevision)
-            .id(app.discussionRevision).id(app.search != nil)
+            .id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
     }
 
     private var topics: some View {
