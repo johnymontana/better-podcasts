@@ -64,15 +64,15 @@ any listener or publisher content out of reports.
 
 ## Measured simulator runs
 
-December 14, 2026 · BetterPodcasts Debug 1.0 (1) · `fa835f52d02f5096d457994c5d94bfd73968545f`
+December 14, 2026 · BetterPodcasts Debug 1.0 (1) · `b4b3e07c93b4d6cb8a2b1a85714ccaa24f10713d`
 · Xcode 27.2 (27B52) · iOS Simulator 26.5 (23F77). Local runs of the two selectors
 above, four passes per simulator, no failures or skips. Both used the same three
 corpora. Hosted Actions execution remains unverified.
 
 | Simulator | Fresh ms | Cold ms, n = 3 | Mean ms | Sample variance ms² | Warm ms, n = 3 |
 | --- | ---: | --- | ---: | ---: | --- |
-| iPhone 17 Pro | 3086 | 3524, 3418, 4174 | 3705.33 | 167545.33 | 724, 962, 654 |
-| iPad Pro 11-inch (M5) | 3393 | 3240, 3082, 3200 | 3174 | 6748 | 883, 588, 733 |
+| iPhone 17 Pro | 3038 | 3707, 3632, 3400 | 3579.67 | 25616.33 | 732, 1069, 816 |
+| iPad Pro 11-inch (M5) | 3967 | 3682, 4576, 4065 | 4107.67 | 201174.33 | 1017, 1180, 970 |
 
 **All six cold samples exceeded 2,000 ms.** The #7 performance maintainer owns
 the follow-up to separate launch from XCTest overhead with an App Launch trace.
@@ -84,8 +84,8 @@ Both playback windows recorded zero stall notifications.
 
 | Simulator | Empty open / reopen | Upgrade open / reopen | Import / refresh | Checkpoint / reopen | Playback window / lag |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| iPhone 17 Pro | 283 / 19 | 305 / 26 | 1064 / 19 | 101 / 44 | 1085 / 0 |
-| iPad Pro 11-inch (M5) | 234 / 20 | 103 / 29 | 941 / 21 | 99 / 30 | 963 / 0 |
+| iPhone 17 Pro | 341 / 16 | 172 / 23 | 850 / 15 | 86 / 21 | 866 / 0 |
+| iPad Pro 11-inch (M5) | 452 / 46 | 217 / 38 | 1223 / 25 | 112 / 35 | 1250 / 0 |
 
 ## Hardware run sheet for #18
 
