@@ -76,37 +76,23 @@ final class LaunchBaselineTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertGreaterThan(playback.position, 0)
-            let item = try XCTUnwrap(player.currentItem)
-            let stalls = OSAllocatedUnfairLock(initialState: 0)
-            let observer = NotificationCenter.default.addObserver(
-                forName: AVPlayerItem.playbackStalledNotification, object: item, queue: nil
-            ) { _ in stalls.withLock { $0 += 1 } }
-            defer { NotificationCenter.default.removeObserver(observer) }
-            let position = item.currentTime().seconds
-            let start = DispatchTime.now()
-            try await repository.importSeed(seed)
-            recordBaseline("full_import", since: start)
-            let refresh = DispatchTime.now()
-            let update = try await FeedRefresh(client: FeedClient(fixtures: services.fixtures))
-                .refresh(show, in: repository)
-            recordBaseline("full_refresh", since: refresh)
-            XCTAssertNotNil(update.revision)
-            let elapsed = recordBaseline("playback_window", since: start)
-            let advanced = item.currentTime().seconds - position
-            guard advanced.isFinite else { return XCTFail("Invalid playback clock") }
-            let lag = max(0, elapsed - Int(advanced * 1000))
-            let count = stalls.withLock { $0 }
-            recordBaseline("playback_lag", value: lag)
-            recordBaseline("stall_count", value: count)
-            XCTAssertEqual(count, 0)
-            XCTAssertGreaterThan(advanced, 0)
-            XCTAssertLessThan(lag, 500)
-            XCTAssertEqual(player.timeControlStatus, .playing)
+            let sample = try await measurePlayback(player) { start in
+                try await repository.importSeed(seed)
+                recordBaseline("full_import", since: start)
+                let refresh = DispatchTime.now()
+                let update = try await FeedRefresh(client: FeedClient(fixtures: services.fixtures))
+                    .refresh(show, in: repository)
+                recordBaseline("full_refresh", since: refresh)
+                XCTAssertNotNil(update.revision)
+            }
+            recordBaseline("playback_window", value: sample.windowMS)
+            recordBaseline("playback_lag", value: sample.lagMS)
+            recordBaseline("stall_count", value: sample.stalls)
             XCTAssertEqual(services.fixtures?.blocked, [:])
 
             let (_, prior) = try await store.load(catalog: data)
             XCTAssertEqual(prior, expected)
-            expected.records[clip.id]?.position = item.currentTime().seconds
+            expected.records[clip.id]?.position = player.currentTime().seconds
             try await store.save(expected, replacing: prior)
             let checkpoint = DispatchTime.now()
             try await store.checkpoint()
@@ -126,6 +112,35 @@ final class LaunchBaselineTests: XCTestCase {
         XCTAssertEqual(show.episodes.first?.title, "Morning ferry")
         let rows = try await reopened.db.read("MATCH (:Podcast)-[:PUBLISHED]->(e:Episode) RETURN count(e) AS n")
         XCTAssertEqual(try rows.first?.get("n", as: Int.self), 973)
+    }
+}
+
+struct PlaybackSample: Encodable {
+    let windowMS, lagMS, stalls: Int
+}
+
+extension XCTestCase {
+    @MainActor
+    func measurePlayback(_ player: AVPlayer, during work: (DispatchTime) async throws -> Void) async throws -> PlaybackSample {
+        let item = try XCTUnwrap(player.currentItem)
+        let stalls = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.playbackStalledNotification, object: item, queue: nil
+        ) { _ in stalls.withLock { $0 += 1 } }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let position = item.currentTime().seconds
+        let start = DispatchTime.now()
+        try await work(start)
+        let elapsed = Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+        let seconds = item.currentTime().seconds - position
+        let advance = try XCTUnwrap(seconds.isFinite ? seconds : nil, "Invalid playback clock")
+        let lag = max(0, elapsed - Int(advance * 1000))
+        let count = stalls.withLock { $0 }
+        XCTAssertEqual(count, 0)
+        XCTAssertGreaterThan(advance, 0)
+        XCTAssertLessThan(lag, 500)
+        XCTAssertEqual(player.timeControlStatus, .playing)
+        return PlaybackSample(windowMS: elapsed, lagMS: lag, stalls: count)
     }
 }
 #endif

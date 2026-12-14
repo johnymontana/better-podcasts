@@ -13,9 +13,16 @@ elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) 
     simulator=${4:?Provide a simulator model}
     selectors=(-only-testing:BetterPodcastsTests/LaunchBaselineTests
                -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
+    if [[ ${TEST_RUNNER_BP_RANKING_MATRIX:-} == 1 ]]; then
+      selectors+=(-only-testing:BetterPodcastsTests/SearchBenchmarkTests
+                  -only-testing:BetterPodcastsTests/HybridSearchTests/testJudgedOfflineSearch
+                  -only-testing:BetterPodcastsTests/IndexJobTests/testExpirationAndPressureKeepVerifiedAudioAndListenerState
+                  -only-testing:BetterPodcastsTests/RankingEvaluationTests)
+    fi
   fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
-  unset TEST_RUNNER_BP_TEST_MODEL BP_TEST_MODEL
+  unset TEST_RUNNER_BP_TEST_MODEL BP_TEST_MODEL TEST_RUNNER_BP_EVALUATE_EMBEDDINGS BP_EVALUATE_EMBEDDINGS
+  if [[ $lane == isolated ]]; then unset TEST_RUNNER_BP_RANKING_MATRIX BP_RANKING_MATRIX; fi
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
   echo "Use isolated or opt in to live BetterPodcasts tests with TEST_RUNNER_BP_LIVE_TESTS=1" >&2

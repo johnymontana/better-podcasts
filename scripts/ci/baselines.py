@@ -1,4 +1,4 @@
-"""Export only known numeric XCTest activities from isolated test runs."""
+"""Export fixture measurements and build metadata from isolated test runs."""
 
 import json
 import math
@@ -50,8 +50,20 @@ if sys.argv[2:] == ["--discovery"]:
     print(json.dumps(report, indent=2))
     sys.exit(0)
 
-if summary["failedTests"] or summary["skippedTests"] or summary["passedTests"] != 4:
-    sys.exit("Expected three hosted baseline tests and one UI test to pass.")
+ranking = sys.argv[2:] == ["--ranking"]
+expected = 12 if ranking else 4
+if summary["failedTests"] or summary["skippedTests"] or summary["passedTests"] != expected:
+    sys.exit(f"Expected {expected} baseline tests to pass without skips.")
+
+if ranking:
+    from ranking import report
+
+    metadata["ranking"] = report(sys.argv[1])
+    runs = results("activities", "--test-id", "RankingEvaluationTests/testOverlappingVectorRevisions()")["testRuns"]
+    metadata["ranking"]["overlap"] = {
+        "vectors": samples(runs, "overlap_vectors", 1)[0],
+        "peakRSSBytes": samples(runs, "overlap_peak_rss_bytes", 1)[0],
+    }
 
 metrics = {}
 for test, names in {
