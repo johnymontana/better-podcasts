@@ -50,10 +50,12 @@ actor FeedRefresh {
             task = Task { [client, now] in
                 var status = prior
                 let items: [Episode]?
+                var credits = FeedCredits()
                 do {
                     let result = try await client.fetch(show, validators: prior.validators)
                     status = FeedStatus(generation: prior.generation, validators: result.validators, checked: now())
                     items = result.episodes
+                    credits = result.credits
                 } catch is CancellationError {
                     // Going offline must leave publisher retry deadlines and validators intact.
                     throw CancellationError()
@@ -69,7 +71,7 @@ actor FeedRefresh {
                     items = nil
                 }
                 try Task.checkCancellation()
-                return try await repository.publish(items, for: show, status: status)
+                return try await repository.publish(items, for: show, status: status, credits: credits)
             }
             requests[show.feed] = Request(task: task, listeners: [id])
         }
@@ -112,14 +114,17 @@ extension EpisodeRepository {
 
     // Compare and commit on the same writer. An older result cannot advance validators
     // or replace a newer listing, even if the transport ignored cancellation.
-    func publish(_ items: [Episode]?, for show: Podcast, status: FeedStatus) async throws -> FeedUpdate {
+    func publish(_ items: [Episode]?, for show: Podcast, status: FeedStatus,
+                 credits: FeedCredits = FeedCredits()) async throws -> FeedUpdate {
         try await store.db.write { tx in
             guard try Self.status(tx, show: show).generation == status.generation else { throw CancellationError() }
             var update = FeedUpdate(status: status)
             let generation = UUID().uuidString
             update.status.generation = generation
             if let items {
-                try Self.merge(items, into: show.id, tx: tx, update: &update)
+                let kept = try Self.merge(items, into: show.id, tx: tx, update: &update)
+                try Self.updateCredits(credits, for: show, items: items.filter { kept.contains($0.id) },
+                                       update: &update, tx: tx)
                 if !update.changed.isEmpty {
                     try DiscussionRepository.resolve(update.changed.map(\.id), in: tx)
                 }
@@ -145,7 +150,7 @@ extension EpisodeRepository {
         }
     }
 
-    private static func merge(_ items: [Episode], into show: String, tx: Transaction, update: inout FeedUpdate) throws {
+    private static func merge(_ items: [Episode], into show: String, tx: Transaction, update: inout FeedUpdate) throws -> Set<String> {
         var keep = Set<String>()
         for row in try tx.run("""
             MATCH (:Playlist)-[:CONTAINS]->(e:Episode {showID: \(show)}) RETURN e.id AS id
@@ -199,5 +204,6 @@ extension EpisodeRepository {
                 REMOVE e.inFeed WITH e WHERE e.pendingSeed IS NULL DETACH DELETE e
                 """)
         }
+        return keep
     }
 }

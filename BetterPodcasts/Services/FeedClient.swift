@@ -7,6 +7,18 @@ extension Data {
     }
 }
 
+struct FeedCredits: Sendable {
+    struct Credit: Codable, Hashable, Sendable {
+        let name: String
+        let attributes: [String: String]
+
+        var role: String { attributes["role"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "host" }
+    }
+
+    var channel: [Credit] = []
+    var episodes: [String: [Credit]] = [:]
+}
+
 struct FeedClient: Sendable {
     // The macOS starter-catalog tool only parses local XML.
     #if os(iOS)
@@ -17,6 +29,7 @@ struct FeedClient: Sendable {
     var response: FixtureServices.Response = {
         switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
         case "topics": .topics
+        case "guests": .guests
         case "hanging": .slow(.seconds(120))
         case "offline": .offline
         default: .normal
@@ -39,6 +52,18 @@ struct FeedClient: Sendable {
     struct Response: Sendable {
         let validators: Validators
         let episodes: [Episode]? // nil only for a conditional 304
+        var credits = FeedCredits()
+
+        init(validators: Validators, parser: XMLParser?, show: Podcast) throws {
+            self.validators = validators
+            if let parser {
+                let feed = try FeedClient.read(parser, for: show)
+                episodes = feed.episodes
+                credits = feed.credits
+            } else {
+                episodes = nil
+            }
+        }
     }
 
     private static let loads = FeedLoads()
@@ -68,7 +93,7 @@ struct FeedClient: Sendable {
         }
         if let fixtures {
             let data = try await fixtures.feed(from: show.feed, response: response)
-            return try Response(validators: Validators(), episodes: Self.parse(XMLParser(data: data), for: show))
+            return try Response(validators: Validators(), parser: XMLParser(data: data), show: show)
         }
         #endif
         // Avoid holding both a large archive and the decoded episodes in memory.
@@ -85,20 +110,25 @@ struct FeedClient: Sendable {
         let modified = http.value(forHTTPHeaderField: "Last-Modified")
         if http.statusCode == 304 {
             guard prior != Validators() else { throw FeedError.invalid }
-            return Response(validators: Validators(etag: etag ?? prior.etag, modified: modified ?? prior.modified),
-                            episodes: nil)
+            return try Response(validators: Validators(etag: etag ?? prior.etag, modified: modified ?? prior.modified),
+                                parser: nil, show: show)
         }
         guard http.statusCode == 200 else {
             throw FeedError.http(http.statusCode, http.value(forHTTPHeaderField: "Retry-After"))
         }
         guard let parser = parser() else { throw FeedError.invalid }
-        return try Response(validators: Validators(etag: etag, modified: modified), episodes: Self.parse(parser, for: show))
+        return try Response(validators: Validators(etag: etag, modified: modified), parser: parser, show: show)
     }
 
     #endif
 
     static func parse(_ parser: XMLParser, for show: Podcast) throws -> [Episode] {
+        try read(parser, for: show).episodes
+    }
+
+    private static func read(_ parser: XMLParser, for show: Podcast) throws -> (episodes: [Episode], credits: FeedCredits) {
         let reader = FeedReader(show: show)
+        parser.shouldProcessNamespaces = true
         parser.shouldResolveExternalEntities = false
         parser.delegate = reader
         let success = parser.parse()
@@ -106,7 +136,8 @@ struct FeedClient: Sendable {
         guard success else { throw FeedError.invalid }
         guard !reader.episodes.isEmpty else { throw FeedError.noAudio }
         // Stable sort retains the publisher's order for ties and undated episodes.
-        return reader.episodes.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        let episodes = reader.episodes.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        return (episodes, reader.credits)
     }
 }
 
@@ -159,6 +190,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         var published: Date?
         var duration: Double = 0
         var tags: Set<String> = []
+        var people: [FeedCredits.Credit] = []
 
         mutating func addTag(_ text: String) {
             let tag = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,6 +201,9 @@ private final class FeedReader: NSObject, XMLParserDelegate {
     private let show: Podcast
     private var seen: Set<String> = []
     private(set) var episodes: [Episode] = []
+    private(set) var credits = FeedCredits()
+    private var parents: [String] = []
+    private var person: [String: String]?
     private var item = Item()
     private var itemDepth = 0
     private var field = ""
@@ -178,7 +213,16 @@ private final class FeedReader: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                 qualifiedName: String?, attributes: [String: String]) {
-        let name = elementName.lowercased()
+        let name = (qualifiedName ?? elementName).lowercased()
+        let parent = parents.last ?? ""
+        parents.append(name)
+        if person != nil { person = nil } // Reject nested markup inside a name.
+        if elementName == "person", namespaceURI == "https://podcastindex.org/namespace/1.0",
+           (itemDepth == 1 || (itemDepth == 0 && ["channel", "feed", "atom:feed"].contains(parent))),
+           attributes.count <= 16, attributes.allSatisfy({ $0.key.utf8.count <= 128 && $0.value.utf8.count <= 2048 }) {
+            person = attributes
+            text = ""
+        }
         if itemDepth == 0 {
             guard ["item", "entry", "atom:entry"].contains(name) else { return }
             if Task.isCancelled { parser.abortParsing() }
@@ -208,7 +252,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
         // Some feeds embed large transcripts or base64 images.
-        if itemDepth >= 2 && text.utf8.count < 32_768 {
+        if (itemDepth >= 2 || person != nil) && text.utf8.count < 32_768 {
             text += string.prefix(32_768)
         }
     }
@@ -219,6 +263,19 @@ private final class FeedReader: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didEndElement elementName: String,
                 namespaceURI: String?, qualifiedName: String?) {
+        parents.removeLast()
+        if let attributes = person {
+            person = nil
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty, text.utf8.count <= 512 {
+                let credit = FeedCredits.Credit(name: text, attributes: attributes)
+                if itemDepth == 0 {
+                    if credits.channel.count < 64, !credits.channel.contains(credit) { credits.channel.append(credit) }
+                } else if item.people.count < 64, !item.people.contains(credit) {
+                    item.people.append(credit)
+                }
+            }
+        }
         guard itemDepth > 0 else { return }
         defer { itemDepth -= 1 }
         if itemDepth == 1 {
@@ -250,6 +307,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         let key = item.guid.isEmpty ? audio.absoluteString : item.guid
         let id = Data("\(show.id)\u{0}\(key)".utf8).sha256Hex
         guard seen.insert(id).inserted else { return }
+        if !item.people.isEmpty { credits.episodes[id] = item.people }
         episodes.append(Episode(
             id: id, showID: show.id, title: item.title, summary: item.summary,
             audioURL: audio, published: item.published, duration: item.duration,

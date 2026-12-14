@@ -165,6 +165,14 @@ final class AppModel {
         }
     }
 
+    func guestDirectory(topicID: String?) async throws -> GuestDirectory {
+        // Wait for optimistic follow edits to commit or roll back before reading the graph.
+        await saving?.value
+        try Task.checkCancellation()
+        guard let episodes else { throw CancellationError() }
+        return try await episodes.guestDirectory(topicID: topicID)
+    }
+
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false

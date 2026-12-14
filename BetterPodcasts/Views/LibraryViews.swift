@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum LibraryRoute: Hashable {
-    case saved, history, playlists, playlist(String)
+    case saved, history, guests, playlists, playlist(String)
 }
 
 struct LibraryView: View {
@@ -54,6 +54,8 @@ struct LibraryView: View {
                     collection("Saved episodes", "bookmark", library.records.values.filter(\.saved).count, .saved)
                     Divider()
                     collection("History", "clock.arrow.circlepath", history.count, .history)
+                    Divider()
+                    collection("Guests", "person.2", nil, .guests)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     NavigationLink(value: LibraryRoute.playlists) {
@@ -83,19 +85,20 @@ struct LibraryView: View {
             switch route {
             case .saved: CollectionView(saved: true)
             case .history: CollectionView(saved: false)
+            case .guests: GuestsView()
             case .playlists: PlaylistsView()
             case .playlist(let id): PlaylistView(id: id)
             }
         }
     }
 
-    private func collection(_ title: String, _ symbol: String, _ count: Int, _ route: LibraryRoute) -> some View {
+    private func collection(_ title: String, _ symbol: String, _ count: Int?, _ route: LibraryRoute) -> some View {
         NavigationLink(value: route) {
             HStack(spacing: 12) {
                 Image(systemName: symbol).frame(width: 26).foregroundStyle(Color.lagoon)
                 Text(title).fontWeight(.medium)
                 Spacer()
-                Text(count.formatted()).foregroundStyle(Color.mutedInk)
+                if let count { Text(count.formatted()).foregroundStyle(Color.mutedInk) }
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
             }
             .frame(minHeight: 48).contentShape(Rectangle())

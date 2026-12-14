@@ -1132,3 +1132,87 @@ final class ManualFilterTests: XCTestCase {
         capture("Accessible availability")
     }
 }
+
+@MainActor
+final class GuestJourneyTests: XCTestCase {
+    func testOfflineEvidenceInLibraryAndSearchThenUnfollow() {
+        let app = openDiscover(feed: "guests")
+        for (id, title) in [("1050462261", "Morning ferry"), ("394775318", "Crossing the bay")] {
+            app.buttons["show." + id].tap()
+            app.buttons["Follow"].tap()
+            XCTAssertTrue(app.buttons["Play " + title].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launch()
+        app.buttons["Library"].firstMatch.tap()
+        capture("Library with Guests")
+        tap(app.buttons["Guests"], in: app)
+        XCTAssertTrue(app.staticTexts["Verified guest credits in 2 of 2 cached episodes."].waitForExistence(timeout: 5))
+        let guest = app.buttons["guest.Ari West"]
+        XCTAssertTrue(guest.label.contains("2 followed shows"))
+        guest.tap()
+        let crossing = "episode.84756046875613499f36ddb24cbf69c011ce5fa632408f57a9271367922179ba"
+        for (index, title) in ["Morning ferry", "Crossing the bay"].enumerated() {
+            XCTAssertTrue(app.buttons["credit.1050462261"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["credit.394775318"].exists)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "Guest · Ari West").count, 2)
+            capture(index == 0 ? "Library evidence" : "Search evidence")
+            tap(app.buttons[index == 0 ? ferry : crossing], in: app)
+            XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts[title].exists)
+            app.navigationBars.buttons.firstMatch.tap()
+            if index == 0 {
+                app.navigationBars.buttons.firstMatch.tap()
+                app.buttons["Search"].firstMatch.tap()
+                XCTAssertTrue(guest.waitForExistence(timeout: 5))
+                XCTAssertTrue(guest.label.contains("Guest spotlight"))
+                capture("Guest spotlight")
+                app.buttons["On this device"].firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+                XCTAssertFalse(guest.exists)
+                app.buttons["All results"].firstMatch.tap()
+                XCTAssertTrue(guest.waitForExistence(timeout: 5))
+                let field = app.textFields["Shows, episodes, comments"]
+                field.tap()
+                field.typeText("Ari West\n")
+                tap(guest, in: app)
+            }
+        }
+        app.buttons["credit.394775318"].tap()
+        app.buttons["Following"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No shared guests"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertFalse(guest.exists)
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Verified guest credits in 1 of 1 cached episode."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No shared guests"].exists)
+        XCTAssertFalse(guest.exists)
+        capture("Coverage after unfollow")
+    }
+
+    func testNoCreditsAtLargeText() {
+        let app = openDiscover(largeText: true)
+        app.buttons["show.1050462261"].tap()
+        app.buttons["Follow"].tap()
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Guests"], in: app)
+        XCTAssertTrue(app.staticTexts["No shared guests"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Verified guest credits in 0 of 1 cached episode."].exists)
+        capture("Missing credits at larger text")
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["guest.Roman Mars"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Guest spotlight'")).firstMatch.exists)
+        field.tap()
+        field.typeText("Roman Mars\n")
+        XCTAssertTrue(app.buttons["show.394775318"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["guest.Roman Mars"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Guest spotlight'")).firstMatch.exists)
+    }
+}

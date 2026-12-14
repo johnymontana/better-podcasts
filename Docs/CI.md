@@ -389,6 +389,36 @@ For [2E · #12](https://github.com/johnymontana/better-podcasts/issues/12), see 
 assertions, large-text journey and keyword p95 measurements. The
 [hardware checks](DiscoveryChecks.md#hardware-checks-for-18) remain with #18.
 
+## Verified guests
+
+For [5D](https://github.com/johnymontana/better-podcasts/issues/28) and
+[R2](../DesignSpike/UserStories.md#r2-verify-shared-guest-credits), run the
+[production command](../AGENTS.md#build-and-verify) on iPhone and iPad with
+`-only-testing:BetterPodcastsTests/GuestCreditTests -only-testing:BetterPodcastsUITests/GuestJourneyTests`.
+Require nonzero counts for both suites and zero failures. The
+[graph tests](../BetterPodcastsTests/GuestCreditTests.swift) reopen temporary
+libraries, compare profile aliases and namesakes, deduplicate credits, exclude
+host and channel roles, then check corrections and removals under the same GUID.
+
+1. Use a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and
+   `BP_TEST_FEED=guests`. Open and follow Acquired and 99% Invisible. Wait for
+   Morning ferry and Crossing the bay. Turn on Offline mode. Relaunch the
+   same library with `BP_TEST_FEED=offline`.
+2. In **Library → Guests**, check coverage of two cached episodes. Choose
+   Ari West and open Morning ferry. In **Search**, check the spotlight and
+   search for Ari West. Confirm the same two show links, guest labels and
+   publisher profile, then open Crossing the bay. Unfollow 99% Invisible
+   via the linked show. Check both tabs again. The shared guest disappears
+   and one cached episode has a verified credit.
+3. Start with a new fixture UUID and the normal feed. Follow the same shows.
+   Confirm zero verified credits and no spotlight. Searching for Roman Mars
+   can find a creator but must never show the prototype guest.
+4. Compare [Library](../DesignSpike/Previews/library.png) and
+   [Search](../DesignSpike/Previews/search.png) at large text sizes and in
+   dark appearance. Repeat offline on hardware with VoiceOver and Reduce
+   Motion, listening for the role, show count and linked episode titles.
+   Record guest results separately in [#29](https://github.com/johnymontana/better-podcasts/issues/29).
+
 ## Live publishers
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.
