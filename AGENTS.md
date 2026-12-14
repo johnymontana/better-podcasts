@@ -4,6 +4,10 @@ Native SwiftUI podcast player for iPhone and iPad. Target iOS 17+ with Swift 6.
 Start with [README.md](README.md) for current behavior. [Offline discovery](Docs/OfflineDiscovery.md)
 is a plan. Treat its experiments and proposed features as separate from the shipping app.
 
+Use the [agent guide](Docs/Delivery.md) to pick an unblocked issue, check what
+other issues own and identify the release checks for any outstanding device work.
+Keep the issue's Dependencies list and GitHub blockers consistent when reshaping work.
+
 ## Design target and listener stories
 
 Use the [Postcard mockup](DesignSpike/README.md) as the target for navigation,

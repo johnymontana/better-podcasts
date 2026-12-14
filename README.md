@@ -53,4 +53,6 @@ The live tests use muted playback. They check a short download from The History 
 
 ## Contributing
 
+The [implementation guide](Docs/Delivery.md) maps the six [GitHub milestones](https://github.com/johnymontana/better-podcasts/milestones) to their issues, design targets and release checks.
+
 Start with [AGENTS.md](AGENTS.md) for engineering practices. Read the [architecture decisions](Docs/adr/) on GitHub or [query the Markdown vault](Docs/adr-vault.md) locally with Relate. Run `python3 scripts/check_adrs.py` after changing a decision or the vault schema. The [offline discovery plan](Docs/OfflineDiscovery.md) describes proposed work.

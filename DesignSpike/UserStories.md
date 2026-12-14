@@ -12,7 +12,7 @@ Discover opens on the phone's snapshot. I can filter by topic, browse cover art,
 
 [Discover](Previews/home.png) · [Show details](Previews/show.png)
 
-**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#4](https://github.com/johnymontana/better-podcasts/issues/4), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#17](https://github.com/johnymontana/better-podcasts/issues/17)
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#4](https://github.com/johnymontana/better-podcasts/issues/4), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#35](https://github.com/johnymontana/better-podcasts/issues/35), [#36](https://github.com/johnymontana/better-podcasts/issues/36), [#39](https://github.com/johnymontana/better-podcasts/issues/39), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### D2 Trace recommendations to HN
 
@@ -22,7 +22,7 @@ From a show I can open the relevant discussion and read replies, then inspect an
 
 [Show details](Previews/show.png) · [Discussion](Previews/thread.png)
 
-**Backlog** · [#8](https://github.com/johnymontana/better-podcasts/issues/8), [#9](https://github.com/johnymontana/better-podcasts/issues/9), [#10](https://github.com/johnymontana/better-podcasts/issues/10), [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#32](https://github.com/johnymontana/better-podcasts/issues/32)
+**Backlog** · [#8](https://github.com/johnymontana/better-podcasts/issues/8), [#9](https://github.com/johnymontana/better-podcasts/issues/9), [#10](https://github.com/johnymontana/better-podcasts/issues/10), [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#32](https://github.com/johnymontana/better-podcasts/issues/32), [#40](https://github.com/johnymontana/better-podcasts/issues/40), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### D3 Search by phrase or idea
 
@@ -32,7 +32,7 @@ Search offers exact names, related terms, supporting context and a playable-only
 
 [Search](Previews/search.png) · [Episode details](Previews/episode.png)
 
-**Backlog** · [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#19](https://github.com/johnymontana/better-podcasts/issues/19), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#30](https://github.com/johnymontana/better-podcasts/issues/30)
+**Backlog** · [#11](https://github.com/johnymontana/better-podcasts/issues/11), [#12](https://github.com/johnymontana/better-podcasts/issues/12), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#19](https://github.com/johnymontana/better-podcasts/issues/19), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#30](https://github.com/johnymontana/better-podcasts/issues/30), [#35](https://github.com/johnymontana/better-podcasts/issues/35), [#39](https://github.com/johnymontana/better-podcasts/issues/39), [#40](https://github.com/johnymontana/better-podcasts/issues/40), [#41](https://github.com/johnymontana/better-podcasts/issues/41), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ## Take a library on a trip
 
@@ -44,7 +44,7 @@ Episode actions feed Library. A persistent mini player opens Now Playing with po
 
 [Library](Previews/library.png) · [Now Playing](Previews/player.png)
 
-**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#33](https://github.com/johnymontana/better-podcasts/issues/33)
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#6](https://github.com/johnymontana/better-podcasts/issues/6), [#7](https://github.com/johnymontana/better-podcasts/issues/7), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#33](https://github.com/johnymontana/better-podcasts/issues/33), [#35](https://github.com/johnymontana/better-podcasts/issues/35), [#36](https://github.com/johnymontana/better-podcasts/issues/36), [#37](https://github.com/johnymontana/better-podcasts/issues/37), [#38](https://github.com/johnymontana/better-podcasts/issues/38), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### L2 Prepare and play offline
 
@@ -54,7 +54,7 @@ Offline shows count, size, remaining listening time, missing files and preparati
 
 [Offline](Previews/offline.png)
 
-**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#13](https://github.com/johnymontana/better-podcasts/issues/13), [#14](https://github.com/johnymontana/better-podcasts/issues/14), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+**Backlog** · [#1](https://github.com/johnymontana/better-podcasts/issues/1), [#2](https://github.com/johnymontana/better-podcasts/issues/2), [#5](https://github.com/johnymontana/better-podcasts/issues/5), [#13](https://github.com/johnymontana/better-podcasts/issues/13), [#14](https://github.com/johnymontana/better-podcasts/issues/14), [#15](https://github.com/johnymontana/better-podcasts/issues/15), [#16](https://github.com/johnymontana/better-podcasts/issues/16), [#17](https://github.com/johnymontana/better-podcasts/issues/17), [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#20](https://github.com/johnymontana/better-podcasts/issues/20), [#21](https://github.com/johnymontana/better-podcasts/issues/21), [#22](https://github.com/johnymontana/better-podcasts/issues/22), [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#34](https://github.com/johnymontana/better-podcasts/issues/34), [#35](https://github.com/johnymontana/better-podcasts/issues/35), [#36](https://github.com/johnymontana/better-podcasts/issues/36), [#38](https://github.com/johnymontana/better-podcasts/issues/38), [#40](https://github.com/johnymontana/better-podcasts/issues/40), [#41](https://github.com/johnymontana/better-podcasts/issues/41), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### L3 Build a time-limited mix
 
@@ -64,7 +64,7 @@ Preview a mix, change its duration or topics and review the time before explicit
 
 [Mix preview](Previews/mix.png)
 
-**Backlog** · [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+**Backlog** · [#23](https://github.com/johnymontana/better-podcasts/issues/23), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#34](https://github.com/johnymontana/better-podcasts/issues/34), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ## Read, explore and ask
 
@@ -76,7 +76,7 @@ Search or the player leads to timed passages. Show text-only and local transcrip
 
 [Transcript](Previews/transcript.png) · [Now Playing](Previews/player.png)
 
-**Backlog** · [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#32](https://github.com/johnymontana/better-podcasts/issues/32)
+**Backlog** · [#25](https://github.com/johnymontana/better-podcasts/issues/25), [#26](https://github.com/johnymontana/better-podcasts/issues/26), [#27](https://github.com/johnymontana/better-podcasts/issues/27), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#32](https://github.com/johnymontana/better-podcasts/issues/32), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### R2 Verify shared guest credits
 
@@ -86,7 +86,7 @@ Guest credits lead to supporting episodes across shows. Avoid suggesting a guest
 
 [Guest spotlight in Search](Previews/search.png) · [Guest appearances](Sources/SearchScreen.swift)
 
-**Backlog** · [#28](https://github.com/johnymontana/better-podcasts/issues/28), [#29](https://github.com/johnymontana/better-podcasts/issues/29)
+**Backlog** · [#28](https://github.com/johnymontana/better-podcasts/issues/28), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ### R3 Check local answers and control actions
 
@@ -96,7 +96,7 @@ Offer an optional on-device answer with local evidence, filters I can change, an
 
 [Search suggestions](Previews/search.png) · [Discussion evidence](Previews/thread.png)
 
-**Backlog** · [#30](https://github.com/johnymontana/better-podcasts/issues/30), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#32](https://github.com/johnymontana/better-podcasts/issues/32), [#33](https://github.com/johnymontana/better-podcasts/issues/33), [#34](https://github.com/johnymontana/better-podcasts/issues/34)
+**Backlog** · [#30](https://github.com/johnymontana/better-podcasts/issues/30), [#31](https://github.com/johnymontana/better-podcasts/issues/31), [#32](https://github.com/johnymontana/better-podcasts/issues/32), [#33](https://github.com/johnymontana/better-podcasts/issues/33), [#34](https://github.com/johnymontana/better-podcasts/issues/34), [#42](https://github.com/johnymontana/better-podcasts/issues/42)
 
 ## Conditions across the stories
 

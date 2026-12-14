@@ -209,6 +209,8 @@ These are calculations, not process RAM or on-disk guarantees. Text, graph struc
 
 ## Implementation sequence
 
+The [implementation guide](Delivery.md) maps these phases to GitHub issues and the [Postcard listener stories](../DesignSpike/UserStories.md). It assigns the production screens, shared data and testing responsibilities, including the independent decisions for optional features.
+
 Keep changes independently releasable. Deliver milestones 1–3 as the first offline product, then evaluate semantic ranking against that baseline. The HN curation work in 2 can start alongside 1. Transcription and generated answers can ship separately.
 
 ### 1 · Local library and safe migration
