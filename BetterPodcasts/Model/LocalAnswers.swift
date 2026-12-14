@@ -9,13 +9,19 @@ final class LocalAnswers {
 
     private let preferences: UserDefaults
     private let model: any LocalModel
+    private let summaries: SummaryCache?
+    private let sleep: @MainActor (Duration) async throws -> Void
     private static let key = "onDeviceAnswers"
     private(set) var enabled: Bool
     private(set) var readiness: ModelReadiness?
     private(set) var state = State.idle
     @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var deadline: Task<Void, Never>?
 
-    init(preferences: UserDefaults, model: any LocalModel) {
+    init(preferences: UserDefaults, model: any LocalModel, summaries: SummaryCache? = nil,
+         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.summaries = summaries
+        self.sleep = sleep
         self.preferences = preferences
         self.model = model
         enabled = preferences.bool(forKey: Self.key)
@@ -34,17 +40,69 @@ final class LocalAnswers {
     }
 
     func cancel() {
+        deadline?.cancel()
+        deadline = nil
         request?.cancel()
         request = nil
         state = .idle
     }
 
-    func ask(_ question: String, sources: [AnswerSource],
+    func interrupt() {
+        guard state == .working else { return }
+        cancel()
+        state = .interrupted
+    }
+
+    @discardableResult
+    func clearSummaries() async -> Bool {
+        cancel()
+        return await summaries?.clear() ?? true
+    }
+
+    static func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
+
+    func ask(_ question: String, sources: [AnswerSource], summaryFor show: Podcast? = nil,
              current: @escaping @MainActor (AnswerSource) async -> Bool) {
         guard SearchIntent.fits(question), !question.isEmpty, !sources.isEmpty else { cancel(); return }
-        perform { model in
+        perform { [summaries] model in
             let snapshot = sources.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
             guard !snapshot.isEmpty else { return .noMatch }
+            if let show, let summaries,
+               Self.question(for: show).localizedCaseInsensitiveCompare(question) == .orderedSame {
+                let posts = snapshot.filter { $0.post?.show == show.id }
+                if !posts.isEmpty {
+                    let version = model.summaryVersion
+                    let key = try SummaryCache.Key(show: show, sources: posts, version: version)
+                    let cached = await summaries.selection(for: key, count: posts.count)
+                    try Task.checkCancellation()
+                    let index: Int?
+                    if let cached { index = cached }
+                    else { index = try await Self.select(Self.question(for: show), from: posts, using: model) }
+                    guard let index else { return .noMatch }
+                    for source in posts {
+                        try Task.checkCancellation()
+                        guard await current(source) else {
+                            await summaries.store(nil, for: key)
+                            return .noMatch
+                        }
+                    }
+                    try Task.checkCancellation()
+                    guard model.summaryVersion == version, model.readiness == .ready else { return .interrupted }
+                    if cached == nil { await summaries.store(index, for: key) }
+                    return .excerpt(posts[index])
+                }
+            }
+            guard let index = try await Self.select(question, from: snapshot, using: model),
+                  await current(snapshot[index]) else { return .noMatch }
+            return .excerpt(snapshot[index])
+        }
+    }
+
+    private static func select(_ question: String, from sources: [AnswerSource],
+                               using model: any LocalModel) async throws -> Int? {
+        var snapshot = sources[...]
+        for attempt in 0...1 {
+            try Task.checkCancellation()
             var excerpts = snapshot.map { AnswerExcerpt(text: $0.text) }
             for (index, source) in snapshot.enumerated() {
                 if let parent = source.post?.parent,
@@ -52,20 +110,23 @@ final class LocalAnswers {
                     excerpts[index].replyTo = excerpts[other].key
                 }
             }
-            let response = try await model.respond(to: question, context: excerpts)
-            try Task.checkCancellation()
-            // A genuine citation cannot establish that a paraphrase is true.
-            // Use the original card, including its text, attribution and destination.
-            guard let index = excerpts.firstIndex(where: { $0.key == response.key }),
-                  response.quote.utf8.elementsEqual(snapshot[index].text.utf8),
-                  response.claim.utf8.elementsEqual(response.quote.utf8),
-                  await current(snapshot[index]) else { return .noMatch }
-            return .excerpt(snapshot[index])
+            do {
+                let response = try await model.respond(to: question, context: excerpts)
+                try Task.checkCancellation()
+                // Require the original span, including negations. Never display model prose.
+                guard let index = excerpts.firstIndex(where: { $0.key == response.key }),
+                      response.quote.utf8.elementsEqual(snapshot[index].text.utf8),
+                      response.claim.utf8.elementsEqual(response.quote.utf8) else { return nil }
+                return index
+            } catch ModelFailure.contextOverflow where attempt == 0 && snapshot.count > 1 {
+                snapshot = snapshot.prefix(snapshot.count / 2)
+            }
         }
+        return nil
     }
 
     func suggestFilters(for draft: SearchIntent, topics: [Topic], catalog: [Podcast]) {
-        guard draft.canApply, !draft.query.term.isEmpty else { return }
+        guard draft.canApply, !draft.query.term.isEmpty else { cancel(); return }
         perform { model in
             let suggestion = try await model.suggestFilters(for: draft.query.term)
             guard let result = draft.applying(suggestion, topics: topics, catalog: catalog) else { return .noMatch }
@@ -78,6 +139,10 @@ final class LocalAnswers {
         refresh()
         guard readiness == .ready else { return }
         state = .working
+        deadline = Task { [weak self, sleep] in
+            do { try await sleep(GenerationBudget.deadline) } catch { return }
+            if !Task.isCancelled { self?.interrupt() }
+        }
         request = Task { [weak self, model] in
             guard !Task.isCancelled else { return }
             let result: State
@@ -96,6 +161,8 @@ final class LocalAnswers {
             guard !Task.isCancelled, let self, self.enabled else { return }
             self.refresh()
             guard self.readiness == .ready else { return }
+            self.deadline?.cancel()
+            self.deadline = nil
             self.state = result
             self.request = nil
         }

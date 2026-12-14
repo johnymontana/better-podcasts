@@ -57,7 +57,9 @@ struct AnswerPrompt: View {
                             answers.cancel()
                             AccessibilityNotification.Announcement("Answer canceled.").post()
                         } else {
-                            answers.ask(question, sources: sources) { source in
+                            let show = sources.first?.post.flatMap { app.shows[$0.show] }
+                            let unfiltered = query == .init(term: query.term)
+                            answers.ask(question, sources: sources, summaryFor: unfiltered ? show : nil) { source in
                                 let valid = await app.isCurrent(source, query: query)
                                 if !valid && !Task.isCancelled { sources.removeAll { $0 == source } }
                                 return valid

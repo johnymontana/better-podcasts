@@ -5,12 +5,16 @@ import XCTest
 @MainActor
 final class LocalModelTests: XCTestCase {
     private let source = AnswerSource(origin: .post(.init(id: 7, show: "one", revision: "1", author: 1,
-                                                           parent: nil, stance: "neutral")), text: "Local source.")
+                                                           parent: nil, stance: "neutral", contextHash: "fixture")),
+                                      text: "Local source.")
 
     @MainActor final class Probe: LocalModel {
         var current = ModelReadiness.ready
         var checks = 0
         var calls = 0
+        var summaryVersion = SummaryCache.Version(variant: "probe")
+        var filterCalls = 0
+        var filters: @MainActor (String) async throws -> SearchIntent.Suggestion = { .init(phrase: $0) }
         var generate: @MainActor ([AnswerExcerpt]) async throws -> AnswerClaim = { context in
             AnswerClaim(key: context[0].key, quote: context[0].text, claim: context[0].text)
         }
@@ -21,7 +25,8 @@ final class LocalModelTests: XCTestCase {
         }
 
         func suggestFilters(for phrase: String) async throws -> SearchIntent.Suggestion {
-            throw CancellationError()
+            filterCalls += 1
+            return try await filters(phrase)
         }
 
         func respond(to question: String, context: [AnswerExcerpt]) async throws -> AnswerClaim {

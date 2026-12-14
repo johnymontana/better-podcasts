@@ -6,6 +6,7 @@ final class AppModel {
     private let services: AppServices
     var policy: NetworkPolicy { services.policy }
     var embeddings: (any EmbeddingProvider)? { services.embeddings }
+    private let summaries: SummaryCache
     let answers: LocalAnswers
     let player: Playback
     var artwork: ArtworkCache { player.artworkCache }
@@ -64,7 +65,8 @@ final class AppModel {
         self.now = now
         self.capacity = capacity
         self.services = services
-        answers = LocalAnswers(preferences: services.preferences, model: services.localModel)
+        summaries = SummaryCache(services: services, capacity: capacity)
+        answers = LocalAnswers(preferences: services.preferences, model: services.localModel, summaries: summaries)
         player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
         #if DEBUG
@@ -136,6 +138,7 @@ final class AppModel {
             selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
+            downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
             downloads.onError = { [weak self] message in self?.error = message }
             state.records = try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(policy.allowsNetwork)
@@ -197,6 +200,7 @@ final class AppModel {
         let repository = DiscussionRepository(store: store)
         do {
             try await repository.importSeed(DiscussionRepository.Seed.bundled(services: services))
+            await summaries.reconcile(revision: store.discussionPublication.revision, shows: Set(catalog.map(\.id)))
             discussion = repository
         } catch {
             discussionFailed = true
@@ -660,7 +664,10 @@ final class AppModel {
         await downloads.waitForIdle()
         let free = await capacity()
         let summary = tripSummary(items)
-        guard !summary.needsSpace(free) else { return }
+        guard !summary.needsSpace(free) else {
+            await answers.clearSummaries()
+            return
+        }
         for episode in summary.missing {
             guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { return }
             guard let item = downloads.manifest[episode.id], item.pins.contains(pin), item.state != .pending else { continue }

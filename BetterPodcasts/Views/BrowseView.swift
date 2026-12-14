@@ -286,6 +286,7 @@ struct ShowTile: View {
 }
 
 private struct SettingsView: View {
+    @State private var summaryMessage: String?
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
@@ -293,7 +294,20 @@ private struct SettingsView: View {
         NavigationStack {
             Form {
                 OfflineModeSection()
-                Section { AnswerPreference().padding(.vertical, 6) }.listRowBackground(Color.foam)
+                Section {
+                    AnswerPreference().padding(.vertical, 6)
+                    Button("Clear summaries") {
+                        Task {
+                            let cleared = await app.answers.clearSummaries()
+                            let message = cleared ? "Summaries cleared." : "Couldn’t clear summaries. Unlock the device and try again."
+                            summaryMessage = message
+                            AccessibilityNotification.Announcement(message).post()
+                        }
+                    }
+                    if let summaryMessage {
+                        Text(summaryMessage).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    }
+                }.listRowBackground(Color.foam)
                 Section("About") {
                     Text("Better Podcasts").font(.beach(.title2))
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {

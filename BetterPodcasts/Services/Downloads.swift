@@ -27,6 +27,10 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        Self.model.answers.interrupt()
+    }
+
     static func finishEvents() {
         let handlers = completions
         completions.removeAll()
@@ -60,6 +64,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored private var enabled = false
     private var allowed: Bool { enabled && services.policy.allowsNetwork }
     @ObservationIgnored var onChange: ((Episode, Bool) -> Void)?
+    @ObservationIgnored var onStoragePressure: (() async -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
 
     @ObservationIgnored private lazy var session: URLSession = {
@@ -301,6 +306,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             item.state = .missing
             item.retry = "The audio is missing. Tap Download to try again."
         case POSIXError.ENOSPC, CocoaError.fileWriteOutOfSpace, URLError.cannotWriteToFile:
+            await onStoragePressure?()
             retryStage = true
             item.retry = "Free some storage, then tap Download to try again."
         case POSIXError.EACCES, POSIXError.EPERM, CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission:

@@ -31,13 +31,11 @@ struct SearchView: View {
         return labels.joined(separator: " · ")
     }
 
-    private func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
-
     private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var questionShow: Podcast? {
         guard seed == nil, term.hasSuffix("?") else { return nil }
-        return app.catalog.first { question(for: $0).localizedCaseInsensitiveCompare(term) == .orderedSame }
+        return app.catalog.first { LocalAnswers.question(for: $0).localizedCaseInsensitiveCompare(term) == .orderedSame }
     }
 
     var body: some View {
@@ -104,7 +102,7 @@ struct SearchView: View {
         if seed == nil { AnswerPreference() }
         if seed == nil && term.isEmpty && summary.isEmpty {
             if let show = app.catalog.featured.first {
-                suggestion(question(for: show), icon: "bubble.left.and.bubble.right")
+                suggestion(LocalAnswers.question(for: show), icon: "bubble.left.and.bubble.right")
             }
             suggestion("Build a 90-minute mix", icon: "timer")
             Text("Find a show, creator, guest or phrase in cached episodes, notes and approved discussion excerpts.")

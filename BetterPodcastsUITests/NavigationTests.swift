@@ -339,6 +339,40 @@ final class AnswerSettingsTests: XCTestCase {
         XCTAssertFalse(app.buttons["Cancel answer"].exists)
     }
 
+    func testRepeatSummaryAndClearDuringLocalPlayback() {
+        let app = openDiscover(model: "extract")
+        app.buttons["show.1050462261"].tap()
+        tap(app.buttons["Download episode"].firstMatch, in: app)
+        XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 6))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        tap(app.buttons["Play Morning ferry"], in: app)
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 6))
+        showQuestion(app)
+        toggle(app, on: true)
+        let selected = app.buttons["source.post.50877348"]
+        for _ in 0..<2 {
+            tap(app.buttons["Ask on this device"], in: app)
+            XCTAssertTrue(app.staticTexts["Selected one local excerpt. Open it to check the context."].waitForExistence(timeout: 5))
+            XCTAssertTrue(selected.label.contains("On-device selection"))
+            XCTAssertTrue(app.buttons["Read discussion"].exists)
+        }
+        capture("Repeated selection and mini player")
+        mini.tap()
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["Player play or pause"].label, "Pause")
+        XCTAssertNotEqual(app.staticTexts["Elapsed time"].label, "0:00")
+        capture("Playback after repeat · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        app.buttons["Close player"].tap()
+        app.buttons["Discover"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Settings"].tap()
+        tap(app.buttons["Clear summaries"], in: app)
+        XCTAssertTrue(app.staticTexts["Summaries cleared."].waitForExistence(timeout: 5))
+        capture("Cleared discussion summaries")
+    }
+
     func testBothSwitchesCancelLateAnswerAndPersistOptOut() {
         let app = openDiscover(model: "delayed")
         app.buttons["Settings"].tap()
@@ -391,6 +425,11 @@ final class AnswerSettingsTests: XCTestCase {
 
     func testDisabledIntelligenceAtLargeText() {
         let app = openDiscover(largeText: true, model: "disabled")
+        app.buttons["Settings"].tap()
+        tap(app.buttons["Clear summaries"], in: app)
+        XCTAssertTrue(app.staticTexts["Summaries cleared."].waitForExistence(timeout: 5))
+        capture("Clear summaries at accessibility large")
+        app.buttons["Done"].tap()
         app.buttons["Search"].firstMatch.tap()
         toggle(app, on: true)
         XCTAssertTrue(app.staticTexts["Turn on Apple Intelligence in Settings, then check again."].exists)

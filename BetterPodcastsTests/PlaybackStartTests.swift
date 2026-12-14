@@ -426,11 +426,14 @@ final class PlayerControlTests: XCTestCase {
     }
 
     @MainActor
-    private final class Clock {
+    final class Clock {
         private var wake: CheckedContinuation<Void, Never>?
+        private let expected: Duration
+
+        init(expected: Duration = .seconds(300)) { self.expected = expected }
 
         func sleep(_ duration: Duration) async {
-            XCTAssertEqual(duration, .seconds(300))
+            XCTAssertEqual(duration, expected)
             await withCheckedContinuation { wake = $0 }
         }
 
