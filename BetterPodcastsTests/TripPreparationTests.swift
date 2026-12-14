@@ -12,15 +12,6 @@ final class TripPreparationTests: XCTestCase {
                                  published: nil, duration: 0)
     private let queue = DownloadManifest.Pin.playlist("queue")
 
-    private func services(_ mode: String = "normal") -> AppServices {
-        let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_DOWNLOAD": mode])
-        addTeardownBlock {
-            if let url = services.databaseURL { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            services.preferences.removePersistentDomain(forName: services.sessionID)
-        }
-        return services
-    }
-
     private func open(_ services: AppServices, free: Int64 = 500_000_000) async -> AppModel {
         let model = AppModel(services: services, now: { Date(timeIntervalSince1970: 123) }, capacity: { free })
         await model.load()
@@ -29,7 +20,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     func testDuplicateMembershipAndManualCopySurviveEitherListAndReopen() async throws {
-        let services = services()
+        let services = offlineServices()
         do {
             let app = await open(services)
             app.download(first)
@@ -55,7 +46,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     func testEditsChangeWindowCancelAndRelaunchWithSharedTask() async throws {
-        let services = services("hanging")
+        let services = offlineServices(download: "hanging")
         let show = DownloadManifest.Pin.show(first.showID)
         do {
             let app = await open(services)
@@ -95,7 +86,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     func testVerifiedCountsBytesTimeSpeedAndMissingFile() async throws {
-        let app = await open(services())
+        let app = await open(offlineServices())
         app.enqueue(first, next: false)
         app.enqueue(second, next: false)
         await app.prepareTrip(queue, episodes: [first, second])
@@ -120,7 +111,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     func testLowStorageAndOfflineRestoreBeforePartialFailureAndRetry() async throws {
-        let services = services("partial")
+        let services = offlineServices(download: "partial")
         let items = [first, second]
         do {
             let app = await open(services, free: 10)
@@ -158,7 +149,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     func testInterruptedLastUnpinRepairsManifestBeforeResume() async throws {
-        let services = services()
+        let services = offlineServices()
         do {
             let app = await open(services)
             app.download(first)
@@ -186,13 +177,41 @@ final class TripPreparationTests: XCTestCase {
         }
     }
 
+    func testPlayNextAndPlayLastRetainPreparedAudioThroughReopen() async throws {
+        let services = offlineServices()
+        let file: URL
+        do {
+            let app = await open(services)
+            app.enqueue(first, next: false)
+            app.enqueue(second, next: false)
+            await app.prepareTrip(queue, episodes: [first, second])
+            file = try XCTUnwrap(app.downloads.localURL(for: second))
+            app.setOffline(true)
+            try await waitUntilOffline(app)
+            for next in [true, false] {
+                app.enqueue(second, next: next)
+                await app.checkpoint()
+                XCTAssertEqual(app.library.queue.episodeIDs, next ? [second.id, first.id] : [first.id, second.id])
+                XCTAssertEqual(app.downloads.manifest[second.id]?.pins, [queue])
+                XCTAssertEqual(app.downloads.localURL(for: second), file)
+            }
+        }
+        let restored = await open(services)
+        XCTAssertEqual(restored.library.queue.episodeIDs, [first.id, second.id])
+        XCTAssertEqual(restored.library.trip(queue)?.episodeIDs, [first.id, second.id])
+        XCTAssertEqual(restored.downloads.manifest[second.id]?.pins, [queue])
+        XCTAssertEqual(restored.downloads.localURL(for: second), file)
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 2)
+    }
+
     func testAdvancingQueueKeepsCurrentAudioDuringStrictPlayback() async throws {
-        let services = services()
+        let services = offlineServices()
         let app = await open(services)
         app.enqueue(first, next: false)
         await app.prepareTrip(queue, episodes: [first])
         app.setOffline(true)
         app.playNext()
+        try await waitForPlayback(app.player)
         await app.checkpoint()
         XCTAssertEqual(app.library.queue.episodeIDs, [])
         XCTAssertEqual(app.player.episode?.id, first.id)

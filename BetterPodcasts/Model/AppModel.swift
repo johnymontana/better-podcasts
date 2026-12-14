@@ -417,9 +417,10 @@ final class AppModel {
 
     func enqueue(_ episode: Episode, next: Bool) {
         library.remember(episode)
-        library.queue.episodeIDs.removeAll { $0 == episode.id }
-        if next { library.queue.episodeIDs.insert(episode.id, at: 0) }
-        else { library.queue.episodeIDs.append(episode.id) }
+        // Publish only the final order so a move cannot release an existing queue pin.
+        var ids = library.queue.episodeIDs.filter { $0 != episode.id }
+        ids.insert(episode.id, at: next ? 0 : ids.endIndex)
+        library.queue.episodeIDs = ids
     }
 
     func playList(_ list: Playlist, shuffle: Bool = false) {
