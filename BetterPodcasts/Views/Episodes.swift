@@ -282,6 +282,7 @@ struct PlayButton: View {
     @Environment(AppModel.self) private var app
     let episode: Episode
     var prominent = false
+    var localOnly = false
 
     var body: some View {
         let current = app.player.episode?.id == episode.id
@@ -289,7 +290,7 @@ struct PlayButton: View {
         let playing = current && app.player.isPlaying
         let resume = (app.library.records[episode.id]?.resumeAt ?? 0) > 0
         let action = starting ? "Cancel" : playing ? "Pause" : resume ? "Resume" : "Play"
-        Button { app.toggle(episode) } label: {
+        Button { app.toggle(episode, localOnly: localOnly) } label: {
             HStack(spacing: 7) {
                 if starting || (current && app.player.isBuffering && app.player.startingID == nil) {
                     ProgressView().controlSize(.small)
@@ -388,6 +389,9 @@ struct EpisodeMenu: View {
                 Button { app.enqueue(episode, next: true) } label: { Label("Play Next", systemImage: "text.insert") }
                 Button { app.enqueue(episode, next: false) } label: { Label("Play Last", systemImage: "text.append") }
             }
+            NavigationLink(value: SimilarRoute(episode: episode)) {
+                Label("More like this", systemImage: "square.stack")
+            }
             Divider()
             Button { app.markPlayed(episode) } label: {
                 if record?.finished == true { Label("Mark Unplayed", systemImage: "circle") }
@@ -460,6 +464,13 @@ struct EpisodeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TranscriptSection(episode: episode)
                 if let show { DiscussionSource(show: show, episodeID: episode.id) }
+                NavigationLink(value: SimilarRoute(episode: episode)) {
+                    HStack {
+                        Text("More like this").font(.beach(.title2))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.headline).accessibilityHidden(true)
+                    }.frame(minHeight: 44).foregroundStyle(Color.lagoon)
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)

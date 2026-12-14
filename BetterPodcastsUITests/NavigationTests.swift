@@ -1836,3 +1836,94 @@ final class IntentPreviewTests: XCTestCase {
         XCTAssertTrue(preview.isEnabled)
     }
 }
+
+@MainActor
+final class SimilarityJourneyTests: XCTestCase {
+    private func disconnectedLibrary(largeText: Bool = false) -> XCUIApplication {
+        let app = openDiscover(largeText: largeText, feed: "normal", discussion: "pair", model: "disabled")
+        tap(app.buttons["show.173001861"], in: app)
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launch()
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        return app
+    }
+
+    private func verifiedHit(_ app: XCUIApplication) -> XCUIElement {
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Crossing the bay'")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("Audio on this device"))
+        XCTAssertTrue(hit.label.contains("2 people recommended both shows"))
+        XCTAssertFalse(app.buttons[ferry].exists)
+        return hit
+    }
+
+    func testEvidencePlaybackRemovalAndExplicitWidening() {
+        let app = disconnectedLibrary()
+        capture("Episode with More like this")
+        tap(app.buttons["More like this"], in: app)
+        let field = app.textFields["Filter similar episodes"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("crossing\n")
+        app.buttons["On this device"].firstMatch.tap()
+        app.buttons["topic.history"].tap()
+        app.buttons["Filters"].tap()
+        XCTAssertTrue(app.buttons["seed.show"].exists)
+        tapSwitch(app.switches["Require shared recommendation"].firstMatch)
+        tapSwitch(app.switches["Unfinished only"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].exists)
+        app.buttons["Done"].tap()
+        let hit = verifiedHit(app)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch, in: app)
+        tap(app.buttons["evidence.50876509"], in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "crossing")
+        let filters = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'History' AND label CONTAINS 'Also recommended with Acquired' AND label CONTAINS 'Unfinished only' AND label CONTAINS 'On this device'")).firstMatch
+        XCTAssertTrue(filters.exists)
+        capture("Returned to filtered suggestions")
+        tap(app.buttons["Play Crossing the bay"], in: app)
+        let pause = app.buttons["Pause Crossing the bay"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        pause.tap()
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        tap(app.buttons["Remove download"], in: app)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
+        app.buttons["Discover"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 6))
+        XCTAssertTrue(filters.exists)
+        XCTAssertFalse(hit.exists)
+        capture("Empty suggestions with restrictions intact")
+        tap(app.buttons["Search all results"], in: app)
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("Listing only"))
+        XCTAssertFalse(app.buttons["Play Crossing the bay"].exists)
+        tap(app.buttons["Filters"], in: app)
+        XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].exists)
+    }
+
+    func testSeedActionWithUnavailableModelAtLargeText() {
+        let app = disconnectedLibrary(largeText: true)
+        app.navigationBars.buttons["Episode options"].tap()
+        app.buttons["More like this"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["More like this"].waitForExistence(timeout: 5))
+        tapSwitch(app.switches["On this device"].firstMatch)
+        app.swipeUp()
+        let hit = verifiedHit(app)
+        XCTAssertFalse(hit.label.contains("semantic"))
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        XCTAssertTrue(app.buttons["Play Crossing the bay"].exists)
+        capture("Offline evidence at accessibility large")
+    }
+}

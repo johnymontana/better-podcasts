@@ -44,10 +44,16 @@ struct SearchRepository: Sendable {
         }
     }
 
+    struct SharedTopic: Sendable {
+        let origin: TopicEvidence
+        let inherited: Bool
+    }
+
     struct EpisodeHit: Identifiable, Sendable {
         let episode: Episode
         let snippet: String?
         var supporters: [DiscussionRepository.Supporter] = []
+        var sharedTopic: SharedTopic?
         var semantic: LibraryStore.EmbeddingHit?
         var keywordPassageID: String?
         var exactName = false
@@ -205,6 +211,7 @@ extension SearchRepository {
         var term = ""
         var topicIDs: Set<String> = []
         var seedShowID: String?
+        var seedEpisodeID: String?
         var requireShared = false
         var unfinished = false
         var maxMinutes: Int?
@@ -298,6 +305,9 @@ extension SearchRepository {
             if let show = query.showID {
                 filters = try "\(filters) AND p.id = \(show)"
             }
+            if let origin = query.seedEpisodeID {
+                filters = try "\(filters) AND e.id <> \(origin)"
+            }
             if query.localOnly {
                 filters = try "\(filters) AND e.downloaded = true \(files)"
             }
@@ -320,6 +330,22 @@ extension SearchRepository {
             case .graph: "shared DESC, id"
             case .combined: "shared DESC, score DESC, id"
             }
+            // Match any of the episode's effective topics independently of the
+            // listener's topic filter. Collapse multi-topic matches before paging.
+            var originTopics: [TopicEvidence] = []
+            var related: Statement = ""
+            var reason: Statement = ""
+            if let origin = query.seedEpisodeID {
+                originTopics = try EpisodeRepository.topics(for: origin, visibility: EpisodeRepository.isReadable, in: tx)
+                let ids = originTopics.map(\.topic.id)
+                related = try """
+                    WITH DISTINCT s, p, e, score
+                    \(EpisodeRepository.effectiveTopics)
+                    WITH s, p, e, score, inherited, min(CASE WHEN topic.id IN \(ids) THEN topic.id END) AS sharedTopic
+                    WHERE sharedTopic IS NOT NULL OR p.id IN \(Array(evidence.keys))
+                    """
+                reason = "sharedTopic, inherited,"
+            }
             var results: [EpisodeHit] = []
             var offset = 0
             let size = min(100, max(20, limit))
@@ -328,7 +354,8 @@ extension SearchRepository {
                 let rows = try tx.run("""
                     \(text)
                     \(listings)
-                    RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
+                    \(related)
+                    RETURN DISTINCT \(reason) \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
                            score, coalesce(\(votes)[p.id], 0) AS shared, e.id AS id
                     ORDER BY \(order) SKIP \(offset) LIMIT \(size)
                     """)
@@ -336,7 +363,12 @@ extension SearchRepository {
                     let episode = try row.decode(Episode.self, column: "entry")
                     guard query.accepts(episode, in: library) else { continue }
                     let snippet = indexed ? try SearchRepository.excerpt(row.get("notes"), matching: term) : nil
-                    results.append(EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? []))
+                    var hit = EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? [])
+                    if !originTopics.isEmpty, let id = try row.get("sharedTopic", as: String?.self),
+                       let origin = originTopics.first(where: { $0.topic.id == id }) {
+                        hit.sharedTopic = try SharedTopic(origin: origin, inherited: row.get("inherited"))
+                    }
+                    results.append(hit)
                     if results.count == limit { break }
                 }
                 if rows.count < size { break }

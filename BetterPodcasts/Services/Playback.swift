@@ -99,7 +99,7 @@ final class Playback {
 
     @discardableResult
     func start(_ episode: Episode, show: Podcast, localURL: URL?, from: Double,
-               autoplay: Bool = true, id: UUID = UUID()) -> Bool {
+               autoplay: Bool = true, id: UUID = UUID(), localOnly: Bool = false) -> Bool {
         cancelStart()
         let length = episode.duration.isFinite ? max(0, episode.duration) : 0
         let offset = from.isFinite && (length == 0 || from < length) ? max(0, from) : 0
@@ -122,6 +122,10 @@ final class Playback {
         let source = availableFile(localURL)
         guard source != nil || services.policy.allowsNetwork else {
             onStart?(id, .missing)
+            return false
+        }
+        if source == nil && localOnly {
+            reportFailure(id, "Download the episode again to play it on this device.")
             return false
         }
         var url = source ?? episode.audioURL

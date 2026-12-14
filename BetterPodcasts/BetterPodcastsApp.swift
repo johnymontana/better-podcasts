@@ -125,6 +125,9 @@ extension View {
         .navigationDestination(for: TranscriptRoute.self) { route in
             TranscriptReader(episode: route.episode)
         }
+        .navigationDestination(for: SimilarRoute.self) { route in
+            SearchView(seed: route.episode)
+        }
         .navigationDestination(for: GuestRoute.self) { route in
             GuestsView(person: route.id, topicID: route.topicID)
         }

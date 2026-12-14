@@ -205,6 +205,31 @@ final class AppModel {
         return try await episodes.guestDirectory(topicID: topicID)
     }
 
+    // One coordinator per presented search. A suggestion list can itself open
+    // another list or coexist with a different request on the Search tab.
+    @MainActor final class RankedSearch {
+        typealias Hits = [SearchRepository.EpisodeHit]
+        private var request: Task<Hits, Error>?
+
+        func run(_ query: SearchRepository.Query,
+                 fetch: @escaping @MainActor (SearchRepository.Query) async throws -> Hits) async throws -> Hits {
+            try Task.checkCancellation()
+            request?.cancel()
+            var bounded = query
+            bounded.term = query.searchTerm
+            let next = Task { try await fetch(bounded) }
+            request = next
+            defer { if request == next { request = nil } }
+            return try await withTaskCancellationHandler {
+                let result = await next.result
+                guard request == next, !Task.isCancelled else { throw CancellationError() }
+                return try result.get()
+            } onCancel: {
+                next.cancel()
+            }
+        }
+    }
+
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false
@@ -347,6 +372,7 @@ final class AppModel {
         let id = UUID()
         let episode: Episode
         let remaining: [String]?
+        var localOnly = false
     }
 
     private(set) var pendingStart: PlaybackRequest?
@@ -354,16 +380,16 @@ final class AppModel {
     private(set) var playbackError: String?
 
     @discardableResult
-    func play(_ episode: Episode, remaining: [String]? = nil) -> Bool {
+    func play(_ episode: Episode, remaining: [String]? = nil, localOnly: Bool = false) -> Bool {
         guard let show = shows[episode.showID] else { return false }
         cancelLatest()
         dismissPlaybackFailure()
-        let request = PlaybackRequest(episode: episode, remaining: remaining)
+        let request = PlaybackRequest(episode: episode, remaining: remaining, localOnly: localOnly)
         pendingStart = request
         let position = player.episode?.id == episode.id && library.currentID == episode.id
             ? player.position : library.records[episode.id]?.resumeAt ?? 0
         return player.start(episode, show: show, localURL: downloads.localURL(for: episode),
-                            from: position, id: request.id)
+                            from: position, id: request.id, localOnly: localOnly)
     }
 
     private func handleStart(_ id: UUID, _ result: Playback.StartResult) {
@@ -396,7 +422,7 @@ final class AppModel {
 
     func retryPlayback() {
         guard let request = failedStart else { return }
-        play(request.episode, remaining: request.remaining)
+        play(request.episode, remaining: request.remaining, localOnly: request.localOnly)
     }
 
     var canSkipFailure: Bool {
@@ -417,14 +443,14 @@ final class AppModel {
         }
     }
 
-    func toggle(_ episode: Episode) {
+    func toggle(_ episode: Episode, localOnly: Bool = false) {
         if player.startingID == episode.id {
             player.cancelStart()
-        } else if player.episode?.id == episode.id {
+        } else if player.episode?.id == episode.id && (player.isPlaying || !localOnly) {
             cancelLatest()
             player.toggle()
         } else {
-            play(episode)
+            play(episode, localOnly: localOnly)
         }
     }
 

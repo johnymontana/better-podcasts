@@ -144,9 +144,15 @@ extension EpisodeRepository {
         """
 
     func topics(for episodeID: String) async throws -> [TopicEvidence] {
-        let rows = try await store.db.read("""
+        try await store.db.read { tx in
+            try Self.topics(for: episodeID, visibility: Self.isListed, in: tx)
+        }
+    }
+
+    static func topics(for episodeID: String, visibility: Statement, in tx: Transaction) throws -> [TopicEvidence] {
+        let rows = try tx.run("""
             MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: \(episodeID)})
-            WHERE p.catalog = s.catalog AND \(Self.isListed)
+            WHERE p.catalog = s.catalog AND \(visibility)
             \(Self.effectiveTopics)
             WHERE topic IS NOT NULL RETURN topic, source, inherited ORDER BY topic.id
             """)
