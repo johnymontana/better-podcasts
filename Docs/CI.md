@@ -272,7 +272,58 @@ Require both suites to run and zero failures. Compare the
    and Reduce Motion, check selected topic, result type, audio state and Back
    on disconnected hardware in [#18](https://github.com/johnymontana/better-podcasts/issues/18).
    The [December snapshot](../Data/Discussion/README.md) has no approved text.
-   The shared audio filter belongs to [#40](https://github.com/johnymontana/better-podcasts/issues/40).
+
+## Manual episode filters
+
+For [3H](https://github.com/johnymontana/better-podcasts/issues/40) run the
+[production command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/SearchEligibilityTests -only-testing:BetterPodcastsUITests/ManualFilterTests`.
+Require tests in both suites and zero failures. Compare the
+[Search mock](../DesignSpike/Previews/search.png) on iPhone and iPad.
+
+1. Start with fresh [fixtures](#isolated-player-tests), `BP_TEST_DISCUSSION=pair`
+   and normal feeds. Open Hardcore History and download Crossing the bay.
+   Relaunch the same library with `BP_TEST_FEED=offline`.
+2. **[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea)** — Select
+   On this device in Discover, then in the show. Check that only the downloaded
+   episode appears. Search for **crossing**, select On this device and History.
+   In Filters select Acquired, require a shared recommendation, choose
+   unfinished episodes and set a 30-minute limit.
+3. **[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn)** — Check
+   the time at the current speed. Expand See who recommended both and open
+   item 50876509. Leave that screen open and remove the download from Offline.
+   Return to Search and go back. Expect no match with the phrase and filters
+   intact. Check both Discover and the show again.
+4. **[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline)** — Repeat
+   with a new library, enabling Offline mode before relaunch. Leave normal feeds
+   available and set `BP_TEST_REQUEST_COUNTS=1`. From the miss choose Search all
+   results and open the listing, notes and discussion. Expect no stream or
+   download action and Offline mode still enabled. Reopen Filters and check
+   zero fixture dispatches and blocked attempts. Repeat on connected and
+   disconnected hardware with network measurement, large text, dark appearance,
+   VoiceOver and Reduce Motion in [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+
+### Eligibility corpus v1
+
+The [synthetic corpus](../BetterPodcastsTests/SearchEligibilityTests.swift)
+uses [the pair](#shared-recommendations) with item 12 retracted. The same-post
+supporter remains. Item 11 also criticizes 99% Invisible. Episode rows have
+a stable ID, show ID, title, notes, duration in seconds, elapsed seconds,
+finished flag and file state. Only `a-stale` has its verified clip deleted.
+Only `b-finished` is complete. Only `c-critic` belongs to 99% Invisible. All
+others belong to Hardcore History. Durations are 180 seconds except for
+`d-unknown` (zero). Only `e-partial` and `f-partial` have 60 seconds elapsed.
+
+For [#19](https://github.com/johnymontana/better-podcasts/issues/19), reuse
+`SearchRepository.ranked(_:mode:library:downloads:limit:)` under
+[ADR-0015](adr/0015-episode-eligibility.md). Record the query, topic IDs,
+seed ID, required shared endorsement, unfinished flag, per-episode minutes,
+local scope, speed and expected eligible IDs independently. With **ferry**,
+History and Arts, required Acquired endorsement, unfinished verified downloads
+and one minute each, expect no IDs at 1× and both partials at 2×. Keyword orders
+by text score, graph by distinct shared authors and combined by author count
+then text score. All break ties by ascending ID. These are eligibility checks.
+Independent relevance grading belongs to #19.
 
 For [2E · #12](https://github.com/johnymontana/better-podcasts/issues/12), see the
 [offline discovery checks](DiscoveryChecks.md) for the golden revisions, per-PR

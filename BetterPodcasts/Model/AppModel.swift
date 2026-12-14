@@ -71,6 +71,16 @@ final class AppModel {
         await policy.confirmOffline()
     }
 
+    var verifiedEpisodes: [Episode] {
+        library.records.values.compactMap { record in
+            downloads.localURL(for: record.episode) == nil ? nil : record.episode
+        }.sorted {
+            let lhs = $0.published ?? .distantPast
+            let rhs = $1.published ?? .distantPast
+            return lhs == rhs ? $0.id < $1.id : lhs > rhs
+        }
+    }
+
     func topic(for show: Podcast) -> Topic? {
         store?.taxonomy.topic(named: show.category)
     }

@@ -8,6 +8,7 @@ struct BrowseView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var topicID: String?
     @State private var settings = false
+    @State private var localOnly = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -41,6 +42,7 @@ struct BrowseView: View {
                         section("New episodes") {
                             TopicMenu(topicID: $topicID, subject: "episodes")
                         }
+                        AvailabilityPicker(localOnly: $localOnly)
                         if let message = app.snapshotError {
                             Text(message).font(.subheadline)
                             Button("Try again") { Task { await app.prepareSnapshot() } }
@@ -52,7 +54,9 @@ struct BrowseView: View {
                             ProgressView("Preparing episode listings…")
                         }
                         if app.snapshot != nil || !app.preparingSnapshot {
-                            NewEpisodes(topicID: $topicID)
+                            let verified = localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil
+                            NewEpisodes(topicID: $topicID, localOnly: $localOnly, verified: verified)
+                                .id(verified)
                                 .id(topicID).id(app.snapshot?.id).id(app.feedRevision)
                         }
                     }.padding(.horizontal, inset)
@@ -83,6 +87,8 @@ struct BrowseView: View {
 private struct NewEpisodes: View {
     @Environment(AppModel.self) private var app
     @Binding var topicID: String?
+    @Binding var localOnly: Bool
+    let verified: Set<String>?
     @State private var episodes: [Episode] = []
     @State private var next: EpisodeRepository.Cursor?
     @State private var loading = true
@@ -103,11 +109,11 @@ private struct NewEpisodes: View {
                 Button("More episodes") { loading = true }.frame(minHeight: 44)
             } else if episodes.isEmpty {
                 ContentUnavailableView {
-                    Label(topicID == nil ? "No cached episodes" : "No episodes match", systemImage: "tray")
+                    Label(localOnly ? "No matching downloads" : topicID == nil ? "No cached episodes" : "No episodes match", systemImage: "tray")
                 } description: {
-                    if topicID == nil { Text("Open a show to check its publisher’s feed.") }
+                    if !localOnly && topicID == nil { Text("Open a show to check its publisher’s feed.") }
                 } actions: {
-                    if topicID != nil { Button("Show all episodes") { topicID = nil } }
+                    if localOnly || topicID != nil { Button("Show all episodes") { topicID = nil; localOnly = false } }
                 }
             }
         }
@@ -116,7 +122,7 @@ private struct NewEpisodes: View {
     private func load() async {
         guard let repository = app.episodes else { return }
         do {
-            let page = try await repository.discover(topicID: topicID, after: next)
+            let page = try await repository.discover(topicID: topicID, verified: verified, after: next)
             guard !Task.isCancelled else { return }
             episodes += page.episodes
             next = page.next

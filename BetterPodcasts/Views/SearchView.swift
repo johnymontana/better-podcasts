@@ -2,23 +2,47 @@ import SwiftUI
 
 struct SearchView: View {
     @Environment(AppModel.self) private var app
-    @State private var query = ""
-    @State private var topicID: String?
+    @State private var query = SearchRepository.Query()
+    @State private var editing = false
 
-    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var summary: String {
+        var labels = query.topicIDs.sorted().map { id in
+            app.selectableTopics.first(where: { $0.id == id })?.label ?? "Topic unavailable"
+        }
+        if let seed = query.seedShowID, let name = app.shows[seed]?.title {
+            labels.append(query.requireShared ? "Also recommended with \(name)" : "Prefer recommendations with \(name)")
+        }
+        if query.unfinished { labels.append("Unfinished only") }
+        if let minutes = query.maxMinutes { labels.append("Up to \(minutes) min each at \(app.library.rate.formatted())×") }
+        if query.localOnly { labels.append("On this device") }
+        return labels.joined(separator: " · ")
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PostcardTitle(title: "Search")
-                SearchField(text: $query, prompt: "Shows, episodes, comments")
+                SearchField(text: $query.term, prompt: "Shows, episodes, comments")
+                AvailabilityPicker(localOnly: $query.localOnly)
                 topics
-                if term.isEmpty {
+                HStack {
+                    Button { editing = true } label: {
+                        Label("Filters", systemImage: "slider.horizontal.3")
+                    }
+                    Spacer()
+                    if !summary.isEmpty {
+                        Button("Clear filters") { query = .init(term: query.term) }
+                    }
+                }
+                .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                if !summary.isEmpty {
+                    Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
+                } else if query.term.isEmpty {
                     Text("Find a show, creator or phrase in cached episodes, notes and approved discussion excerpts.")
                         .font(.subheadline).foregroundStyle(Color.mutedInk)
                 }
-                SearchResults(term: term, topicID: $topicID)
-                    .id(term).id(topicID).id(app.snapshot?.id).id(app.feedRevision)
+                SearchResults(query: $query)
+                    .id(query).id(app.snapshot?.id).id(app.feedRevision)
                     .id(app.discussionRevision).id(app.search != nil)
             }
             .padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity)
@@ -27,6 +51,7 @@ struct SearchView: View {
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $editing) { EpisodeFilters(query: $query) }
     }
 
     private var topics: some View {
@@ -34,8 +59,8 @@ struct SearchView: View {
             HStack(spacing: 10) {
                 chip(nil, "All topics")
                 ForEach(app.selectableTopics) { chip($0.id, $0.label) }
-                if let topicID, !app.selectableTopics.contains(where: { $0.id == topicID }) {
-                    chip(topicID, "Topic unavailable")
+                ForEach(query.topicIDs.subtracting(app.selectableTopics.map(\.id)).sorted(), id: \.self) { id in
+                    chip(id, "Topic unavailable")
                 }
             }
         }
@@ -43,8 +68,12 @@ struct SearchView: View {
     }
 
     private func chip(_ id: String?, _ label: String) -> some View {
-        let selected = topicID == id
-        return Button { topicID = selected ? nil : id } label: {
+        let selected = id.map(query.topicIDs.contains) ?? query.topicIDs.isEmpty
+        return Button {
+            if let id {
+                if selected { query.topicIDs.remove(id) } else { query.topicIDs.insert(id) }
+            } else { query.topicIDs.removeAll() }
+        } label: {
             HStack(spacing: 6) {
                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                 Text(label)
@@ -59,15 +88,96 @@ struct SearchView: View {
     }
 }
 
+struct AvailabilityPicker: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Binding var localOnly: Bool
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Toggle("On this device", isOn: $localOnly).tint(Color.lagoon)
+        } else {
+            Picker("Availability", selection: $localOnly) {
+                Text("All results").tag(false)
+                Text("On this device").tag(true)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+private struct EpisodeFilters: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Binding var query: SearchRepository.Query
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Seed show", selection: $query.seedShowID) {
+                        Text("None").tag(String?.none)
+                        ForEach(app.catalog) { show in Text(show.title).tag(Optional(show.id)) }
+                    }
+                    .pickerStyle(.navigationLink)
+                    .accessibilityIdentifier("seed.show")
+                    .onChange(of: query.seedShowID) { if query.seedShowID == nil { query.requireShared = false } }
+                    Toggle("Require shared recommendation", isOn: $query.requireShared)
+                        .disabled(query.seedShowID == nil)
+                } header: {
+                    Text("Hacker News")
+                } footer: {
+                    Text("Choose a show to favor others recommended by the same people. Require a match to exclude shows without a shared recommendation.")
+                }
+                Section {
+                    Toggle("Unfinished only", isOn: $query.unfinished)
+                    Toggle("Limit time per episode", isOn: Binding(
+                        get: { query.maxMinutes != nil }, set: { query.maxMinutes = $0 ? 30 : nil }))
+                    if let minutes = query.maxMinutes {
+                        Stepper("\(minutes) min at \(app.library.rate.formatted())×", value: Binding(
+                            get: { minutes }, set: { query.maxMinutes = $0 }), in: 1...360)
+                    }
+                } footer: {
+                    Text("Time limits use remaining audio at your playback speed and exclude episodes of unknown length.")
+                }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["BP_TEST_REQUEST_COUNTS"] == "1",
+                   let fixtures = AppServices.current.fixtures {
+                    Text("Fixture requests \(fixtures.dispatched.values.reduce(0, +)), blocked \(fixtures.blocked.values.reduce(0, +))")
+                }
+                #endif
+            }
+            .tint(Color.lagoon)
+            .navigationTitle("Episode filters").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
 private struct SearchResults: View {
     @Environment(AppModel.self) private var app
-    let term: String
-    @Binding var topicID: String?
+    @Environment(\.scenePhase) private var phase
+    @Binding var query: SearchRepository.Query
+    private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var topicID: String? { query.topicIDs.first }
+    private var episodeOnly: Bool {
+        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil
+            || query.topicIDs.count > 1 || (term.isEmpty && topicID != nil)
+    }
+    @State private var request = 0
+    @State private var hasMore = false
+    @State private var size = 20
     @State private var page = SearchRepository.Page()
     @State private var loading = true
     @State private var failed = false
 
+    private func reload() {
+        failed = false
+        loading = true
+        request += 1
+    }
+
     private var shows: [Podcast] {
+        if episodeOnly { return [] }
         if !term.isEmpty, app.search != nil, page.next != nil || !(loading || failed) { return page.shows }
         // The small catalog is available even during first-run indexing.
         return app.catalog.filter {
@@ -90,7 +200,15 @@ private struct SearchResults: View {
             }
             if !page.episodes.isEmpty {
                 heading("Episodes")
-                ForEach(page.episodes) { hit in episode(hit) }
+                ForEach(page.episodes) { hit in
+                    if !query.localOnly || app.downloads.localURL(for: hit.episode) != nil {
+                        episode(hit)
+                        if let seed = query.seedShowID, let show = app.shows[seed],
+                           let other = app.shows[hit.episode.showID], !hit.supporters.isEmpty {
+                            SupporterEvidence(show: show, other: other, supporters: hit.supporters)
+                        }
+                    }
+                }
             }
             if !page.comments.isEmpty, app.discussion != nil {
                 heading("Discussion matches")
@@ -111,26 +229,41 @@ private struct SearchResults: View {
             if app.searchFailed || failed {
                 Button("Full search unavailable. Try again") {
                     if app.searchFailed { Task { await app.prepareSearch() } }
-                    else { failed = false; loading = true }
+                    else { reload() }
                 }
-            } else if !term.isEmpty && (loading || app.search == nil) {
+            } else if (episodeOnly || !term.isEmpty) && (loading || app.search == nil) {
                 ProgressView(app.search == nil ? "Preparing search…" : "Searching…")
-            } else if page.next != nil {
-                Button("More results") { loading = true }.frame(minHeight: 44)
+            } else if page.next != nil || hasMore {
+                Button("More results") {
+                    if episodeOnly { size += 20 }
+                    reload()
+                }.frame(minHeight: 44)
             } else if matches.isEmpty && page.episodes.isEmpty && page.comments.isEmpty {
                 ContentUnavailableView {
                     Label("No matches", systemImage: "magnifyingglass")
                 } description: {
-                    Text("Try a show name or a shorter phrase.")
+                    Text(episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
                 } actions: {
-                    if topicID != nil { Button("Clear topic") { topicID = nil } }
+                    if topicID != nil { Button("Clear topic") { query.topicIDs.removeAll() } }
+                    if query.localOnly { Button("Search all results") { query.localOnly = false } }
                 }
             }
         }
-        .task(id: loading) {
-            guard loading, !term.isEmpty, let repository = app.search else { return }
+        .onChange(of: phase) { if phase == .active && query.localOnly { reload() } }
+        .onChange(of: app.library) { if episodeOnly { reload() } }
+        .task(id: request) {
+            guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
             do {
-                if page.next == nil { try await Task.sleep(for: .milliseconds(160)) }
+                if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+                if episodeOnly {
+                    let hits = try await repository.ranked(query, library: app.library,
+                                                           downloads: app.downloads, limit: size + 1)
+                    try Task.checkCancellation()
+                    page.episodes = Array(hits.prefix(size))
+                    hasMore = hits.count > size
+                    loading = false
+                    return
+                }
                 let result = try await repository.search(term, topicID: topicID, after: page.next)
                 try Task.checkCancellation()
                 page.shows += result.shows
@@ -162,6 +295,7 @@ private struct SearchResults: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.title).font(.headline)
                     if let show = app.shows[item.showID] { Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                    EpisodeFacts(episode: item).font(.caption)
                     if let snippet = hit.snippet { Text(snippet).font(.subheadline) }
                     Label(local ? "Audio on this device" : "Listing only", systemImage: local ? "checkmark.circle" : "doc.text")
                         .font(.footnote.weight(.medium)).foregroundStyle(local ? Color.lagoon : Color.mutedInk)

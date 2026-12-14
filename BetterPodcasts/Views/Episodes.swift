@@ -19,6 +19,7 @@ struct ShowView: View {
     @State private var query = ""
     @State private var oldestFirst = false
     @State private var unplayed = false
+    @State private var localOnly = false
     @State private var loading = false
     @State private var failure: String?
     @State private var source: String?
@@ -29,7 +30,7 @@ struct ShowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var results: [Episode] {
-        var matches = episodes
+        var matches = localOnly ? app.verifiedEpisodes.filter { $0.showID == show.id } : episodes
         if unplayed { matches.removeAll { app.library.records[$0.id]?.finished == true } }
         if !query.isEmpty { matches = matches.filter { $0.title.localizedStandardContains(query) } }
         if oldestFirst { matches.reverse() }
@@ -79,7 +80,7 @@ struct ShowView: View {
                 }
                 if app.preparingSnapshot && app.snapshot == nil {
                     ProgressView("Preparing episode listings…")
-                } else if episodes.isEmpty && source == nil {
+                } else if !localOnly && episodes.isEmpty && source == nil {
                     ContentUnavailableView("No cached episodes", systemImage: "tray",
                         description: Text("Connect to the internet to check this publisher’s feed."))
                 }
@@ -95,14 +96,15 @@ struct ShowView: View {
                         Button("Try again") { _ = startManualRefresh() }
                     }
                 }
-                if !episodes.isEmpty {
+                AvailabilityPicker(localOnly: $localOnly)
+                if !episodes.isEmpty || localOnly {
                     SearchField(text: $query, prompt: "Search episodes")
                     let matches = results
                     if matches.isEmpty {
                         ContentUnavailableView {
-                            Label("No matching episodes", systemImage: "magnifyingglass")
+                            Label(localOnly ? "No matching downloads" : "No matching episodes", systemImage: "magnifyingglass")
                         } actions: {
-                            Button("Show all episodes") { query = ""; unplayed = false }
+                            Button("Show all episodes") { query = ""; unplayed = false; localOnly = false }
                         }
                     }
                     LazyVStack(spacing: 0) {
@@ -111,7 +113,7 @@ struct ShowView: View {
                             Divider().padding(.vertical, 16)
                         }
                     }
-                    if let next {
+                    if !localOnly, let next {
                         Button("More episodes") { Task { await loadMore(after: next) } }
                     }
                 }
@@ -209,7 +211,7 @@ struct ShowView: View {
     }
 }
 
-private struct EpisodeFacts: View {
+struct EpisodeFacts: View {
     @Environment(AppModel.self) private var app
     let episode: Episode
 
@@ -218,14 +220,10 @@ private struct EpisodeFacts: View {
     }
 
     var body: some View {
-        let record = app.library.records[episode.id]
-        let observed = record?.duration ?? 0
-        let duration = observed > 0 ? observed : episode.duration
-        let elapsed = record?.resumeAt ?? 0
+        let seconds = SearchRepository.remainingSeconds(episode, in: app.library)
         let date = episode.published?.formatted(date: .abbreviated, time: .omitted) ?? "Date unknown"
-        let length = duration > 0 ? time(duration) : "Duration unknown"
-        let remaining = elapsed > 0 && duration > elapsed ? " · \(time(duration - elapsed)) left" : ""
-        Text("\(date) · \(length)\(remaining)")
+        let length = seconds.map { "\(time($0)) left at \(app.library.rate.formatted())×" } ?? "Duration unknown"
+        Text("\(date) · \(length)")
             .monospacedDigit().foregroundStyle(Color.mutedInk)
     }
 }
@@ -442,12 +440,19 @@ struct EpisodeView: View {
                 }.font(.subheadline).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
-                    PlayButton(episode: episode, prominent: true)
+                    let playable = app.policy.allowsNetwork || app.downloads.localURL(for: episode) != nil
+                    if playable || app.player.episode?.id == episode.id && app.player.isPlaying {
+                        PlayButton(episode: episode, prominent: true)
+                    } else {
+                        Text("Offline mode · Audio unavailable").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    }
                     HStack(spacing: 10) {
                         Button { app.bookmark(episode) } label: {
                             CircleIcon(name: saved ? "bookmark.fill" : "bookmark")
                         }.accessibilityLabel(saved ? "Remove from Saved" : "Save Episode")
-                        DownloadButton(episode: episode).background(Color.seaGlass, in: Circle())
+                        if playable || app.downloads.progress(for: episode) != nil {
+                            DownloadButton(episode: episode).background(Color.seaGlass, in: Circle())
+                        }
                     }.foregroundStyle(Color.lagoon)
                 }
                 Text(episode.summary.isEmpty ? "No description available." : episode.summary)

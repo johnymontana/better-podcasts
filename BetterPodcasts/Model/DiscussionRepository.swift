@@ -200,9 +200,13 @@ struct DiscussionRepository: Sendable {
     }
 
     func recommendations(for showID: String) async throws -> [Recommendation] {
+        try await store.db.read { try Self.recommendations(for: showID, in: $0, offset: 0, limit: 10) }
+    }
+
+    static func recommendations(for showID: String, in tx: Transaction, offset: Int, limit: Int) throws -> [Recommendation] {
         // Only approved matches enter MENTIONS. Split the two MATCHes so a single
         // WROTE can support both shows, then gather the posts once per contributor.
-        let rows = try await store.db.read("""
+        let rows = try tx.run("""
             MATCH (s:Player), (seed:Podcast {id: \(showID)})<-[:MENTIONS {stance: 'positive'}]-
                   (a:Post)<-[:WROTE]-(u:HNUser)
             WHERE seed.catalog = s.catalog AND a.revision = s.discussion
@@ -217,7 +221,7 @@ struct DiscussionRepository: Sendable {
             WITH u, p, candidatePosts, collect(DISTINCT source) AS seedPosts ORDER BY u.id
             RETURN p.id AS id, count(DISTINCT u) AS total,
                    collect({id: u.id, seedPosts: seedPosts, candidatePosts: candidatePosts}) AS supporters
-            ORDER BY total DESC, id LIMIT 10
+            ORDER BY total DESC, id SKIP \(offset) LIMIT \(limit)
             """)
         return try rows.map { row in
             try Recommendation(id: row.get("id"), supporters: row.decode([Supporter].self, column: "supporters"))
