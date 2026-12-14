@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "captured": "2026-12-14",
+  "episodes": [
+    {
+      "id": "7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11",
+      "showID": "1050462261",
+      "title": "Morning ferry",
+      "summary": "",
+      "audioURL": "https://fixtures.invalid/clip.m4a",
+      "published": 1797163200,
+      "duration": 30
+    }
+  ]
+}

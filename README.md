@@ -35,13 +35,21 @@ The project and shared scheme are included. If you change the target structure, 
 
 [Catalog.json](BetterPodcasts/Resources/Catalog.json) is a curated snapshot of the December 14, 2026 discussion, including nested replies. Each record has a stable ID, display title, creator, manually assigned topic, artwork URL, feed URL, and a Hacker News post or comment ID. Public feeds and artwork were resolved using the Apple podcast directory and publisher sites. The featured order is editorial. The app has no open directory search or arbitrary feed import.
 
-The catalog omits ambiguous titles, video-only channels and shows without a verified public audio feed. Some publishers limit their free archives or use one feed for multiple seasons. New discussion comments require an updated catalog. New episodes come directly from publishers when a show opens. The first fetch of audio, episode listings and cover art needs connectivity. Previously downloaded episodes remain playable offline.
+The catalog omits ambiguous titles, video-only channels and shows without a verified public audio feed. Some publishers limit their free archives or use one feed for multiple seasons. New discussion comments require an updated catalog. Opening a show displays local listings before checking its publisher. A dated snapshot describes the listing. Only a completed local download earns the download checkmark. Cover art, publisher refresh and the first audio transfer need connectivity. If a refresh fails, you can still open cached episodes and retry.
 
 [LibraryStore.swift](BetterPodcasts/Model/LibraryStore.swift) uses the native Relate Swift package. The database lives in Application Support at `BetterPodcasts.rl`. A catalog hash controls upserts. Podcast nodes publish episode nodes, ordered playlist relationships reference those episodes, and a player node retains the current episode ID and speed. A reserved playlist stores the queue. The app commits edits transactionally and saves listening progress periodically, on seek, pause, episode changes and backgrounding.
 
 The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Discover. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
 
 The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The library reconciles download state against those files on startup. The artwork cache is disposable. No app account, server, or database service is required.
+
+## Cached episodes
+
+Debug builds include a [dated starter candidate](StarterCatalog/README.md). The first offline page becomes available when the final local import batch publishes the snapshot. Discover and existing Library entries remain available during preparation. An upgrade keeps the last complete snapshot visible while its replacement loads. An interruption resumes at the last committed offset. A show missing from the snapshot can still show episodes from your library. Otherwise the app explains how to check the feed.
+
+**Release builds exclude the candidate pending independent review.** On a fresh Release install, checking a publisher is still required for initial episode listings.
+
+Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](BetterPodcasts/Model/EpisodeRepository.swift) sharing the library database. Call `page(showID:after:limit:)` with the previous page’s `next` cursor. Restart from page one on `ExpiredCursor`. Use `latest(showID:)` for Play latest and `episode(id:)` for details. A successful feed refresh currently replaces the on-screen list. Durable publisher refresh belongs to [#6](https://github.com/johnymontana/better-podcasts/issues/6).
 
 ## Tests
 
@@ -57,6 +65,8 @@ of Rome and Acquired. They use muted audio and real network services. Verify loc
 controls, interruptions and suspended transfers on hardware.
 
 For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Discover.
+
+For work item 1E and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) / [L2](DesignSpike/UserStories.md#l2-prepare-and-play-offline), run the production test command in [AGENTS.md](AGENTS.md#build-and-verify) with `-only-testing:BetterPodcastsTests/EpisodeRepositoryTests -only-testing:BetterPodcastsUITests/CachedBrowseTests`. The store tests interrupt one-row batches, reopen the library and compare revisions, dates, IDs and ordered membership. For an on-screen check, launch with a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and `BP_TEST_FEED=hanging`. Open Discover → Acquired and download Morning ferry while the refresh indicator is visible. Relaunch with the same UUID and check the snapshot date and downloaded indicator. Set `BP_TEST_FEED=offline` and check Try again on Acquired and the empty 99% Invisible screen. Compare the [mock](DesignSpike/Previews/show.png) on phone and tablet. The shared On this device filter belongs to [#40](https://github.com/johnymontana/better-podcasts/issues/40).
 
 ## Contributing
 

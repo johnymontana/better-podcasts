@@ -14,6 +14,10 @@ final class AppModel {
     var error: String?
     var showingPlayer = false
     var fetchingLatest: String?
+    private(set) var episodes: EpisodeRepository?
+    private(set) var snapshot: EpisodeRepository.Revision?
+    private(set) var preparingSnapshot = false
+    private(set) var snapshotError: String?
 
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var saved = Library()
@@ -32,7 +36,11 @@ final class AppModel {
                                                         withIntermediateDirectories: true)
             }
             let database = try await LibraryStore.open(at: services.databaseURL)
-            let (podcasts, state) = try await database.load(catalog: Data(contentsOf: url))
+            let data = try await Self.catalogData(at: url)
+            let (podcasts, state) = try await database.load(catalog: data)
+            let repository = EpisodeRepository(store: database)
+            episodes = repository
+            snapshot = try await repository.publishedRevision()
             catalog = podcasts
             shows = Dictionary(uniqueKeysWithValues: (podcasts + state.retainedShows).map { ($0.id, $0) })
             saved = state
@@ -48,8 +56,26 @@ final class AppModel {
                              from: record.resumeAt, autoplay: false)
             }
             connectServices()
+            await prepareSnapshot()
         } catch {
             startupError = error.localizedDescription
+        }
+    }
+
+    @concurrent
+    private static func catalogData(at url: URL) async throws -> Data { try Data(contentsOf: url) }
+
+    func prepareSnapshot() async {
+        guard let episodes, !preparingSnapshot else { return }
+        preparingSnapshot = true
+        snapshotError = nil
+        defer { preparingSnapshot = false }
+        do {
+            guard let seed = try await EpisodeRepository.Seed.bundled() else { return }
+            try await episodes.importSeed(seed)
+            snapshot = try await episodes.publishedRevision()
+        } catch {
+            snapshotError = "Couldn’t update the local episode list. Try again."
         }
     }
 
@@ -140,6 +166,11 @@ final class AppModel {
         fetchingLatest = show.id
         latestRequest = Task {
             do {
+                if let local = try await episodes?.latest(showID: show.id) {
+                    try Task.checkCancellation()
+                    play(local)
+                    return
+                }
                 let episodes = try await FeedClient().episodes(for: show)
                 try Task.checkCancellation()
                 if let episode = episodes.first { play(episode) }

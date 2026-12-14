@@ -1,0 +1,185 @@
+import CryptoKit
+import Foundation
+import Relate
+
+struct EpisodeRepository: Sendable {
+    let store: LibraryStore
+
+    struct Seed: Sendable {
+        let revision: String
+        let captured: String
+        let episodes: [Episode]
+
+        init(data: Data, expectedHash: String) throws {
+            struct Document: Decodable {
+                let format: Int
+                let captured: String
+                let episodes: [Episode]
+            }
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            let document = try decoder.decode(Document.self, from: data)
+            guard hash == expectedHash, document.format == 1, document.captured.count == 10,
+                  ISO8601DateFormatter().date(from: document.captured + "T00:00:00Z") != nil,
+                  Set(document.episodes.map(\.id)).count == document.episodes.count
+            else { throw CocoaError(.fileReadCorruptFile) }
+            revision = hash
+            captured = document.captured
+            episodes = document.episodes
+        }
+
+        @concurrent
+        static func bundled(services: AppServices = .current) async throws -> Seed? {
+            struct Manifest: Decodable { let outputSHA256: String }
+            let prefix = services.catalogName == "Catalog" ? "Starter" : "FixtureStarter"
+            guard let catalog = Bundle.main.url(forResource: prefix + "Catalog", withExtension: "json"),
+                  let manifest = Bundle.main.url(forResource: prefix + "Manifest", withExtension: "json")
+            else { return nil }
+            let digest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))
+            return try Seed(data: Data(contentsOf: catalog), expectedHash: digest.outputSHA256)
+        }
+    }
+
+    struct Revision: Sendable, Equatable {
+        let id: String
+        let captured: String
+    }
+
+    struct Cursor: Sendable {
+        let revision: String
+        let showID: String
+        let published: Date?
+        let id: String
+    }
+
+    struct Page: Sendable {
+        let revision: Revision?
+        let episodes: [Episode]
+        let next: Cursor?
+    }
+
+    struct ExpiredCursor: LocalizedError {
+        var errorDescription: String? { "The episode list changed. Start again from the first page." }
+    }
+
+    private static func published(_ tx: Transaction) throws -> Revision? {
+        let rows = try tx.run("MATCH (s:Player) RETURN s.seed AS id, s.captured AS captured LIMIT 1")
+        guard let row = rows.first, let id = try row.get("id", as: String?.self) else { return nil }
+        return try Revision(id: id, captured: row.get("captured"))
+    }
+
+    func publishedRevision() async throws -> Revision? {
+        try await store.db.read { try Self.published($0) }
+    }
+
+    // New membership and metadata are invisible until the marker and final offset commit.
+    // Existing feed metadata wins over a generated label. A publisher update clears seedOwned.
+    func importBatch(_ seed: Seed, limit: Int) async throws -> Bool {
+        guard (1...256).contains(limit) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
+        return try await store.db.write { tx in
+            if let current = try Self.published(tx),
+               current.id == seed.revision || current.captured > seed.captured { return true }
+            guard let state = try tx.run("""
+                MATCH (s:Player) RETURN s.importing AS importing, s.nextOffset AS cursor LIMIT 1
+                """).first else { throw CocoaError(.fileReadCorruptFile) }
+            let same = try state.get("importing", as: String?.self) == seed.revision
+            let offset = same ? try state.get("cursor", as: Int.self) : 0
+            guard (0...seed.episodes.count).contains(offset) else { throw CocoaError(.fileReadCorruptFile) }
+            let batch = seed.episodes.dropFirst(offset).prefix(limit)
+            let end = offset + batch.count
+            let staged = try tx.run("""
+                UNWIND \(try CypherValue(encoding: Array(batch))) AS item
+                MATCH (p:Podcast {id: item.showID})
+                MERGE (e:Episode {id: item.id})
+                ON CREATE SET e += item, e.seedOwned = true
+                WITH e, item, p WHERE e.showID = item.showID
+                SET e.pendingSeed = \(seed.revision), e.nextTitle = item.title, e.nextSummary = item.summary,
+                    e.nextURL = item.audioURL, e.nextPublished = item.published, e.nextDuration = item.duration
+                MERGE (p)-[:PUBLISHED]->(e)
+                RETURN e.id
+                """)
+            guard staged.count == batch.count else { throw CocoaError(.fileReadCorruptFile) }
+            if end == seed.episodes.count {
+                try tx.run("""
+                    MATCH (s:Player) SET s.seed = \(seed.revision), s.captured = \(seed.captured)
+                    REMOVE s.importing, s.nextOffset
+                    """)
+                return true
+            }
+            try tx.run("MATCH (s:Player) SET s.importing = \(seed.revision), s.nextOffset = \(end)")
+            return false
+        }
+    }
+
+    func importSeed(_ seed: Seed, batchSize: Int = 64) async throws {
+        guard (1...256).contains(batchSize) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
+        let current = try await publishedRevision()
+        // Resume cleanup if the process exited after publication.
+        if let current { try await finish(current.id, limit: batchSize) }
+        if let current, current.id == seed.revision || current.captured > seed.captured { return }
+        while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
+        try await finish(seed.revision, limit: batchSize)
+        try await store.checkpoint()
+    }
+
+    // Fold only published metadata into the canonical episode. Readers see the
+    // same result on either side of each bounded cleanup transaction.
+    private func finish(_ revision: String, limit: Int) async throws {
+        while true {
+            let rows = try await store.db.write("""
+                MATCH (e:Episode {pendingSeed: \(revision)}) WITH e LIMIT \(limit)
+                SET e += CASE WHEN e.seedOwned = true THEN \(raw: Self.pending) ELSE {} END,
+                    e.seed = \(revision)
+                REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
+                RETURN e.id
+                """)
+            if rows.count < limit { return }
+        }
+    }
+
+    private static let pending = """
+        {id:e.id, showID:e.showID, title:e.nextTitle, summary:e.nextSummary, audioURL:e.nextURL,
+         published:e.nextPublished, duration:e.nextDuration}
+        """
+    static let metadata = Statement(
+        "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
+    )
+
+    func page(showID: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await store.db.read { tx in
+            let revision = try Self.published(tx)
+            if let after, after.revision != revision?.id || after.showID != showID { throw ExpiredCursor() }
+            guard let revision else { return Page(revision: nil, episodes: [], next: nil) }
+            let size = min(100, max(1, limit))
+            let date = after?.published ?? .distantPast
+            let rows = try tx.run("""
+                MATCH (s:Player), (:Podcast {id: \(showID)})-[:PUBLISHED]->(e:Episode)
+                WHERE e.seed = s.seed OR e.pendingSeed = s.seed
+                WITH \(Self.metadata) AS entry
+                WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
+                WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
+                RETURN entry ORDER BY stamp DESC, entry.id ASC LIMIT \(size + 1)
+                """)
+            let episodes = try rows.prefix(size).map { try $0.decode(Episode.self, column: "entry") }
+            var next: Cursor?
+            if rows.count > size, let last = episodes.last {
+                next = Cursor(revision: revision.id, showID: showID, published: last.published, id: last.id)
+            }
+            return Page(revision: revision, episodes: episodes, next: next)
+        }
+    }
+
+    func latest(showID: String) async throws -> Episode? {
+        try await page(showID: showID, limit: 1).episodes.first
+    }
+
+    func episode(id: String) async throws -> Episode? {
+        let rows = try await store.db.read("""
+            MATCH (s:Player), (e:Episode {id: \(id)})
+            WHERE e.seed = s.seed OR e.pendingSeed = s.seed OR e.interacted = true
+            RETURN \(Self.metadata) AS entry
+            """)
+        return try rows.first?.decode(Episode.self, column: "entry")
+    }
+}

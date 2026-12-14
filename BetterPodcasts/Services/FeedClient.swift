@@ -4,7 +4,13 @@ import Foundation
 struct FeedClient: Sendable {
     #if DEBUG
     var fixtures = AppServices.current.fixtures
-    var response: FixtureServices.Response = .normal
+    var response: FixtureServices.Response = {
+        switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
+        case "hanging": .slow(.seconds(120))
+        case "offline": .offline
+        default: .normal
+        }
+    }()
     #endif
 
     private static let session: URLSession = {
