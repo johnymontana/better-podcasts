@@ -23,7 +23,11 @@ struct BetterPodcastsApp: App {
                 .environment(\.openURL, app.authorizedLinks(using: openURL))
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { Task { await app.checkpoint() } }
+                    if phase == .active { app.answers.refresh() }
+                    if phase == .background {
+                        app.answers.cancel()
+                        Task { await app.checkpoint() }
+                    }
                 }
         }
     }

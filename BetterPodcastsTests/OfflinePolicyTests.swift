@@ -16,9 +16,23 @@ extension XCTestCase {
         return services
     }
 
-    func waitUntilOffline(_ app: AppModel) async throws {
+    @discardableResult
+    func waitUntil(_ message: String = "Timed out waiting for test condition",
+                   file: StaticString = #filePath, line: UInt = #line,
+                   _ condition: @MainActor () async -> Bool) async throws -> Bool {
         let deadline = ContinuousClock.now + .seconds(5)
-        while app.policy.state == .stopping, .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        while await !condition() {
+            guard .now < deadline else {
+                XCTFail(message, file: file, line: line)
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return true
+    }
+
+    func waitUntilOffline(_ app: AppModel) async throws {
+        try await waitUntil { app.policy.state != .stopping }
         XCTAssertEqual(app.policy.state, .offline)
     }
 }
@@ -114,11 +128,9 @@ final class OfflinePolicyTests: XCTestCase {
         })
         let feeds = FeedRefresh(client: client)
         let refresh = Task { try await feeds.refresh(show, in: repository, manual: true) }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await !gate.started, .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        guard await gate.started else {
+        guard try await waitUntil("Fixture request never started", { await gate.started }) else {
             refresh.cancel()
-            return XCTFail("Fixture request never started")
+            return
         }
         let handoff = app.authorizedLinks(using: try XCTUnwrap(services.fixtures).openURL)
         app.setOffline(true)

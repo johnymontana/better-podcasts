@@ -18,6 +18,15 @@ struct SearchView: View {
         return labels.joined(separator: " · ")
     }
 
+    private func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
+
+    private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var questionShow: Podcast? {
+        guard term.hasSuffix("?") else { return nil }
+        return app.catalog.first { question(for: $0).localizedCaseInsensitiveCompare(term) == .orderedSame }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -37,11 +46,28 @@ struct SearchView: View {
                 .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                 if !summary.isEmpty {
                     Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
-                } else if query.term.isEmpty {
+                }
+                AnswerPreference()
+                if term.isEmpty && summary.isEmpty {
+                    if let show = app.catalog.featured.first {
+                        Button { query.term = question(for: show) } label: {
+                            HStack {
+                                Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Color.lagoon)
+                                    .accessibilityHidden(true)
+                                Text(question(for: show)).multilineTextAlignment(.leading)
+                                Spacer()
+                                Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Color.mutedInk)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                    }
                     Text("Find a show, creator or phrase in cached episodes, notes and approved discussion excerpts.")
                         .font(.subheadline).foregroundStyle(Color.mutedInk)
                 }
-                SearchResults(query: $query)
+                let show = questionShow
+                SearchResults(query: $query, term: show?.title ?? term, question: show == nil ? nil : term)
+                    .onDisappear { app.answers.cancel() }
                     .id(query).id(app.snapshot?.id).id(app.feedRevision)
                     .id(app.discussionRevision).id(app.search != nil)
             }
@@ -157,7 +183,8 @@ private struct SearchResults: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @Binding var query: SearchRepository.Query
-    private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
+    let term: String
+    let question: String?
     private var topicID: String? { query.topicIDs.first }
     private var episodeOnly: Bool {
         query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil
@@ -194,7 +221,7 @@ private struct SearchResults: View {
                 ForEach(matches) { show in
                     ShowLink(show: show)
                     if show.title.localizedStandardCompare(term) == .orderedSame, app.discussion != nil {
-                        DiscussionSource(show: show)
+                        DiscussionSource(show: show, question: question)
                     }
                 }
             }
