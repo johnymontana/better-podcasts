@@ -19,6 +19,7 @@ targets:
     platform: iOS
     sources:
       - path: Shared/CoastArt.swift
+      - path: Shared/TideScrubber.swift
       - path: BetterPodcasts
         excludes: [Info.plist]
       - path: StarterCatalog/StarterCatalog.json

@@ -178,6 +178,9 @@ private struct TripPanel: View {
                     if !plan.skipped.isEmpty { Text("Canceled · \(plan.skipped.count) skipped") }
                 }
                 actions(episodes, summary: summary)
+                if plan != nil, case .playlist(let id) = pin, let list = app.library.playlist(id) {
+                    PlaylistPlaybackControls(list: list)
+                }
                 let shows = Set(episodes.map(\.showID))
                 Text("\(covers ?? 0) of \(shows.count) covers cached. Audio plays without transcripts or speech models.")
                     .font(.footnote).foregroundStyle(Color.mutedInk)

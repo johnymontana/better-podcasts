@@ -700,8 +700,8 @@ final class TopicFilterTests: XCTestCase {
 }
 
 @MainActor
-final class QueueRecoveryTests: XCTestCase {
-    func testLocalQueueWithMissingMiddleItem() {
+private extension XCTestCase {
+    func localQueue() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
@@ -713,8 +713,11 @@ final class QueueRecoveryTests: XCTestCase {
         }
         app.launch()
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
-        app.buttons["show.1050462261"].tap()
+        let show = app.buttons["show.1050462261"]
+        show.tap()
         let options = app.buttons.matching(identifier: "Episode options")
+        if !app.navigationBars["Show"].waitForExistence(timeout: 3), show.isHittable { show.tap() }
+        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 8))
         // The new availability control can put even the first lazy row below the fold.
         app.swipeUp()
         XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
@@ -731,6 +734,140 @@ final class QueueRecoveryTests: XCTestCase {
 
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)
+        return app
+    }
+}
+
+@MainActor
+final class PlayerJourneyTests: XCTestCase {
+    func testScrubEditAndRestoreWithLargeText() {
+        let app = localQueue()
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        let library = app.buttons["Library"].firstMatch
+        let upNext = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        tap(upNext, in: app)
+        tap(app.buttons["Play Local episode 1"], in: app)
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        app.buttons["Mini player play or pause"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        mini.tap()
+        let position = app.descendants(matching: .any)["Playback position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        tap(app.buttons["Save Episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove from Saved"].waitForExistence(timeout: 5))
+        if !position.isHittable { app.swipeUp() }
+        let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let to = position.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: to)
+        let elapsed = app.staticTexts["Elapsed time"]
+        let time = elapsed.label
+        XCTAssertTrue(["0:19", "0:20", "0:21"].contains(time), time)
+        XCTAssertTrue(app.staticTexts["Remaining time"].label.hasPrefix("−"))
+        capture("Scrubbed player · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        let middle = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)))
+        XCTAssertEqual(elapsed.label, time, "A vertical scroll across the waveform must not seek.")
+        tap(app.buttons["Playback speed"], in: app)
+        app.buttons["1.5×"].tap()
+        tap(app.buttons["Sleep timer"], in: app)
+        app.buttons["5 minutes"].tap()
+        if !app.buttons["Up Next"].isHittable { app.buttons["Player play or pause"].swipeUp() }
+        tap(app.buttons["Up Next"], in: app)
+        XCTAssertTrue(app.navigationBars["Up Next"].waitForExistence(timeout: 5))
+        let current = app.descendants(matching: .any)["Current episode"]
+        XCTAssertTrue(current.label.contains("Local episode 1"))
+        app.buttons["Edit"].tap()
+        tap(app.buttons["Move Local episode 3 up"], in: app)
+        capture("Edited Up Next")
+        app.buttons["Done"].tap()
+        app.buttons["Queue options"].tap()
+        app.buttons["Clear Queue"].tap()
+        app.alerts.firstMatch.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["2 queued"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertEqual(elapsed.label, time)
+        app.buttons["Close player"].tap()
+        app.buttons["Discover"].firstMatch.tap()
+        XCTAssertEqual(mini.value as? String, time)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(mini.waitForExistence(timeout: 10))
+        XCTAssertEqual(mini.value as? String, time)
+        mini.tap()
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
+        XCTAssertEqual(elapsed.label, time)
+        XCTAssertFalse(position.exists)
+        XCTAssertEqual(app.buttons["Player play or pause"].label, "Play")
+        XCTAssertEqual(app.buttons["Playback speed"].value as? String, "1.5 times")
+        capture("Restored paused")
+        app.buttons["Close player"].tap()
+        library.tap()
+        tap(upNext, in: app)
+        app.buttons["Edit"].tap()
+        let moved = app.buttons["Move Local episode 3 up"]
+        XCTAssertTrue(moved.waitForExistence(timeout: 5))
+        XCTAssertFalse(moved.isEnabled)
+        app.buttons["Done"].tap()
+        app.buttons["Queue options"].tap()
+        app.buttons["Clear Queue"].tap()
+        app.alerts.firstMatch.buttons["Clear Queue"].tap()
+        XCTAssertTrue(app.staticTexts["Your queue is empty"].waitForExistence(timeout: 5))
+        XCTAssertTrue(current.label.contains("Local episode 1"))
+    }
+
+    func testLibraryAndPreparedPlaylistAskBeforeReplacing() {
+        let app = openDiscover(feed: "normal")
+        app.buttons["show.394775318"].tap()
+        app.buttons["Episode options"].firstMatch.tap()
+        app.buttons["Play Last"].tap()
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons["Playlists"].tap()
+        app.buttons["New Playlist"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText("Ferries")
+        alert.buttons["Create"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ferries'")).firstMatch.tap()
+        app.buttons["Add episodes"].tap()
+        app.buttons["Morning ferry"].tap()
+        app.buttons["Crossing the bay"].tap()
+        app.buttons["Add"].tap()
+        for action in ["Play", "Shuffle"] {
+            app.buttons[action].tap()
+            XCTAssertTrue(app.alerts["Replace Up Next?"].waitForExistence(timeout: 5))
+            alert.buttons["Cancel"].tap()
+            XCTAssertFalse(app.buttons["Open player"].exists)
+        }
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Prepare Up Next"], in: app)
+        app.buttons["Ferries"].firstMatch.tap()
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        XCTAssertTrue(app.staticTexts["2 of 2 ready"].firstMatch.waitForExistence(timeout: 8))
+        tap(app.buttons["Play"], in: app)
+        XCTAssertTrue(app.alerts["Replace Up Next?"].waitForExistence(timeout: 5))
+        capture("Confirm prepared playlist")
+        alert.buttons["Play"].tap()
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Morning ferry"))
+        mini.tap()
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
+        capture("Prepared playlist playing")
+        tap(app.buttons["Up Next"], in: app)
+        XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 queued"].exists)
+    }
+}
+
+@MainActor
+final class QueueRecoveryTests: XCTestCase {
+    func testLocalQueueWithMissingMiddleItem() {
+        let app = localQueue()
         app.buttons["Library"].firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
         app.buttons["Play Local episode 1"].tap()

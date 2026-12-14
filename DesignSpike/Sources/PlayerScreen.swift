@@ -102,14 +102,8 @@ struct PlayerScreen: View {
 
     private var timeline: some View {
         VStack(spacing: 4) {
-            TideScrubber(fraction: progress, duration: duration, scrubbing: scrub != nil, playing: demo.playing) { position, committed in
-                if committed {
-                    demo.seek(position)
-                    scrub = nil
-                } else {
-                    scrub = position
-                }
-            }
+            TideScrubber(fraction: progress, duration: duration, scrub: $scrub, playing: demo.playing,
+                         value: "\(coastTime(Int(duration * progress))) of \(coastTime(Int(duration)))", seek: demo.seek)
             HStack {
                 Text(coastTime(Int(duration * progress)))
                 Spacer()
@@ -242,87 +236,6 @@ struct PlayerScreen: View {
             .accessibilityValue(route)
         }
         .font(.subheadline.weight(.semibold))
-    }
-}
-
-private struct TideBackdrop: View {
-    var body: some View {
-        Canvas { context, size in
-            for row in 0..<11 {
-                let level = size.height * 0.48 + CGFloat(row) * size.height * 0.028
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: level))
-                line.addCurve(to: CGPoint(x: size.width, y: level + 15),
-                              control1: CGPoint(x: size.width * 0.35, y: level - 75 + CGFloat(row) * 2),
-                              control2: CGPoint(x: size.width * 0.67, y: level + 90 - CGFloat(row) * 3))
-                context.stroke(line, with: .color(Color.lagoon.opacity(0.15)), lineWidth: 1)
-            }
-        }
-        .background(LinearGradient(colors: [.sand, .seaGlass.opacity(0.84), .sand], startPoint: .top, endPoint: .bottom))
-        .accessibilityHidden(true)
-    }
-}
-
-private struct TideScrubber: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let fraction: Double
-    let duration: Double
-    let scrubbing: Bool
-    let playing: Bool
-    var update: (Double, Bool) -> Void
-
-    private var flowing: Bool { playing && !scrubbing && !reduceMotion }
-
-    private func waveform(at phase: CGFloat, width: CGFloat) -> some View {
-        Canvas { context, size in
-            let n = Int(max(12, width / 5))
-            let step = width / CGFloat(n)
-            let head = width * fraction
-            for i in 0..<n {
-                let t = CGFloat(i)
-                let x = (t + 0.5) * step
-                let nearby = max(0, 1 - abs(x - head) / 34)
-                let pulse = flowing ? nearby * sin(phase - t) * 0.18 : 0
-                let carrier = sin(2.2 * t) * sin(0.137 * t + 1.1)
-                let amplitude = abs(carrier * 0.55 + sin(0.56 * t) * 0.38 + pulse)
-                let height = 4 + min(1, amplitude) * (size.height - 4)
-                let rect = CGRect(x: x - 1.5, y: (size.height - height) / 2, width: 3, height: height)
-                let color: Color = x <= head ? .lagoon : .mutedInk.opacity(0.38)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
-            }
-        }
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = max(1, geometry.size.width)
-            ZStack(alignment: .leading) {
-                TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !flowing)) { timeline in
-                    waveform(at: timeline.date.timeIntervalSinceReferenceDate * 6, width: width)
-                }
-                Capsule()
-                    .fill(Color.coral)
-                    .frame(width: 5, height: 40)
-                    .scaleEffect(scrubbing ? 1.16 : 1)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: scrubbing)
-                    .offset(x: max(0, min(width - 5, width * fraction - 2.5)))
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { update(min(1, max(0, $0.location.x / width)), false) }
-                .onEnded { update(min(1, max(0, $0.location.x / width)), true) })
-        }
-        .frame(height: 46)
-        .accessibilityElement()
-        .accessibilityLabel("Playback position")
-        .accessibilityValue("\(coastTime(Int(duration * fraction))) of \(coastTime(Int(duration)))")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: update(min(1, fraction + 15 / duration), true)
-            case .decrement: update(max(0, fraction - 15 / duration), true)
-            @unknown default: break
-            }
-        }
     }
 }
 

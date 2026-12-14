@@ -209,10 +209,49 @@ struct PlaylistsView: View {
     }
 }
 
+struct PlaylistPlaybackControls: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let list: Playlist
+    @State private var replacement: Order?
+
+    private enum Order: String { case play = "Play", shuffle = "Shuffle" }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        layout {
+            Button { request(.play) } label: {
+                Label("Play", systemImage: "play.fill").foregroundStyle(.white).frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent).tint(.action)
+            Button { request(.shuffle) } label: {
+                Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered)
+        }
+        .controlSize(.large).buttonBorderShape(.capsule)
+        .alert("Replace Up Next?", isPresented: Binding(
+            get: { replacement != nil }, set: { if !$0 { replacement = nil } }
+        ), presenting: replacement) { order in
+            Button("Cancel", role: .cancel) {}
+            Button(order.rawValue, role: .destructive) { app.playList(list, shuffle: order == .shuffle) }
+        } message: { order in
+            Text("\(order.rawValue) “\(list.name)” and replace your queue when playback starts? Files pinned only to removed entries will be released.")
+        }
+    }
+
+    private func request(_ order: Order) {
+        if list.id == app.library.queue.id, order == .play {
+            app.playNext()
+        } else if app.library.queue.episodeIDs.isEmpty {
+            app.playList(list, shuffle: order == .shuffle)
+        } else {
+            replacement = order
+        }
+    }
+}
+
 struct PlaylistView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     let id: String
     @State private var renaming = false
     @State private var confirming = false
@@ -228,6 +267,28 @@ struct PlaylistView: View {
         if let list {
             let episodes = app.library.episodes(in: list)
             List {
+                if isQueue, let current = app.player.episode, current.id == app.library.currentID {
+                    Section("Now playing") {
+                        HStack(spacing: 14) {
+                            if let show = app.shows[current.showID] {
+                                Cover(show: show, radius: 9).frame(width: 54)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(current.title).font(.headline).foregroundStyle(Color.ink)
+                                if let show = app.shows[current.showID] {
+                                    Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: app.player.isPlaying ? "waveform" : "pause.fill")
+                                .foregroundStyle(Color.lagoon)
+                                .accessibilityLabel(app.player.isPlaying ? "Playing" : "Paused")
+                        }
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("Current episode")
+                        .listRowBackground(Color.seaGlass)
+                    }
+                }
                 if episodes.isEmpty {
                     ContentUnavailableView(isQueue ? "Your queue is empty" : "No episodes yet",
                         systemImage: isQueue ? "text.line.first.and.arrowtriangle.forward" : "music.note.list",
@@ -235,15 +296,13 @@ struct PlaylistView: View {
                             "Add episodes here or from an episode’s menu."))
                         .listRowBackground(Color.clear)
                 } else {
-                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-                    layout {
-                        Button { app.playList(list) } label: {
-                            Label("Play", systemImage: "play.fill").foregroundStyle(.white).frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent).tint(.action)
-                        Button { app.playList(list, shuffle: true) } label: {
-                            Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered)
-                    }.listRowBackground(Color.clear).controlSize(.large).buttonBorderShape(.capsule)
+                    if !mode.isEditing {
+                        PlaylistPlaybackControls(list: list).listRowBackground(Color.clear)
+                    }
+                    if isQueue {
+                        Text("\(episodes.count) queued").font(.subheadline.bold()).foregroundStyle(Color.mutedInk)
+                            .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
+                    }
                     ForEach(episodes) { episode in
                         if mode.isEditing, let index = list.episodeIDs.firstIndex(of: episode.id) {
                             VStack(alignment: .leading) {
