@@ -15,6 +15,7 @@ elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) 
                -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
   fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
+  unset TEST_RUNNER_BP_TEST_MODEL BP_TEST_MODEL
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
   echo "Use isolated or opt in to live BetterPodcasts tests with TEST_RUNNER_BP_LIVE_TESTS=1" >&2
@@ -49,6 +50,13 @@ xcodebuild -project "$project" -scheme "$scheme" \
 if [[ $lane == live && $status == 0 ]]; then
   xcrun xcresulttool get test-results summary --path "$bundle" |
     jq -e '.passedTests == 2 and .skippedTests == 0' >/dev/null || status=1
+fi
+
+if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
+  xcrun xcresulttool get test-results tests --path "$bundle" |
+    jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
+      any(startswith("LocalModelTests/")) and any(startswith("AnswerSettingsTests/"))' >/dev/null ||
+    { echo "Missing passing local model or answer settings tests" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.

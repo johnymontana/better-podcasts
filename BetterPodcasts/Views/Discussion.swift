@@ -8,6 +8,7 @@ struct DiscussionSource: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     var episodeID: String?
+    var question: String?
     @State private var source: DiscussionRepository.Source?
     @State private var revision: String?
     @State private var failed = false
@@ -22,6 +23,9 @@ struct DiscussionSource: View {
                     }
                 }
             } else if let source, revision == app.discussionRevision, app.discussion != nil {
+                if let question {
+                    AnswerPrompt(question: question, context: source.context)
+                }
                 NavigationLink(value: DiscussionRoute(id: source.id)) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {

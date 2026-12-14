@@ -5,6 +5,7 @@ import Observation
 final class AppModel {
     private let services: AppServices
     var policy: NetworkPolicy { services.policy }
+    let answers: LocalAnswers
     let player: Playback
     let downloads: Downloads
     var missingDownload: Episode?
@@ -45,6 +46,7 @@ final class AppModel {
         self.now = now
         self.capacity = capacity
         self.services = services
+        answers = LocalAnswers(preferences: services.preferences, model: services.localModel)
         player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
         #if DEBUG

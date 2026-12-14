@@ -5,6 +5,7 @@ struct AppServices: Sendable {
     static let current = AppServices()
 
     let policy: NetworkPolicy
+    var localModel: any LocalModel
     let databaseURL: URL?
     let downloadsDirectory: URL
     let artworkDirectory: URL
@@ -30,6 +31,7 @@ struct AppServices: Sendable {
             sessionID = base + "." + id.uuidString
             policy = NetworkPolicy(suite: sessionID)
             let live = environment["BP_TEST_MODE"] == "live"
+            localModel = FixtureModel(behavior: environment["BP_TEST_MODEL"])
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
@@ -47,6 +49,7 @@ struct AppServices: Sendable {
         }
         fixtures = nil
         #endif
+        localModel = FoundationModel()
         databaseURL = nil
         downloadsDirectory = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
         artworkDirectory = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)

@@ -141,7 +141,7 @@ private struct NewEpisodes: View {
     }
 }
 
-private extension Array where Element == Podcast {
+extension Array where Element == Podcast {
     var featured: [Podcast] {
         // Rotate between topics in the initial rows, then follow the discussion.
         let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
@@ -293,6 +293,7 @@ private struct SettingsView: View {
         NavigationStack {
             Form {
                 OfflineModeSection()
+                Section { AnswerPreference().padding(.vertical, 6) }.listRowBackground(Color.foam)
                 Section("About") {
                     Text("Better Podcasts").font(.beach(.title2))
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {

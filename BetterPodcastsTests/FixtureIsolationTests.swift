@@ -33,6 +33,7 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertNil(live.fixtures)
         XCTAssertEqual(live.catalogName, "Catalog")
         let all = [first, second, live, host]
+        XCTAssertTrue(all.allSatisfy { $0.localModel is FixtureModel })
         XCTAssertEqual(Set(all.compactMap(\.databaseURL)).count, all.count)
         XCTAssertEqual(Set(all.map(\.downloadsDirectory)).count, all.count)
         XCTAssertEqual(Set(all.map(\.artworkDirectory)).count, all.count)

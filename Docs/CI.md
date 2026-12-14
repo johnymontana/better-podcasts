@@ -242,6 +242,65 @@ Use one new `BP_TEST_LIBRARY` UUID and `BP_TEST_MODE=fixtures` for these launche
    never becomes a selectable topic. Compare labels with the
    [Search mock](../DesignSpike/Previews/search.png) and repeat the correction with the Search topic chips.
 
+## On-device answers
+
+For [6A](https://github.com/johnymontana/better-podcasts/issues/30),
+[R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) and
+[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea), use the
+[production command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/LocalModelTests -only-testing:BetterPodcastsUITests/AnswerSettingsTests`.
+The isolated PR lane requires both suites. The unit host injects a model to
+change eligibility, Apple Intelligence, assets and language independently
+of consent, simulate refusal and interruption and complete a canceled request.
+It checks zero adapter access while off and zero fixture dispatches in Offline
+mode. Device traffic still needs independent measurement.
+
+The Debug test library uses an injected model even on capable devices.
+In [fixture mode](#isolated-player-tests), use `BP_TEST_MODEL=delayed` for
+a held selection, `refused` for a refusal, `interrupted` for an interrupted
+answer or `disabled` for Apple Intelligence off. Omitting it simulates
+ineligible hardware. Keep the library UUID across launches. Compare the
+[Postcard reference](../DesignSpike/Previews/search.png) on phone and tablet.
+Production keeps topic chips and shows readiness alongside a shared switch.
+The question opens local matches first. **Ask on this device** requires a
+second tap and approved text. The December snapshot has no reviewed excerpts.
+Only the synthetic fixture exercises the reviewed selection in simulator CI.
+
+### Device run for #34
+
+**Pending** for [#34](https://github.com/johnymontana/better-podcasts/issues/34).
+Use a clean device library with no test environment variables for the real
+adapter. Include iOS 17, an eligible iOS 26+ phone and an iOS 27 phone with
+its installed model. For generation on eligible hardware, use a build with
+approved local context. If no reviewed text is available, record that gap.
+Repeat on iPad and with speech and semantic features absent.
+
+1. Enable VoiceOver and Offline mode with connectivity available. Monitor
+   app-initiated traffic throughout. Open Discover → Settings. Turn on
+   On-device answers. Confirm VoiceOver reads the switch value separately
+   from readiness. Older devices must retain search and playback.
+2. On eligible devices change Apple Intelligence in system Settings, then
+   return. Repeat as assets become ready and with an unsupported language.
+   Expect an announced, actionable status after foregrounding, no automatic
+   response and no download request. Use **Check again** after setup.
+3. In Search choose **Why do people like Acquired?**. Open **Read discussion**
+   before asking. Verify raw sources remain available with the preference
+   off and when a question cannot be answered. While playing a download, ask
+   with an eligible model and reviewed text. Navigate by VoiceOver. Check
+   that progress, completion and refusal are spoken without moving focus off
+   the current control. Check the selected text against its source.
+4. Cancel, then ask again and turn the switch off mid-response. Background,
+   foreground and relaunch. Confirm the other switch is off and no late
+   answer appears. Re-enable without asking. Repeat after a cold launch in
+   Airplane Mode. Check playlist editing, unchanged queue and uninterrupted
+   playback. Repeat in dark appearance, larger text and Reduce Motion.
+
+Record [release evidence](Delivery.md#evidence-and-sign-off) with device, OS,
+model readiness, fallback and focus outcomes, outbound count (expect zero),
+latency, peak memory and stalls. Omit prompts, responses and library content.
+Leave the device decision open until verified. See
+[ADR-0016](adr/0016-local-answers.md).
+
 ## Offline text search
 
 For [2D](https://github.com/johnymontana/better-podcasts/issues/11),

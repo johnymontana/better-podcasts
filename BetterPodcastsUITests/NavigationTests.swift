@@ -228,7 +228,8 @@ final class PostcardShellTests: XCTestCase {
 @MainActor
 private extension XCTestCase {
     func openDiscover(
-        largeText: Bool = false, feed: String = "offline", download: String = "normal", discussion: String? = nil
+        largeText: Bool = false, feed: String = "offline", download: String = "normal",
+        discussion: String? = nil, model: String? = nil
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -239,6 +240,7 @@ private extension XCTestCase {
             "BP_TEST_DOWNLOAD": download
         ]
         app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
+        app.launchEnvironment["BP_TEST_MODEL"] = model
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
@@ -274,6 +276,85 @@ private extension XCTestCase {
             app.swipeUp()
         }
         XCTFail("Could not reach \(element)")
+    }
+}
+
+@MainActor
+final class AnswerSettingsTests: XCTestCase {
+    private func toggle(_ app: XCUIApplication, on: Bool) {
+        let control = app.switches["On-device answers"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(control.value as? String, on ? "1" : "0")
+    }
+
+    private func showQuestion(_ app: XCUIApplication) {
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons["Why do people like Acquired?"], in: app)
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Cancel answer"].exists)
+    }
+
+    func testBothSwitchesCancelLateAnswerAndPersistOptOut() {
+        let app = openDiscover(model: "delayed")
+        app.buttons["Settings"].tap()
+        toggle(app, on: true)
+        XCTAssertTrue(app.staticTexts["Model ready. Answers run here only when you ask."].exists)
+        capture("Answer preference")
+        app.buttons["Done"].tap()
+        showQuestion(app)
+        XCTAssertEqual(app.switches["On-device answers"].firstMatch.value as? String, "1")
+        let ask = app.buttons["Ask on this device"]
+        tap(ask, in: app)
+        XCTAssertTrue(app.buttons["Read discussion"].isHittable)
+        tap(app.buttons["Cancel answer"], in: app)
+        tap(ask, in: app)
+        XCTAssertTrue(app.buttons["Cancel answer"].waitForExistence(timeout: 5))
+        toggle(app, on: false)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertFalse(ask.exists)
+        XCTAssertFalse(app.staticTexts["On-device selection from the discussion"].exists)
+        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Settings"].tap()
+        XCTAssertEqual(app.switches["On-device answers"].firstMatch.value as? String, "0")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+        showQuestion(app)
+        XCTAssertEqual(app.switches["On-device answers"].firstMatch.value as? String, "0")
+        XCTAssertFalse(ask.exists)
+        XCTAssertFalse(app.staticTexts["On-device selection from the discussion"].exists)
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
+    }
+
+    func testRefusalKeepsSearchSourcesAndPlaylistControls() {
+        let app = openDiscover(model: "refused")
+        showQuestion(app)
+        toggle(app, on: true)
+        tap(app.buttons["Ask on this device"], in: app)
+        XCTAssertTrue(app.staticTexts["The model declined this question. Try another show or read the discussion."]
+            .waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Shows, episodes, comments"].exists)
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons["Playlists"].tap()
+        XCTAssertTrue(app.buttons["New Playlist"].waitForExistence(timeout: 5))
+    }
+
+    func testDisabledIntelligenceAtLargeText() {
+        let app = openDiscover(largeText: true, model: "disabled")
+        app.buttons["Search"].firstMatch.tap()
+        toggle(app, on: true)
+        XCTAssertTrue(app.staticTexts["Turn on Apple Intelligence in Settings, then check again."].exists)
+        capture("Search with unavailable model")
+        tap(app.buttons["Why do people like Acquired?"], in: app)
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.navigationBars["Hacker News"].waitForExistence(timeout: 5))
     }
 }
 
