@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "captured": "2026-12-14",
+  "catalogSHA256": "730bb38927c0440947402b88d516713274770bf625c78cd123f480c0ed344d4b",
+  "frozenSHA256": "38a5b1163166052d0fea3fdeae4f34471be1456420f89bc940bd53a91f4aed64",
+  "outputSHA256": "efb94f7c80a82f462ebd79e1686ef0f722bf013e36418888d8af111286324f64",
+  "bytes": 908,
+  "listings": 4,
+  "shows": 2,
+  "missing": [],
+  "distribution": "Review pending. Generated labels only. No publisher text, images or audio.",
+  "sources": [
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/technology-brother",
+      "sha256": "8054fe5be81d2bce9ea0bdec9d5bf8e597506654a4836f59d25ef5ab92a47cad",
+      "showID": "1772360235",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/acquired",
+      "sha256": "bc7f66ff66221ba2f4dc84451750f7acd36a7d1d70b94c1d096cf34edf786861",
+      "showID": "1050462261",
+      "exception": "Too few eligible enclosures",
+      "count": 1,
+      "commentID": 50876509
+    }
+  ]
+}
