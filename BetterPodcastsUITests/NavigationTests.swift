@@ -635,8 +635,9 @@ final class QueueRecoveryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
         app.buttons["show.1050462261"].tap()
         let options = app.buttons.matching(identifier: "Episode options")
-        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
+        // The new availability control can put even the first lazy row below the fold.
         app.swipeUp()
+        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
         for index in 0..<3 {
             options.element(boundBy: index).tap()
             app.buttons["Play Last"].tap()
