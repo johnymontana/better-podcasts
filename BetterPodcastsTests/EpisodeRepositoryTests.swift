@@ -232,11 +232,11 @@ final class DiscoverPagingTests: EpisodeFixtureTests {
         let third = try await repository.discover(after: XCTUnwrap(second.next), limit: 2)
         XCTAssertEqual(third.episodes.map(\.id), ["d"])
         XCTAssertNil(third.next)
-        let arts = try await repository.discover(category: "Arts", limit: 2)
+        let arts = try await repository.discover(topicID: "arts", limit: 2)
         XCTAssertEqual(arts.episodes.map(\.id), ["b", "d"])
         XCTAssertNil(arts.next)
         do {
-            _ = try await repository.discover(category: "Arts", after: cursor)
+            _ = try await repository.discover(topicID: "arts", after: cursor)
             XCTFail("A topic change must restart the listing")
         } catch is EpisodeRepository.ExpiredCursor {}
 
@@ -244,7 +244,7 @@ final class DiscoverPagingTests: EpisodeFixtureTests {
         _ = try await store.load(catalog: active)
         let reduced = try await repository.discover()
         XCTAssertEqual(reduced.episodes.map(\.id), ["new", "a", "c"])
-        let retired = try await repository.discover(category: "Arts")
+        let retired = try await repository.discover(topicID: "arts")
         XCTAssertTrue(retired.episodes.isEmpty)
         do {
             _ = try await repository.discover(after: cursor)

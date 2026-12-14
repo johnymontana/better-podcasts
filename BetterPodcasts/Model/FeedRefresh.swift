@@ -121,6 +121,7 @@ extension EpisodeRepository {
                     try DiscussionRepository.resolve(update.changed.map(\.id), in: tx)
                 }
                 if !update.changed.isEmpty || !update.removed.isEmpty {
+                    try store.updateTopics(update, tx: tx)
                     update.revision = generation
                     let checked = status.checked?.timeIntervalSince1970
                     try tx.run("""
@@ -181,7 +182,8 @@ extension EpisodeRepository {
                 UNWIND \(try CypherValue(encoding: update.changed)) AS item
                 MATCH (p:Podcast {id: \(show)}) WHERE item.showID = p.id
                 MERGE (e:Episode {id: item.id})
-                SET e += item, e.published = item.published, e.seedOwned = false, e.inFeed = true
+                SET e += item, e.published = item.published, e.publisherTags = item.publisherTags,
+                    e.seedOwned = false, e.inFeed = true
                 MERGE (p)-[:PUBLISHED]->(e)
                 RETURN e.id
                 """)

@@ -6,7 +6,7 @@ struct BrowseView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var category: String?
+    @State private var topicID: String?
     @State private var settings = false
 
     var body: some View {
@@ -39,7 +39,7 @@ struct BrowseView: View {
                     .padding(.bottom, 19)
                     VStack(alignment: .leading, spacing: 10) {
                         section("New episodes") {
-                            TopicMenu(category: $category, subject: "episodes")
+                            TopicMenu(topicID: $topicID, subject: "episodes")
                         }
                         if let message = app.snapshotError {
                             Text(message).font(.subheadline)
@@ -52,8 +52,8 @@ struct BrowseView: View {
                             ProgressView("Preparing episode listings…")
                         }
                         if app.snapshot != nil || !app.preparingSnapshot {
-                            NewEpisodes(category: $category)
-                                .id(category).id(app.snapshot?.id).id(app.feedRevision)
+                            NewEpisodes(topicID: $topicID)
+                                .id(topicID).id(app.snapshot?.id).id(app.feedRevision)
                         }
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
@@ -82,7 +82,7 @@ struct BrowseView: View {
 
 private struct NewEpisodes: View {
     @Environment(AppModel.self) private var app
-    @Binding var category: String?
+    @Binding var topicID: String?
     @State private var episodes: [Episode] = []
     @State private var next: EpisodeRepository.Cursor?
     @State private var loading = true
@@ -103,11 +103,11 @@ private struct NewEpisodes: View {
                 Button("More episodes") { loading = true }.frame(minHeight: 44)
             } else if episodes.isEmpty {
                 ContentUnavailableView {
-                    Label(category == nil ? "No cached episodes" : "No episodes match", systemImage: "tray")
+                    Label(topicID == nil ? "No cached episodes" : "No episodes match", systemImage: "tray")
                 } description: {
-                    if category == nil { Text("Open a show to check its publisher’s feed.") }
+                    if topicID == nil { Text("Open a show to check its publisher’s feed.") }
                 } actions: {
-                    if category != nil { Button("Show all episodes") { category = nil } }
+                    if topicID != nil { Button("Show all episodes") { topicID = nil } }
                 }
             }
         }
@@ -116,7 +116,7 @@ private struct NewEpisodes: View {
     private func load() async {
         guard let repository = app.episodes else { return }
         do {
-            let page = try await repository.discover(category: category, after: next)
+            let page = try await repository.discover(topicID: topicID, after: next)
             guard !Task.isCancelled else { return }
             episodes += page.episodes
             next = page.next
@@ -136,8 +136,6 @@ private struct NewEpisodes: View {
 }
 
 private extension Array where Element == Podcast {
-    var categories: [String] { Set(map(\.category)).sorted() }
-
     var featured: [Podcast] {
         // Rotate between topics in the initial rows, then follow the discussion.
         let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
@@ -154,21 +152,33 @@ private extension Array where Element == Podcast {
 
 private struct TopicMenu: View {
     @Environment(AppModel.self) private var app
-    @Binding var category: String?
+    @Binding var topicID: String?
     let subject: String
+
+    private var selection: String {
+        guard let topicID else { return "All topics" }
+        if let topic = app.selectableTopics.first(where: { $0.id == topicID }) { return topic.label }
+        let old = TopicTaxonomy.reviewed.topics.first { $0.id == topicID }
+        return "\(old?.label ?? topicID) (unavailable)"
+    }
 
     var body: some View {
         Menu {
-            Picker("Topic", selection: $category) {
+            Picker("Topic", selection: $topicID) {
                 Text("All topics").tag(String?.none)
-                ForEach(app.catalog.categories, id: \.self) { Text($0).tag(Optional($0)) }
+                ForEach(app.selectableTopics) { topic in
+                    Text(topic.label).tag(Optional(topic.id))
+                }
+                if let topicID, !app.selectableTopics.contains(where: { $0.id == topicID }) {
+                    Text(selection).tag(Optional(topicID)).disabled(true)
+                }
             }
         } label: {
             HStack(spacing: 5) {
-                Text(category ?? "All topics")
+                Text(selection)
                 Image(systemName: "chevron.down").font(.caption.bold())
             }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-        }.accessibilityLabel("Filter \(subject), \(category ?? "All topics")")
+        }.accessibilityLabel("Filter \(subject), \(selection)")
     }
 }
 
@@ -178,13 +188,15 @@ private struct CatalogGrid: View {
     @State private var query = ""
     @State private var alphabetical = false
     @State private var listMode = false
-    @State private var category: String?
+    @State private var topicID: String?
 
     private var filtered: [Podcast] {
         let result = app.catalog.filter {
-            (category == nil || category == $0.category) &&
-            (query.isEmpty || $0.title.localizedStandardContains(query) ||
-             $0.category.localizedStandardContains(query) || $0.author.localizedStandardContains(query))
+            let topic = app.topic(for: $0)
+            return (topicID == nil || topicID == topic?.id) &&
+                (query.isEmpty || $0.title.localizedStandardContains(query) ||
+                 $0.author.localizedStandardContains(query) ||
+                 topic?.terms.contains(where: { $0.localizedStandardContains(query) }) == true)
         }
         return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
                             : result.featured
@@ -197,13 +209,13 @@ private struct CatalogGrid: View {
                 HStack {
                     Text("\(shows.count) shows").font(.beach(.title2))
                     Spacer()
-                    TopicMenu(category: $category, subject: "shows")
+                    TopicMenu(topicID: $topicID, subject: "shows")
                 }
                 if shows.isEmpty {
                     ContentUnavailableView {
                         Label("No matching shows", systemImage: "magnifyingglass")
                     } actions: {
-                        Button("Show all shows") { query = ""; category = nil }
+                        Button("Show all shows") { query = ""; topicID = nil }
                     }
                 } else if listMode || typeSize.isAccessibilitySize {
                     LazyVStack(spacing: 15) {
@@ -248,7 +260,9 @@ struct ShowTile: View {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(show: show).padding(.bottom, 7)
                 Text(show.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Text(show.category).font(.caption).foregroundStyle(Color.mutedInk)
+                if let topic = app.topic(for: show) {
+                    Text(topic.label).font(.caption).foregroundStyle(Color.mutedInk)
+                }
                 if app.library.following.contains(show.id) {
                     Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
                 }

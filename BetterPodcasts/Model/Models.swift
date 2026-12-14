@@ -22,6 +22,7 @@ struct Episode: Identifiable, Codable, Hashable, Sendable {
     let audioURL: URL
     let published: Date?
     let duration: Double
+    var publisherTags: [String]?
 }
 
 struct Playlist: Identifiable, Equatable, Sendable {

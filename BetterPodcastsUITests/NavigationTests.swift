@@ -501,3 +501,50 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertFalse(second.exists)
     }
 }
+
+@MainActor
+final class TopicFilterTests: XCTestCase {
+    func testOverrideAndCorrectionKeepSelectionUntilReset() {
+        let app = openDiscover(feed: "topics")
+        tap(app.buttons["Filter episodes, All topics"], in: app)
+        app.buttons["Business"].tap()
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+        let acquired = app.buttons["show.1050462261"]
+        acquired.tap()
+        let publisher = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
+        XCTAssertTrue(publisher.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Filter episodes, Business"].exists)
+        XCTAssertTrue(app.staticTexts["No episodes match"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons[ferry].exists)
+        tap(app.buttons["Show all episodes"], in: app)
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+
+        // Reopen with the ordinary fixture. Pulling removes the sole Science tag.
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "normal"
+        app.launch()
+        tap(app.buttons["Filter episodes, All topics"], in: app)
+        app.buttons["Science"].tap()
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+        acquired.tap()
+        XCTAssertTrue(publisher.waitForExistence(timeout: 5))
+        app.pullToRefreshShow()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Filter episodes, Science (unavailable)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No episodes match"].exists)
+        capture("Retired selection")
+        tap(app.buttons["Show all episodes"], in: app)
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+    }
+
+    func testFilterOfflineWithLargerText() {
+        let app = openDiscover(largeText: true)
+        tap(app.buttons["Filter episodes, All topics"], in: app)
+        app.buttons["Business"].tap()
+        XCTAssertTrue(app.buttons["Filter episodes, Business"].waitForExistence(timeout: 5))
+        capture("Selected topic at accessibility large")
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+    }
+}
