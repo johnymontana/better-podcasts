@@ -20,6 +20,10 @@ struct ShowView: View {
     @State private var unplayed = false
     @State private var loading = false
     @State private var failure: String?
+    @State private var source: String?
+    @State private var next: EpisodeRepository.Cursor?
+    @State private var request = UUID()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var results: [Episode] {
         var matches = episodes
@@ -32,7 +36,10 @@ struct ShowView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 18) {
+                let header = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                    : AnyLayout(HStackLayout(spacing: 18))
+                header {
                     Cover(show: show, radius: 17).frame(width: 122)
                     VStack(alignment: .leading, spacing: 7) {
                         Text(show.category.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
@@ -54,8 +61,8 @@ struct ShowView: View {
                         .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 13))
                 }
                 HStack {
-                    Text("Episodes").font(.beach(.title2))
-                    if loading { ProgressView().controlSize(.small) }
+                    Text("Episodes").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                    if loading { ProgressView().controlSize(.small).accessibilityLabel("Refreshing episodes") }
                     Spacer()
                     Menu {
                         Picker("Sort", selection: $oldestFirst) {
@@ -67,6 +74,15 @@ struct ShowView: View {
                         Label(oldestFirst ? "Oldest first" : "Newest first", systemImage: "arrow.up.arrow.down")
                             .font(.subheadline.weight(.medium))
                     }
+                }
+                if let source {
+                    Text(source).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if app.preparingSnapshot && app.snapshot == nil {
+                    ProgressView("Preparing episode listings…")
+                } else if episodes.isEmpty && source == nil {
+                    ContentUnavailableView("No cached episodes", systemImage: "tray",
+                        description: Text("Connect to the internet to check this publisher’s feed."))
                 }
                 if let failure {
                     VStack(alignment: .leading, spacing: 8) {
@@ -86,6 +102,9 @@ struct ShowView: View {
                             Divider().padding(.vertical, 16)
                         }
                     }
+                    if let next {
+                        Button("More episodes") { Task { await loadMore(after: next) } }
+                    }
                 }
             }
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
@@ -97,22 +116,60 @@ struct ShowView: View {
             ShareLink(item: show.feed, subject: Text(show.title))
         }
         .refreshable { await refresh() }
-        .task { if episodes.isEmpty { await refresh() } }
+        .task(id: app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty")) {
+            if app.snapshot != nil || !app.preparingSnapshot {
+                await refresh(readLocal: true)
+            }
+        }
     }
 
-    private func refresh() async {
-        guard !loading else { return }
+    private func loadMore(after cursor: EpisodeRepository.Cursor) async {
+        do {
+            guard let page = try await app.episodes?.page(showID: show.id, after: cursor),
+                  next?.id == cursor.id, next?.revision == cursor.revision else { return }
+            episodes += page.episodes
+            next = page.next
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func refresh(readLocal: Bool = false) async {
+        guard !loading || readLocal else { return }
+        let token = UUID()
+        request = token
         loading = true
         failure = nil
-        defer { loading = false }
-        do { episodes = try await FeedClient().episodes(for: show) }
-        catch {
-            guard !Task.isCancelled else { return }
-            if episodes.isEmpty {
-                episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
-                    .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        defer { if request == token { loading = false } }
+        if readLocal || episodes.isEmpty {
+            do {
+                if let page = try await app.episodes?.page(showID: show.id) {
+                    guard request == token, !Task.isCancelled else { return }
+                    episodes = page.episodes
+                    next = page.next
+                    if let revision = page.revision, !episodes.isEmpty {
+                        source = "Snapshot · \(revision.captured)"
+                    } else {
+                        episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
+                            .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+                        source = episodes.isEmpty ? nil : "From your library"
+                    }
+                }
+            } catch {
+                guard request == token, !Task.isCancelled else { return }
+                failure = "Couldn’t read the local episode list."
             }
-            failure = error.localizedDescription + (episodes.isEmpty ? "" : " Showing episodes on this device.")
+        }
+        do {
+            let feed = try await FeedClient().episodes(for: show)
+            guard request == token, !Task.isCancelled else { return }
+            episodes = feed
+            next = nil
+            source = "Publisher · \(Date.now.formatted(date: .abbreviated, time: .omitted))"
+            failure = nil
+        } catch {
+            guard request == token, !Task.isCancelled else { return }
+            failure = error.localizedDescription
         }
     }
 }
@@ -152,6 +209,9 @@ struct EpisodeRow: View {
             HStack(spacing: 14) {
                 PlayButton(episode: episode)
                 Spacer(minLength: 0)
+                if !displayCover, app.downloads.localURL(for: episode) != nil {
+                    Text("Downloaded").font(.caption).foregroundStyle(.secondary)
+                }
                 DownloadButton(episode: episode)
                 EpisodeMenu(episode: episode)
             }

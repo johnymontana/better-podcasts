@@ -40,6 +40,15 @@ struct BrowseView: View {
         ScrollView {
             VStack(spacing: 0) {
                 header.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
+                if let message = app.snapshotError {
+                    Text(message).font(.subheadline)
+                    Button("Try again") { Task { await app.prepareSnapshot() } }.padding(.bottom, 12)
+                } else if let snapshot = app.snapshot {
+                    Text("Episode snapshot · \(snapshot.captured)")
+                        .font(.caption).foregroundStyle(.secondary).padding(.bottom, 12)
+                } else if app.preparingSnapshot {
+                    ProgressView("Preparing episode listings…").padding(.bottom, 12)
+                }
                 if !highlights.isEmpty {
                     TabView(selection: $page) {
                         ForEach(Array(highlights.enumerated()), id: \.element.id) { index, show in
@@ -146,7 +155,7 @@ private struct SettingsView: View {
                 }
                 Section("Catalog") {
                     Text("\(app.catalog.count) shows")
-                    Text("The catalog comes from Ask HN. Open a show to load episodes from its publisher.")
+                    Text("The catalog comes from Ask HN. Open a show for saved listings and publisher updates.")
                         .foregroundStyle(Color.mutedInk)
                 }
             }

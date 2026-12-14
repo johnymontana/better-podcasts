@@ -6,10 +6,11 @@ On the [Discover](../DesignSpike/Previews/home.png) → See all →
 [show](../DesignSpike/Previews/show.png) → All episodes route, the title,
 category and cover placeholder belong to the show. A listing supplies a label,
 publication time when known and a duration. It makes no claim about local audio.
-Production still fetches episodes when a show opens. Import belongs to
-[#5](https://github.com/johnymontana/better-podcasts/issues/5).
+In Debug, [episode pages](../BetterPodcasts/Model/EpisodeRepository.swift)
+import the candidate locally. A separate test seed keeps simulator fixtures isolated.
 
-**Pending independent review.** These files live outside the app target.
+**Pending independent review.** Only the generated catalog and manifest enter the
+Debug app. The Release configuration excludes both in [project.yml](../project.yml).
 See [the proposed decision](../Docs/adr/0005-starter-catalog.md) and
 [the catalog rule](../Docs/adr/0002-discussion-catalog.md).
 
@@ -46,11 +47,14 @@ For the independent gate, review the captured hashes, source mappings, excluded
 shows, URL parameters and distribution choices above. Record the reviewer, date,
 approved seed hash and exceptions in the change review. Withhold any disputed
 entry and regenerate before approval. Keep this candidate out of release resources
-until the gate passes.
+until the gate passes. After approval, remove just the two Starter exclusions
+from the Release setting in [project.yml](../project.yml), run `xcodegen generate`
+and verify the Release bundle against the reviewed digest. Keep the Fixture
+exclusions.
 
 ## Format 1
 
-The intended bundle-relative names after review are `StarterCatalog.json` and
+The bundle-relative names are `StarterCatalog.json` and
 `StarterManifest.json`. The seed contains integer `format`, the most recent
 UTC capture day `captured` (YYYY-MM-DD), and `episodes` in catalog order and
 then [FeedClient](../BetterPodcasts/Services/FeedClient.swift) order. Decode

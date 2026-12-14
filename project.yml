@@ -20,6 +20,8 @@ targets:
     sources:
       - path: BetterPodcasts
         excludes: [Info.plist]
+      - path: StarterCatalog/StarterCatalog.json
+      - path: StarterCatalog/StarterManifest.json
     dependencies:
       - package: relate
         product: Relate
@@ -46,7 +48,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "Fixture*.xml Fixture*.json Fixture*.png Fixture*.m4a"
+          EXCLUDED_SOURCE_FILE_NAMES: "Fixture*.xml Fixture*.json Fixture*.png Fixture*.m4a StarterCatalog.json StarterManifest.json"
   BetterPodcastsTests:
     type: bundle.unit-test
     platform: iOS

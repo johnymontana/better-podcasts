@@ -88,8 +88,8 @@ struct LibraryStore: Sendable {
                 ids.insert(try row.get("id"))
             }
             for row in try tx.run("""
-                UNWIND \(Array(ids)) AS id MATCH (e:Episode {id: id})
-                RETURN e, e.elapsed AS elapsed, e.length AS length, e.playedAt AS playedAt,
+                MATCH (s:Player) UNWIND \(Array(ids)) AS id MATCH (e:Episode {id: id})
+                RETURN \(EpisodeRepository.metadata) AS e, e.elapsed AS elapsed, e.length AS length, e.playedAt AS playedAt,
                     e.finished AS finished, e.saved AS saved, e.downloaded AS downloaded
                 """) {
                 let episode = try row.decode(Episode.self, column: "e")
