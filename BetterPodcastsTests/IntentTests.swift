@@ -108,7 +108,7 @@ final class IntentTests: XCTestCase {
 
     private struct InvalidFilters: LocalModel {
         let readiness = ModelReadiness.ready
-        func respond(to question: String, context: String) async throws -> String { throw CancellationError() }
+        func respond(to question: String, context: [AnswerExcerpt]) async throws -> AnswerClaim { throw CancellationError() }
         func suggestFilters(for phrase: String) async throws -> SearchIntent.Suggestion { .init(topic: "invalid") }
     }
 

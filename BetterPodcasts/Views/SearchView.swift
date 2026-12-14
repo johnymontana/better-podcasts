@@ -130,10 +130,14 @@ struct SearchView: View {
     }
 
     private func results(show: Podcast? = nil, hasGuests: Bool = false) -> some View {
-        SearchResults(query: $query, ranking: ranking, term: show?.title ?? term, question: show == nil ? nil : term,
-                      episodeOnly: episodeOnly, hasGuests: hasGuests)
+        let asking = seed == nil && !term.isEmpty && (term.hasSuffix("?") || app.answers.enabled)
+        let prefix = "Where do they discuss "
+        let location = asking && term.hasSuffix("?") && term.lowercased().hasPrefix(prefix.lowercased())
+        let phrase = location ? String(term.dropFirst(prefix.count).dropLast()) : term
+        return SearchResults(query: $query, ranking: ranking, term: show?.title ?? phrase, question: asking ? term : nil,
+                             episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
-            .id(query).id(app.snapshot?.id).id(app.feedRevision)
+            .id(query).id(asking).id(app.snapshot?.id).id(app.feedRevision)
             .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
     }
 
@@ -251,10 +255,13 @@ private struct SearchResults: View {
     @State private var size = 20
     @State private var passages: [SearchRepository.PassageHit] = []
     @State private var page = SearchRepository.Page()
+    @State private var sources: [AnswerSource] = []
     @State private var loading = true
     @State private var failed = false
 
     private func reload() {
+        if question != nil { app.answers.cancel() }
+        sources = []
         failed = false
         loading = true
         request += 1
@@ -273,12 +280,16 @@ private struct SearchResults: View {
     var body: some View {
         let matches = shows
         LazyVStack(alignment: .leading, spacing: 16) {
+            if let question, !loading, !failed {
+                AnswerPrompt(question: question, query: query, sources: $sources)
+            }
             if !matches.isEmpty {
                 heading("Shows")
                 ForEach(matches) { show in
                     ShowLink(show: show)
-                    if show.title.localizedStandardCompare(term) == .orderedSame, app.discussion != nil {
-                        DiscussionSource(show: show, question: question)
+                    if show.title.localizedStandardCompare(term) == .orderedSame, app.discussion != nil,
+                       !sources.contains(where: { $0.post?.id == show.commentID }) {
+                        DiscussionSource(show: show)
                     }
                 }
             }
@@ -361,37 +372,48 @@ private struct SearchResults: View {
                 }
             }
         }
-        .onChange(of: phase) { if phase == .active && query.localOnly { reload() } }
+        .onChange(of: phase) {
+            if phase == .active && (query.localOnly || question != nil) {
+                page = .init()
+                size = 20
+                reload()
+            }
+        }
         .onChange(of: app.library) { if episodeOnly { reload() } }
         .task(id: request) {
             guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
+            var lookup = query
+            lookup.term = term
             do {
                 if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
-                let found = try await repository.passages(query, library: app.library, downloads: app.downloads,
+                let found = try await repository.passages(lookup, library: app.library, downloads: app.downloads,
                                                           using: app.embeddings, limit: size + 1)
                 try Task.checkCancellation()
                 passages = Array(found.prefix(size))
                 hasMore = found.count > size
                 if episodeOnly {
-                    let hits = try await ranking.run(query) { bounded in
+                    let hits = try await ranking.run(lookup) { bounded in
                         try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
                     }
                     try Task.checkCancellation()
                     page.episodes = Array(hits.prefix(size))
                     hasMore = hasMore || hits.count > size
-                    loading = false
-                    return
+                } else if page.next != nil || size == 20 {
+                    let result = try await repository.search(term, topicID: topicID, after: page.next)
+                    try Task.checkCancellation()
+                    if page.next == nil { page = result }
+                    else {
+                        page.shows += result.shows
+                        page.episodes += result.episodes
+                        page.comments += result.comments
+                        page.next = result.next
+                    }
                 }
-                if page.next == nil && size > 20 {
-                    loading = false
-                    return
+                if question != nil {
+                    let evidence = await app.answerSources(page: page, passages: passages, term: term)
+                    try Task.checkCancellation()
+                    sources = evidence
                 }
-                let result = try await repository.search(term, topicID: topicID, after: page.next)
-                try Task.checkCancellation()
-                page.shows += result.shows
-                page.episodes += result.episodes
-                page.comments += result.comments
-                page.next = result.next
                 loading = false
             } catch is EpisodeRepository.ExpiredCursor {
                 page = SearchRepository.Page()

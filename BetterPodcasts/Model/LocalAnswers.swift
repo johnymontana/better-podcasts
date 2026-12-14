@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class LocalAnswers {
     enum State: Equatable {
-        case idle, working, excerpt(String), filters(SearchIntent), noMatch, refused, interrupted
+        case idle, working, excerpt(AnswerSource), filters(SearchIntent), noMatch, refused, interrupted
     }
 
     private let preferences: UserDefaults
@@ -39,21 +39,28 @@ final class LocalAnswers {
         state = .idle
     }
 
-    func ask(_ question: String, context: String) {
-        guard !question.isEmpty, !context.isEmpty else { cancel(); return }
+    func ask(_ question: String, sources: [AnswerSource],
+             current: @escaping @MainActor (AnswerSource) async -> Bool) {
+        guard SearchIntent.fits(question), !question.isEmpty, !sources.isEmpty else { cancel(); return }
         perform { model in
-            let text = String(context.prefix(1024))
-            let response = try await model.respond(to: String(question.prefix(256)), context: text)
-            let answer = response.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Show only an exact local sentence. Never render model-authored prose or links.
-            var match: String?
-            text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, stop in
-                if sentence?.trimmingCharacters(in: .whitespacesAndNewlines) == answer {
-                    match = sentence
-                    stop = true
+            let snapshot = sources.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
+            guard !snapshot.isEmpty else { return .noMatch }
+            var excerpts = snapshot.map { AnswerExcerpt(text: $0.text) }
+            for (index, source) in snapshot.enumerated() {
+                if let parent = source.post?.parent,
+                   let other = snapshot.firstIndex(where: { $0.post?.id == parent }) {
+                    excerpts[index].replyTo = excerpts[other].key
                 }
             }
-            return match.map(State.excerpt) ?? .noMatch
+            let response = try await model.respond(to: question, context: excerpts)
+            try Task.checkCancellation()
+            // A genuine citation cannot establish that a paraphrase is true.
+            // Use the original card, including its text, attribution and destination.
+            guard let index = excerpts.firstIndex(where: { $0.key == response.key }),
+                  response.quote.utf8.elementsEqual(snapshot[index].text.utf8),
+                  response.claim.utf8.elementsEqual(response.quote.utf8),
+                  await current(snapshot[index]) else { return .noMatch }
+            return .excerpt(snapshot[index])
         }
     }
 
