@@ -111,6 +111,15 @@ final class PlaylistEditingTests: XCTestCase {
         } catch is EpisodeRepository.ExpiredCursor {}
         let results = try await repo.playlistPage(matching: " FERRY ")
         XCTAssertEqual(results.episodes.map(\.title), ["Morning ferry"])
+
+        let show = try XCTUnwrap(app.shows["394775318"])
+        _ = try await app.refresh(show, manual: true)
+        let refreshed = try await repo.playlistPage(matching: "99% Invisible")
+        XCTAssertEqual(refreshed.episodes.map(\.title), ["Crossing the bay"])
+
+        _ = try await repo.store.load(catalog: fixture.catalog)
+        let retired = try await repo.playlistPage(matching: "")
+        XCTAssertEqual(retired.episodes.map(\.id), fixture.library.records.keys.sorted())
         let empty = try await repo.playlistPage(matching: "No such episode")
         XCTAssertTrue(empty.episodes.isEmpty)
     }
