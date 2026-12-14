@@ -8,6 +8,7 @@ struct AnswerSource: Identifiable, Hashable, Sendable {
         let author: Int?
         let parent: Int?
         let stance: String
+        let contextHash: String
     }
 
     enum Origin: Hashable, Sendable {
@@ -62,10 +63,11 @@ extension DiscussionRepository {
             ORDER BY id
             """)
         let items = try rows.compactMap { row -> AnswerSource? in
-            guard let text = try AnswerSource.extract(row.get("text"), matching: term) else { return nil }
+            let context = try row.get("text", as: String.self)
+            guard let text = AnswerSource.extract(context, matching: term) else { return nil }
             let metadata = try AnswerSource.Post(id: row.get("id"), show: show, revision: row.get("revision"),
                                                  author: row.get("author"), parent: row.get("parent"),
-                                                 stance: row.get("stance"))
+                                                 stance: row.get("stance"), contextHash: Data(context.utf8).sha256Hex)
             return AnswerSource(origin: .post(metadata), text: text)
         }
         guard let first = items.first(where: { $0.post?.id == post }) ?? items.first else { return [] }
@@ -124,8 +126,13 @@ extension AppModel {
         switch source.origin {
         case .post(let post):
             guard let thread = try? await discussion?.thread(id: post.id),
-                  discussionRevision == post.revision else { return false }
-            return thread.mentions.contains { $0.show == post.show && $0.context?.contains(source.text) == true }
+                  discussionRevision == post.revision, thread.post.state == .present,
+                  thread.post.author == post.author, thread.post.parent == post.parent else { return false }
+            return thread.mentions.contains { mention in
+                guard mention.show == post.show, mention.stance == post.stance,
+                      let context = mention.context, context.contains(source.text) else { return false }
+                return Data(context.utf8).sha256Hex == post.contextHash
+            }
         case .notes(let episode), .passage(let episode, _, _):
             if case .passage(_, let match, _) = source.origin {
                 guard let file = try? await transcripts?.read(episode.id),

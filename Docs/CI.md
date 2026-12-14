@@ -725,3 +725,52 @@ evidence, real generation and traffic monitoring, including a connected
 device with Offline mode off. Check exact wording, disagreement, refusal,
 withdrawal and verified audio separately. Record counts and outcomes without
 saving prompts or transcript text.
+
+## Generation limits
+
+For [6D](https://github.com/johnymontana/better-podcasts/issues/33),
+[R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions)
+and [L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume), add
+`-only-testing:BetterPodcastsTests/GenerationBudgetTests` and
+`-only-testing:BetterPodcastsUITests/AnswerSettingsTests/testRepeatSummaryAndClearDuringLocalPlayback`
+to the [production command](../AGENTS.md#build-and-verify). Require at least
+one pass per selector and zero failures. Isolated PR CI requires the six
+budget cases and the playback test. See [ADR-0030](adr/0030-summary-cache.md).
+
+- A counted fake selects a reviewed post from an isolated library. Reopen
+  its backup-excluded index, repeat, and expect one inference in total.
+  Change another post, a source ID or revision, model variant, OS build,
+  locale or prompt version. Each change needs a fresh selection. Reject
+  withdrawn sources and unverified output. Check that custom questions and
+  mix suggestions never enter the file. The oldest entries leave first
+  at 64 KiB. Tests use a smaller limit. Under 64 MiB free or after a
+  storage failure, discard the index. Verify pinned audio, listening
+  position, playlists and Up Next before and after clearing.
+- Count prompt, instructions and schema on supported systems. Leave 64
+  tokens for framing and reserve 280 tokens for an answer or 150 for
+  filters. Older systems count UTF-8 prompt bytes against 4,096 tokens
+  with 1,024 reserved for instructions and schema. Simulate two overflows.
+  Expect one retry with half the excerpts, fresh keys and no third call.
+  Single excerpts and filter requests cannot shrink safely. Use the test
+  clock to expire either path at 15 seconds. Return a delayed selection
+  after cancellation, a newer request, opt-out, memory warning or clearing.
+  Verify no stale result or cache file appears.
+- In a fresh [fixture library](#isolated-player-tests) with
+  `BP_TEST_MODEL=extract`, download **Morning ferry** and play in Offline
+  mode. Open [Search](../DesignSpike/Previews/search.png) → **Why do people
+  like Acquired?**. Enable answers, ask twice and check both source links.
+  Open the mini player → [Now Playing](../DesignSpike/Previews/player.png).
+  Expect elapsed time to advance. Open Discover → Settings → **Clear
+  summaries** and check the status. Repeat on phone and tablet in dark
+  appearance with larger type, VoiceOver and Reduce Motion.
+
+For [#34](https://github.com/johnymontana/better-podcasts/issues/34), extend
+the [device run](#device-run-for-34) on eligible hardware using approved
+local evidence. Clear summaries before a cold run. Time tap to verified card
+again with a warm cache, then after relaunch. Record latency, peak resident
+memory, energy, stalled playback time, cancellation latency and whether the
+download resumes after an interruption. Repeat in Low Power Mode, at low
+storage, under memory pressure and with a call or route change. Keep
+source cards and manual filters usable throughout. Report counts, timings
+and failure categories only. Omit prompts, excerpts and listening history.
+Hardware measurements remain pending.
