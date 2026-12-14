@@ -13,9 +13,9 @@ final class CachedBrowseTests: XCTestCase {
         return app
     }
 
-    private func open(_ show: String, in app: XCUIApplication) {
+    private func open(_ id: String, in app: XCUIApplication) {
         app.launch()
-        let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", show)).firstMatch
+        let link = app.buttons["show." + id]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.tap()
     }
@@ -23,7 +23,7 @@ final class CachedBrowseTests: XCTestCase {
     func testFreshAndReusedLibraryAreUsableWhileRefreshHangs() {
         let app = application(feed: "hanging")
         for fresh in [true, false] {
-            open("Acquired", in: app)
+            open("1050462261", in: app)
             let play = app.buttons["Play Morning ferry"]
             XCTAssertTrue(play.waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].exists)
@@ -46,7 +46,7 @@ final class CachedBrowseTests: XCTestCase {
 
     func testOfflineRetryPreservesDatedListing() {
         let app = application(feed: "offline")
-        open("Acquired", in: app)
+        open("1050462261", in: app)
         let retry = app.buttons["Try again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
@@ -59,7 +59,7 @@ final class CachedBrowseTests: XCTestCase {
 
     func testOfflineEmptyShowExplainsHowToRetry() {
         let app = application(feed: "offline")
-        open("99% Invisible", in: app)
+        open("394775318", in: app)
         XCTAssertTrue(app.staticTexts["No cached episodes"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Download episode"].exists)
         app.buttons["Try again"].tap()

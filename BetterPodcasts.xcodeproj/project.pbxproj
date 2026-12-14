@@ -40,6 +40,7 @@
 		C54D05496D3AA82D71442EAD /* FixtureClip.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 911AB1DADF6047DE2CE80BAB /* FixtureClip.m4a */; };
 		D2B7C65C50238F0B12D6E283 /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = F574E59698128129BC144989 /* Playback.swift */; };
 		E28C718AE6F59EC5C4A36C85 /* FeedClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B53A303AACF1B525180C91 /* FeedClientTests.swift */; };
+		E52BE5D7B97AF1E2268D99F4 /* CoastArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F0CCC6F4A39E650062D7BF /* CoastArt.swift */; };
 		FAE57551D48C1C503F0E8BA3 /* Episodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884EB4210DFC88236CC992B5 /* Episodes.swift */; };
 /* End PBXBuildFile section */
 
@@ -87,6 +88,7 @@
 		9DE8059744600E3F4DE581CB /* BetterPodcastsTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BetterPodcastsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9ED1CCF0B06C9A3F4FFCF18D /* CachedBrowseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CachedBrowseTests.swift; sourceTree = "<group>"; };
 		C1B53A303AACF1B525180C91 /* FeedClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedClientTests.swift; sourceTree = "<group>"; };
+		C2F0CCC6F4A39E650062D7BF /* CoastArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastArt.swift; sourceTree = "<group>"; };
 		CA2937A552A35AED17D7E43B /* FixtureCover.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = FixtureCover.png; sourceTree = "<group>"; };
 		CB403942DF7B6A0C241EF3D1 /* FeedClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedClient.swift; sourceTree = "<group>"; };
 		D8E6D847ED55C2EC01139CEE /* FixtureIsolationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureIsolationTests.swift; sourceTree = "<group>"; };
@@ -222,12 +224,21 @@
 			path = Services;
 			sourceTree = "<group>";
 		};
+		B882403F3667AD7CEDCD633D /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				C2F0CCC6F4A39E650062D7BF /* CoastArt.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		C16898EC0BE439B0D856A53F = {
 			isa = PBXGroup;
 			children = (
 				2A0BF773F1011E532BF02532 /* BetterPodcasts */,
 				0C3134EB0F13368BB5B8E7E7 /* BetterPodcastsTests */,
 				806C5944EA4409650517A9FA /* BetterPodcastsUITests */,
+				B882403F3667AD7CEDCD633D /* Shared */,
 				4F85E4C861E15B018B00ADCC /* StarterCatalog */,
 				214793AB70D60A3C00878897 /* Products */,
 			);
@@ -381,6 +392,7 @@
 				806CAAB07C128D8AEB1F2364 /* AppServices.swift in Sources */,
 				766879A082F3ABDA986469A3 /* BetterPodcastsApp.swift in Sources */,
 				5208DF4C3AAD57B392997BE0 /* BrowseView.swift in Sources */,
+				E52BE5D7B97AF1E2268D99F4 /* CoastArt.swift in Sources */,
 				691B22E95AEEF5B4464C61FB /* Design.swift in Sources */,
 				5E65192373CEB47A69CF908F /* Downloads.swift in Sources */,
 				8CAEF4DCBAE6ED81DCD5EA41 /* EpisodeRepository.swift in Sources */,

@@ -1,142 +1,267 @@
 import SwiftUI
 
 struct BrowseView: View {
+    private enum Route: Hashable { case catalog }
+
     @Environment(AppModel.self) private var app
-    @State private var category = "All"
-    @State private var settings = false
-    @State private var alphabetical = false
-    @State private var listMode = false
-    @State private var page = 0
-    @ScaledMetric(relativeTo: .subheadline) private var cardHeight = 210.0
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var categories: [String] {
-        let preferred = ["All", "Technology", "History", "Science", "Business"]
-        return preferred + Set(app.catalog.map(\.category)).subtracting(preferred).sorted()
-    }
-
-    private var filtered: [Podcast] {
-        let result = app.catalog.filter { category == "All" || $0.category == category }
-        if alphabetical { return result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
-        // Rotate between topics in the initial rows, then follow the discussion.
-        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
-                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
-                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
-        return result.sorted { a, b in
-            let first = picks.firstIndex(of: a.title) ?? picks.count
-            let second = picks.firstIndex(of: b.title) ?? picks.count
-            if first == second { return a.commentID < b.commentID }
-            return first < second
-        }
-    }
-
-    private var highlights: [Podcast] {
-        ["99% Invisible", "Acquired", "Darknet Diaries", "The Rest Is History", "Odd Lots"].compactMap { title in
-            app.catalog.first { $0.title == title }
-        }
-    }
+    @State private var category: String?
+    @State private var settings = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                header.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
-                if let message = app.snapshotError {
-                    Text(message).font(.subheadline)
-                    Button("Try again") { Task { await app.prepareSnapshot() } }.padding(.bottom, 12)
-                } else if let snapshot = app.snapshot {
-                    Text("Episode snapshot · \(snapshot.captured)")
-                        .font(.caption).foregroundStyle(.secondary).padding(.bottom, 12)
-                } else if app.preparingSnapshot {
-                    ProgressView("Preparing episode listings…").padding(.bottom, 12)
-                }
-                if !highlights.isEmpty {
-                    TabView(selection: $page) {
-                        ForEach(Array(highlights.enumerated()), id: \.element.id) { index, show in
-                            Spotlight(show: show).padding(.horizontal, 20).tag(index)
-                        }
+        GeometryReader { proxy in
+            let wide = widthClass == .regular && proxy.size.width > 630
+            let inset = max(20, (proxy.size.width - 870) / 2)
+            let height: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
+            let tile: CGFloat = wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    CoastHeader(settings: $settings, height: height, inset: inset, wide: wide)
+                    section("From Hacker News") {
+                        NavigationLink(value: Route.catalog) {
+                            HStack(spacing: 4) {
+                                Text("See all")
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                        }.accessibilityLabel("See all shows")
+                    }.padding(.horizontal, inset)
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(app.catalog.featured.prefix(15)) { show in
+                                ShowTile(show: show).frame(width: tile)
+                            }
+                        }.scrollTargetLayout()
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(height: max(210, cardHeight))
-                    HStack(spacing: 6) {
-                        ForEach(highlights.indices, id: \.self) { index in
-                            Capsule().fill(index == page ? Color.lagoon : Color.primary.opacity(0.16))
-                                .frame(width: index == page ? 19 : 6, height: 6)
+                    .contentMargins(.horizontal, inset, for: .scrollContent)
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollIndicators(.hidden)
+                    .padding(.bottom, 19)
+                    VStack(alignment: .leading, spacing: 10) {
+                        section("New episodes") {
+                            TopicMenu(category: $category, subject: "episodes")
                         }
-                    }.padding(.top, 13).padding(.bottom, 18).accessibilityHidden(true)
-                }
-                results
+                        if let message = app.snapshotError {
+                            Text(message).font(.subheadline)
+                            Button("Try again") { Task { await app.prepareSnapshot() } }
+                        }
+                        if let snapshot = app.snapshot {
+                            Text("Episode snapshot · \(snapshot.captured)")
+                                .font(.caption).foregroundStyle(Color.mutedInk)
+                        } else if app.preparingSnapshot {
+                            ProgressView("Preparing episode listings…")
+                        }
+                        if app.snapshot != nil || !app.preparingSnapshot {
+                            NewEpisodes(category: $category)
+                                .id(category).id(app.snapshot?.id)
+                        }
+                    }.padding(.horizontal, inset)
+                }.padding(.bottom, 32)
             }
-            .frame(maxWidth: 850)
-            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(edges: .top)
         }
+        .navigationDestination(for: Route.self) { _ in CatalogGrid() }
         .sheet(isPresented: $settings) { SettingsView() }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private var header: some View {
-        HStack(alignment: .top) {
-            Text("Better\n*Podcasts*").font(.beach(.largeTitle))
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { settings = true } label: {
-                CircleIcon(name: "gearshape")
-            }.buttonStyle(.plain).accessibilityLabel("Settings")
+    private func section(_ title: String, @ViewBuilder action: () -> some View) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout())
+        return layout {
+            Text(title).font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            action().font(.subheadline.weight(.semibold)).frame(minHeight: 44).foregroundStyle(Color.lagoon)
+        }.padding(.bottom, 6)
+    }
+
+}
+
+private struct NewEpisodes: View {
+    @Environment(AppModel.self) private var app
+    @Binding var category: String?
+    @State private var episodes: [Episode] = []
+    @State private var next: EpisodeRepository.Cursor?
+    @State private var loading = true
+    @State private var failed = false
+
+    var body: some View {
+        LazyVStack(spacing: 12) {
+            ForEach(episodes) { episode in
+                EpisodeRow(episode: episode)
+                Divider()
+            }
+            if loading {
+                ProgressView().task { await load() }
+            } else if failed {
+                Text("Couldn’t read the local episode list.")
+                Button("Try again") { loading = true }
+            } else if next != nil {
+                Button("More episodes") { loading = true }.frame(minHeight: 44)
+            } else if episodes.isEmpty {
+                ContentUnavailableView {
+                    Label(category == nil ? "No cached episodes" : "No episodes match", systemImage: "tray")
+                } description: {
+                    if category == nil { Text("Open a show to check its publisher’s feed.") }
+                } actions: {
+                    if category != nil { Button("Show all episodes") { category = nil } }
+                }
+            }
         }
     }
 
-    private var results: some View {
-        let shows = filtered
-        return VStack(spacing: 16) {
-            HStack(alignment: .center, spacing: 8) {
-                Text("Explore shows").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                Text(shows.count.formatted()).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .monospacedDigit()
-                Spacer()
-                Menu {
-                    Picker("Sort by", selection: $alphabetical) {
-                        Text("Featured").tag(false)
-                        Text("Title").tag(true)
-                    }
-                    Picker("Layout", selection: $listMode) {
-                        Label("Grid", systemImage: "square.grid.2x2").tag(false)
-                        Label("List", systemImage: "list.bullet").tag(true)
-                    }
-                    Divider()
-                    Link("View Ask HN discussion", destination: URL(string: "https://news.ycombinator.com/item?id=50876124")!)
-                } label: {
-                    Image(systemName: "slider.horizontal.3").font(.headline)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                }.foregroundStyle(Color.ink).accessibilityLabel("Sort and layout")
-            }.padding(.horizontal, 20)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(categories, id: \.self) { topic in
-                        let selected = category == topic
-                        Button {
-                            category = topic
-                        } label: {
-                            Text(topic).font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 16).frame(minHeight: 44)
-                                .foregroundStyle(selected ? Color.white : Color.ink)
-                                .background(selected ? Color.action : Color.seaGlass, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }.padding(.horizontal, 20)
+    private func load() async {
+        guard let repository = app.episodes else { return }
+        do {
+            let page = try await repository.discover(category: category, after: next)
+            guard !Task.isCancelled else { return }
+            episodes += page.episodes
+            next = page.next
+            failed = false
+        } catch is EpisodeRepository.ExpiredCursor {
+            guard !Task.isCancelled else { return }
+            next = nil
+            episodes = []
+            await load()
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            failed = true
+        }
+        loading = false
+    }
+}
+
+private extension Array where Element == Podcast {
+    var categories: [String] { Set(map(\.category)).sorted() }
+
+    var featured: [Podcast] {
+        // Rotate between topics in the initial rows, then follow the discussion.
+        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
+                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
+                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
+        return sorted { a, b in
+            let first = picks.firstIndex(of: a.title) ?? picks.count
+            let second = picks.firstIndex(of: b.title) ?? picks.count
+            if first == second { return a.commentID < b.commentID }
+            return first < second
+        }
+    }
+}
+
+private struct TopicMenu: View {
+    @Environment(AppModel.self) private var app
+    @Binding var category: String?
+    let subject: String
+
+    var body: some View {
+        Menu {
+            Picker("Topic", selection: $category) {
+                Text("All topics").tag(String?.none)
+                ForEach(app.catalog.categories, id: \.self) { Text($0).tag(Optional($0)) }
             }
-            if shows.isEmpty {
-                ContentUnavailableView("No shows in this topic", systemImage: "square.grid.2x2")
-            } else if listMode || typeSize.isAccessibilitySize {
-                LazyVStack(spacing: 15) {
-                    ForEach(shows) { ShowLink(show: $0) }
-                }.padding(.horizontal, 20)
-            } else {
-                ShowGrid(shows: shows).padding(.horizontal, 20)
+        } label: {
+            HStack(spacing: 5) {
+                Text(category ?? "All topics")
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+        }.accessibilityLabel("Filter \(subject), \(category ?? "All topics")")
+    }
+}
+
+private struct CatalogGrid: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query = ""
+    @State private var alphabetical = false
+    @State private var listMode = false
+    @State private var category: String?
+
+    private var filtered: [Podcast] {
+        let result = app.catalog.filter {
+            (category == nil || category == $0.category) &&
+            (query.isEmpty || $0.title.localizedStandardContains(query) ||
+             $0.category.localizedStandardContains(query) || $0.author.localizedStandardContains(query))
+        }
+        return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                            : result.featured
+    }
+
+    var body: some View {
+        ScrollView {
+            let shows = filtered
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Text("\(shows.count) shows").font(.beach(.title2))
+                    Spacer()
+                    TopicMenu(category: $category, subject: "shows")
+                }
+                if shows.isEmpty {
+                    ContentUnavailableView {
+                        Label("No matching shows", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("Show all shows") { query = ""; category = nil }
+                    }
+                } else if listMode || typeSize.isAccessibilitySize {
+                    LazyVStack(spacing: 15) {
+                        ForEach(shows) { ShowLink(show: $0) }
+                    }
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 137), spacing: 14, alignment: .top)], spacing: 22) {
+                        ForEach(shows) { ShowTile(show: $0) }
+                    }
+                }
+            }.padding(20).frame(maxWidth: 920).frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Color.ink).background(Color.sand)
+        .navigationTitle("From Hacker News").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Shows, creators and topics")
+        .toolbar {
+            Menu {
+                Picker("Sort by", selection: $alphabetical) {
+                    Text("Featured").tag(false)
+                    Text("Title").tag(true)
+                }
+                Picker("Layout", selection: $listMode) {
+                    Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                    Label("List", systemImage: "list.bullet").tag(true)
+                }
+                Divider()
+                Link("View Ask HN discussion", destination: URL(string: "https://news.ycombinator.com/item?id=50876124")!)
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }.accessibilityLabel("Sort and layout")
+        }
+    }
+}
+
+struct ShowTile: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let show: Podcast
+
+    var body: some View {
+        NavigationLink(value: DetailRoute(show)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Cover(show: show).padding(.bottom, 7)
+                Text(show.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                Text(show.category).font(.caption).foregroundStyle(Color.mutedInk)
+                if app.library.following.contains(show.id) {
+                    Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("show." + show.id)
+        .contextMenu {
+            FollowButton(show: show)
+            Button { app.playLatest(show) } label: {
+                Label(app.fetchingLatest == show.id ? "Cancel" : "Play latest", systemImage: "play.fill")
             }
-        }.padding(.bottom, 24)
+        }
     }
 }
 
@@ -200,103 +325,25 @@ struct SearchView: View {
     }
 }
 
-struct ShowGrid: View {
-    let shows: [Podcast]
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14, alignment: .top)], alignment: .leading, spacing: 21) {
-            ForEach(shows) { show in
-                NavigationLink(value: show) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Cover(show: show).padding(.bottom, 8)
-                        Text(show.title).font(.subheadline.weight(.semibold)).tracking(-0.25)
-                            .lineLimit(1)
-                        Text(show.category).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .padding(.top, 2)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(.plain).contextMenu { FollowButton(show: show) }
-            }
-        }
-    }
-}
-
 struct ShowLink: View {
     let show: Podcast
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        NavigationLink(value: show) {
+        NavigationLink(value: DetailRoute(show)) {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 10).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(show.title).font(.headline)
-                    Text(show.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk).lineLimit(2)
+                    if app.library.following.contains(show.id) {
+                        Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
+                    }
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).contextMenu { FollowButton(show: show) }
-    }
-}
-
-private struct Spotlight: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(AppModel.self) private var app
-    let show: Podcast
-
-    var body: some View {
-        GeometryReader { proxy in
-            let size = min(proxy.size.width * 0.38, 158)
-            ZStack(alignment: .leading) {
-                Color.foam
-                Canvas { context, bounds in
-                    let center = CGPoint(x: bounds.width - size * 0.53, y: bounds.height * 0.5)
-                    for i in 0..<45 {
-                        let radius = size * 0.51 + CGFloat(i) * 4.8
-                        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-                        context.stroke(Path(ellipseIn: rect),
-                                       with: .color(Color.lagoon.opacity(max(0, 0.24 - Double(i) * 0.007))), lineWidth: 0.75)
-                    }
-                }
-                NavigationLink(value: show) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "sparkle").font(.system(size: 13, weight: .bold))
-                                Text("ASK HN PICK").font(.caption2.bold()).tracking(1.35)
-                            }.foregroundStyle(Color.coral)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(show.title).font(.beach(.title2))
-                                    .tracking(-0.75).lineLimit(2).minimumScaleFactor(0.72)
-                                Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk)
-                                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .padding(.bottom, 58)
-                        Spacer(minLength: 5)
-                        if !typeSize.isAccessibilitySize {
-                            Cover(show: show, radius: 12).frame(width: size)
-                                .rotationEffect(.degrees(7))
-                                .shadow(color: .black.opacity(0.2), radius: 10, x: -4, y: 10)
-                        }
-                    }.foregroundStyle(Color.ink).padding(.horizontal, 21)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                Button { app.playLatest(show) } label: {
-                    HStack(spacing: 8) {
-                        if app.fetchingLatest == show.id {
-                            ProgressView().tint(.white).controlSize(.small)
-                            Text("Cancel")
-                        } else {
-                            Image(systemName: "play.fill").font(.system(size: 12))
-                            Text("Play latest")
-                        }
-                    }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 17).frame(minHeight: 44).background(Color.action, in: Capsule())
-                }
-                .padding(.leading, 21).padding(.bottom, 23)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-        }
+        }.buttonStyle(.plain).accessibilityIdentifier("show." + show.id)
+            .contextMenu { FollowButton(show: show) }
     }
 }

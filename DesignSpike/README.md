@@ -59,7 +59,7 @@ The horizon, sailboat and palm fronds set the scene. Keep detailed illustrations
 | Coral | `coral` | `#C5452D` | `#FF9376` | Warm emphasis |
 | Sunset | `sun` | `#FFBD60` | `#FFD38C` | Decorative highlights |
 
-Primary action capsules keep white labels on deep teal `#006861` in both appearances. [Theme.swift](Sources/Theme.swift) owns the palette and the illustrated coastline.
+Primary action capsules keep white labels on deep teal `#006861` in both appearances. [Theme.swift](Sources/Theme.swift) owns the palette. Both targets draw the [illustrated coastline](../Shared/CoastArt.swift) from the same paths.
 
 **Typography.** Use bold New York via `Font.beach` for the editorial hierarchy. Use San Francisco text styles for controls, episode descriptions and long transcripts. Give changing timestamps monospaced digits so the layout stays steady. Check wrapping and spoken labels at larger Dynamic Type sizes using Apple's [typography](https://developer.apple.com/design/human-interface-guidelines/typography) and [accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) guidance.
 

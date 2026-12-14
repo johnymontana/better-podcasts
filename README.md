@@ -24,7 +24,8 @@ The project and shared scheme are included. If you change the target structure, 
 
 ## Listen
 
-- **Discover** filters shows by topic. The gear opens Settings with the app version and catalog size. Use the sliders button to switch layouts or sort by title. Open a show to search episodes, filter unplayed items, change the order, or pull to refresh.
+- **Discover → From Hacker News** opens a selection from the local catalog. Touch and hold a cover to follow a show or play its latest episode. **See all** opens every active show. Search by title, creator or topic, filter by topic, or use the sliders to change layout and sort order. The gear on Discover opens Settings.
+- **New episodes** lists cached episodes across shows, newest first. Choose a topic to narrow the list or **Show all episodes** to clear an empty result. Tap an episode to read its description, check the date, remaining time and download status, or save it. Tap a show to search episodes, filter unplayed items, change the order or pull to refresh.
 - **Library** holds followed shows, saved episodes, history, and Up Next. Tap the ellipsis on an episode to save it, mark it played, or choose **Play Next** or **Play Last**.
 - **Library → Playlists** lets you create, rename, reorder, shuffle, and delete lists. On an episode, use **Add to Playlist** to select a list or make one. Playing a list replaces Up Next with the remaining episodes. Use **Edit** to change the order or remove entries.
 - **Offline** shows transfers and downloaded episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file.
@@ -49,7 +50,7 @@ Debug builds include a [dated starter candidate](StarterCatalog/README.md). The 
 
 **Release builds exclude the candidate pending independent review.** On a fresh Release install, checking a publisher is still required for initial episode listings.
 
-Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](BetterPodcasts/Model/EpisodeRepository.swift) sharing the library database. Call `page(showID:after:limit:)` with the previous page’s `next` cursor. Restart from page one on `ExpiredCursor`. Use `latest(showID:)` for Play latest and `episode(id:)` for details. A successful feed refresh currently replaces the on-screen list. Durable publisher refresh belongs to [#6](https://github.com/johnymontana/better-podcasts/issues/6).
+Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](BetterPodcasts/Model/EpisodeRepository.swift) sharing the library database. Call `page(showID:after:limit:)` for a show or `discover(category:after:limit:)` for active shows with the previous page’s `next` cursor. The latter checks the current catalog and topic before paging. Both order ties by ID and place undated entries last. Restart from page one on `ExpiredCursor`. Use `latest(showID:)` for Play latest and `episode(id:)` for details. A successful feed refresh currently replaces the on-screen list. Durable publisher refresh belongs to [#6](https://github.com/johnymontana/better-podcasts/issues/6).
 
 ## Tests
 
@@ -67,6 +68,8 @@ controls, interruptions and suspended transfers on hardware.
 For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Discover.
 
 For work item 1E and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) / [L2](DesignSpike/UserStories.md#l2-prepare-and-play-offline), run the production test command in [AGENTS.md](AGENTS.md#build-and-verify) with `-only-testing:BetterPodcastsTests/EpisodeRepositoryTests -only-testing:BetterPodcastsUITests/CachedBrowseTests`. The store tests interrupt one-row batches, reopen the library and compare revisions, dates, IDs and ordered membership. For an on-screen check, launch with a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and `BP_TEST_FEED=hanging`. Open Discover → Acquired and download Morning ferry while the refresh indicator is visible. Relaunch with the same UUID and check the snapshot date and downloaded indicator. Set `BP_TEST_FEED=offline` and check Try again on Acquired and the empty 99% Invisible screen. Compare the [mock](DesignSpike/Previews/show.png) on phone and tablet. The shared On this device filter belongs to [#40](https://github.com/johnymontana/better-podcasts/issues/40).
+
+For work item 1I, run the same command with `-only-testing:BetterPodcastsTests/DiscoverPagingTests -only-testing:BetterPodcastsUITests/DiscoverJourneyTests`. The store tests reopen a fixture with tied dates, undated items, retired shows and a publisher correction. See the [Discover checks](Docs/CI.md#discover-and-details) for phone and tablet comparisons.
 
 ## Contributing
 
