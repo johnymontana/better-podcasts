@@ -13,6 +13,10 @@ The two schemes run independently, including on changes to the mock. The mock us
 for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
 disconnected operation through the [production release checks](Delivery.md#phase-3).
 
+The isolated check also requires the [offline flight test and its forbidden
+request control](FlightTest.md#pull-request-smoke-test). Keep the [physical
+run sheet](FlightTest.md#physical-run-sheet) open for independent release review.
+
 The [launch and playback baselines](Baselines.md) cover local Discover, upgrade
 and playback during import. The weekly workflow keeps redacted timings for
 phone and tablet separately from the [hardware run sheet](Baselines.md#hardware-run-sheet-for-18).
@@ -91,7 +95,7 @@ bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"
   expects zero blocked requests in normal operation. Its negative control supplies
   an unknown URL to the feed client, artwork loader, background transfer, player
   and SwiftUI open action. Check for one denial each, no transfer or player item
-  and a discarded link. Outside that control, any denial terminates the test app
+  and a discarded link. Outside negative controls, a denial terminates the test app
   with only the service name. Keep new network paths behind the same checks.
 - [NavigationTests](../BetterPodcastsUITests/NavigationTests.swift) starts clean.
   Confirm the saved episode, local file, playlist and paused elapsed time survive
