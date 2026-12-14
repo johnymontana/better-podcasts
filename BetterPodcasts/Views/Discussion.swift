@@ -233,16 +233,7 @@ struct RecommendedShows: View {
                         let reason = count == 1 ? "1 person recommended both" : "\(count) people recommended both"
                         DiscussionShowLink(show: other, detail: reason)
                             .accessibilityIdentifier("recommended." + other.id)
-                        DisclosureGroup {
-                            ForEach(result.supporters) { supporter in
-                                evidence(for: supporter, other: other)
-                            }
-                        } label: {
-                            Label("See who recommended both", systemImage: "person.2")
-                                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                                .foregroundStyle(Color.lagoon)
-                                .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
-                        }
+                        SupporterEvidence(show: show, other: other, supporters: result.supporters)
                     }
                 }
             }
@@ -253,7 +244,37 @@ struct RecommendedShows: View {
         .task(id: app.discussion != nil) { await load() }
     }
 
-    private func evidence(for supporter: DiscussionRepository.Supporter, other: Podcast) -> some View {
+    private func load() async {
+        guard let repository = app.discussion else { return }
+        failed = false
+        do {
+            let rows = try await repository.recommendations(for: show.id)
+            if !Task.isCancelled { results = rows }
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+struct SupporterEvidence: View {
+    let show: Podcast
+    let other: Podcast
+    let supporters: [DiscussionRepository.Supporter]
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(supporters) { supporter in
+                evidence(for: supporter)
+            }
+        } label: {
+            Label("See who recommended both", systemImage: "person.2")
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .foregroundStyle(Color.lagoon)
+                .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
+        }
+    }
+
+    private func evidence(for supporter: DiscussionRepository.Supporter) -> some View {
         let posts = Set(supporter.seedPosts).union(supporter.candidatePosts).sorted()
         return VStack(alignment: .leading, spacing: 4) {
             Text("Contributor \(supporter.id)").font(.headline).foregroundStyle(Color.ink)
@@ -270,16 +291,5 @@ struct RecommendedShows: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
-    }
-
-    private func load() async {
-        guard let repository = app.discussion else { return }
-        failed = false
-        do {
-            let rows = try await repository.recommendations(for: show.id)
-            if !Task.isCancelled { results = rows }
-        } catch {
-            if !Task.isCancelled { failed = true }
-        }
     }
 }

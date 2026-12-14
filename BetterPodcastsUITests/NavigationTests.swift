@@ -247,6 +247,23 @@ private extension XCTestCase {
         return app
     }
 
+    func checkOfflineMode(_ app: XCUIApplication, on: Bool) {
+        let status = on ? "Only downloads can play. Network activity is paused."
+                        : "Turn on to prevent streaming and pause downloads."
+        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
+    }
+
+    func tapSwitch(_ control: XCUIElement) {
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+    }
+
+    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
+        tapSwitch(app.switches["Offline mode"].firstMatch)
+        checkOfflineMode(app, on: on)
+    }
+
     func tap(_ element: XCUIElement, in app: XCUIApplication) {
         // At accessibility sizes a lazy row may not exist until its page scrolls.
         for _ in 0..<3 {
@@ -618,8 +635,9 @@ final class QueueRecoveryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
         app.buttons["show.1050462261"].tap()
         let options = app.buttons.matching(identifier: "Episode options")
-        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
+        // The new availability control can put even the first lazy row below the fold.
         app.swipeUp()
+        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
         for index in 0..<3 {
             options.element(boundBy: index).tap()
             app.buttons["Play Last"].tap()
@@ -632,8 +650,7 @@ final class QueueRecoveryTests: XCTestCase {
         XCTAssertTrue(downloaded.element(boundBy: 1).waitForExistence(timeout: 5))
 
         app.buttons["Offline"].firstMatch.tap()
-        app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        toggleOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
         app.buttons["Play Local episode 1"].tap()
@@ -660,38 +677,24 @@ final class QueueRecoveryTests: XCTestCase {
 
 @MainActor
 final class OfflineSwitchTests: XCTestCase {
-    private func check(_ app: XCUIApplication, offline: Bool) {
-        let status = offline ? "Only downloads can play. Network activity is paused."
-                             : "Turn on to prevent streaming and pause downloads."
-        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, offline ? "1" : "0")
-    }
-
-    private func toggle(_ app: XCUIApplication, on: Bool) {
-        let control = app.switches["Offline mode"].firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        check(app, offline: on)
-    }
-
     func testBothControlsAndRelaunchAtLargeText() {
         let app = openDiscover(largeText: true)
         app.buttons["Settings"].tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         capture("Settings offline")
         app.buttons["Done"].tap()
         app.buttons["Offline"].firstMatch.tap()
-        check(app, offline: true)
+        checkOfflineMode(app, on: true)
         capture("Offline at larger text")
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         app.buttons["Offline"].firstMatch.tap()
-        check(app, offline: true)
-        toggle(app, on: false)
+        checkOfflineMode(app, on: true)
+        toggleOfflineMode(app, on: false)
         app.buttons["Discover"].firstMatch.tap()
         app.buttons["Settings"].tap()
-        check(app, offline: false)
+        checkOfflineMode(app, on: false)
     }
 
     func testStreamStopsAndRecoveryDownloadPlaysLocally() {
@@ -702,20 +705,20 @@ final class OfflineSwitchTests: XCTestCase {
         XCTAssertTrue(player.waitForExistence(timeout: 5))
         XCTAssertEqual(player.label, "Pause")
         app.buttons["Offline"].firstMatch.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         XCTAssertEqual(player.label, "Play")
         player.tap()
         XCTAssertTrue(app.alerts["Not downloaded"].waitForExistence(timeout: 5))
         capture("Missing audio")
         app.buttons["Stay offline"].tap()
-        check(app, offline: true)
+        checkOfflineMode(app, on: true)
         player.tap()
         app.buttons["Turn off and download"].tap()
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        check(app, offline: false)
+        checkOfflineMode(app, on: false)
         XCTAssertEqual(player.label, "Play")
         player.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         XCTAssertEqual(player.label, "Pause")
         capture("Downloaded playback")
         player.tap()
@@ -733,7 +736,7 @@ final class OfflineSwitchTests: XCTestCase {
         app.buttons["show.394775318"].press(forDuration: 0.7)
         app.buttons["Play latest"].tap()
         app.buttons["Offline"].firstMatch.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         capture("Paused transfer")
         app.buttons["Discover"].firstMatch.tap()
         app.buttons["See all shows"].tap()
@@ -743,7 +746,7 @@ final class OfflineSwitchTests: XCTestCase {
         app.buttons["OK"].tap()
         app.buttons["Offline"].firstMatch.tap()
         app.buttons["Cancel download"].tap()
-        toggle(app, on: false)
+        toggleOfflineMode(app, on: false)
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Cancel download"].exists)
     }
@@ -825,7 +828,6 @@ final class SupporterNavigationTests: XCTestCase {
 final class DiscoveryJourneyTests: XCTestCase {
     func testOfflineEndorsementAndReplyAfterRelaunch() {
         let app = openDiscover(largeText: true, discussion: "pair")
-        let paused = app.staticTexts["Only downloads can play. Network activity is paused."]
         for firstInstall in [true, false] {
             if !firstInstall {
                 app.terminate()
@@ -833,10 +835,10 @@ final class DiscoveryJourneyTests: XCTestCase {
             }
             tap(app.buttons["Offline"].firstMatch, in: app)
             if firstInstall {
-                app.switches["Offline mode"].firstMatch
-                    .coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+                toggleOfflineMode(app, on: true)
+            } else {
+                checkOfflineMode(app, on: true)
             }
-            XCTAssertTrue(paused.waitForExistence(timeout: 8))
             app.buttons["Search"].firstMatch.tap()
             let field = app.textFields["Shows, episodes, comments"]
             field.tap()
@@ -937,11 +939,116 @@ final class TripJourneyTests: XCTestCase {
         checkProgress(2)
         capture("Trip ready")
         app.swipeDown()
-        let toggle = app.switches["Offline mode"].firstMatch
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Crossing the bay"], in: app)
         XCTAssertTrue(app.buttons["Pause Crossing the bay"].waitForExistence(timeout: 5))
         capture("Verified playback offline")
+    }
+}
+
+@MainActor
+final class ManualFilterTests: XCTestCase {
+    func testFilterAndRemoveWhileDisconnected() { exercise(strict: false) }
+    func testFilterAndRemoveWhileConnectedWithOfflineMode() { exercise(strict: true) }
+
+    private func exercise(strict: Bool) {
+        let app = openDiscover(feed: "normal", discussion: "pair")
+        let history = app.buttons["show.173001861"]
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Crossing the bay'")).firstMatch
+        let local = app.buttons["On this device"].firstMatch
+        func enable(_ label: String) {
+            let control = app.switches[label].firstMatch
+            tapSwitch(control)
+            XCTAssertEqual(control.value as? String, "1")
+        }
+
+        tap(history, in: app)
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        if strict {
+            app.buttons["Offline"].firstMatch.tap()
+            toggleOfflineMode(app, on: true)
+        }
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = strict ? "normal" : "offline"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launch()
+
+        tap(local, in: app)
+        XCTAssertTrue(hit.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons[ferry].exists)
+        capture("Local Discover")
+        tap(history, in: app)
+        tap(local, in: app)
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        capture("Local show")
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("crossing\n")
+        tap(local, in: app)
+        app.buttons["topic.history"].tap()
+        app.buttons["Filters"].tap()
+        tap(app.buttons["seed.show"], in: app)
+        tap(app.buttons["Acquired"], in: app)
+        enable("Require shared recommendation")
+        enable("Unfinished only")
+        enable("Limit time per episode")
+        capture("Manual constraints")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("Audio on this device"))
+        XCTAssertTrue(hit.label.contains("1×"))
+        capture("Filtered match")
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch, in: app)
+        tap(app.buttons["evidence.50876509"], in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Remove download"], in: app)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
+        app.buttons["Search"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 6))
+        XCTAssertFalse(hit.exists)
+        XCTAssertEqual(field.value as? String, "crossing")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Also recommended with Acquired' AND label CONTAINS 'Unfinished only'")).firstMatch.exists)
+        capture("No local matches with constraints retained")
+        tap(app.buttons["Search all results"], in: app)
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("Listing only"))
+        tap(hit, in: app)
+        XCTAssertTrue(app.staticTexts["Not downloaded"].waitForExistence(timeout: 5))
+        if strict {
+            XCTAssertFalse(app.buttons["Play Crossing the bay"].exists)
+            XCTAssertFalse(app.buttons["Download episode"].exists)
+        }
+        tap(app.buttons["Read discussion"], in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
+        if strict {
+            app.swipeDown()
+            tap(app.buttons["Filters"], in: app)
+            XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
+            app.buttons["Done"].tap()
+            app.buttons["Offline"].firstMatch.tap()
+            checkOfflineMode(app, on: true)
+        }
+        app.buttons["Discover"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No matching downloads"].waitForExistence(timeout: 8))
+        XCTAssertFalse(hit.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No matching downloads"].waitForExistence(timeout: 8))
+        XCTAssertFalse(hit.exists)
+    }
+
+    func testLargerTextScopeAndClear() {
+        let app = openDiscover(largeText: true)
+        app.buttons["Search"].firstMatch.tap()
+        let local = app.switches["On this device"].firstMatch
+        local.tap()
+        tap(app.buttons["Clear filters"], in: app)
+        XCTAssertEqual(local.value as? String, "0")
+        capture("Accessible availability")
     }
 }

@@ -51,7 +51,7 @@ struct EpisodeRepository: Sendable {
 
     enum Scope: Equatable, Sendable {
         case show(String)
-        case discover(topicID: String?)
+        case discover(topicID: String?, verified: Set<String>?)
         case playlist(query: String)
     }
 
@@ -183,8 +183,8 @@ struct EpisodeRepository: Sendable {
         try await page(scope: .show(showID), after: after, limit: limit)
     }
 
-    func discover(topicID: String? = nil, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
-        try await page(scope: .discover(topicID: topicID), after: after, limit: limit)
+    func discover(topicID: String? = nil, verified: Set<String>? = nil, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await page(scope: .discover(topicID: topicID, verified: verified), after: after, limit: limit)
     }
 
     func playlistPage(matching query: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
@@ -228,8 +228,9 @@ struct EpisodeRepository: Sendable {
             switch scope {
             case .show(let id):
                 filter = try "p.id = \(id) AND \(Self.isListed)"
-            case .discover(let topicID):
-                filter = try "p.catalog = s.catalog AND \(Self.isListed)"
+            case .discover(let topicID, let verified):
+                let local: Statement = try verified.map { try "AND e.id IN \(Array($0))" } ?? ""
+                filter = try "p.catalog = s.catalog AND \(Self.isListed) \(local)"
                 if let topicID { topics = try "\(Self.effectiveTopics) WHERE topic.id = \(topicID)" }
             case .playlist(let query):
                 // Retained episodes are selectable even before a seed or feed is published.
