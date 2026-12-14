@@ -13,6 +13,10 @@ The two schemes run independently, including on changes to the mock. The mock us
 for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
 disconnected operation through the [production release checks](Delivery.md#phase-3).
 
+The [launch and playback baselines](Baselines.md) cover local Discover, upgrade
+and playback during import. The weekly workflow keeps redacted timings for
+phone and tablet separately from the [hardware run sheet](Baselines.md#hardware-run-sheet-for-18).
+
 ## Run locally
 
 Use a clean checkout on Apple silicon. The [macOS 26 runner](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)

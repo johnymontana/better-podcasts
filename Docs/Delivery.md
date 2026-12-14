@@ -40,7 +40,7 @@ Leave starter import and page reads to [#5](https://github.com/johnymontana/bett
   Library, Offline and Search. [#36](https://github.com/johnymontana/better-podcasts/issues/36) owns Discover and details. [#37](https://github.com/johnymontana/better-podcasts/issues/37) owns Library and playlists.
   Coordinate changes to shared navigation and episode actions. Preserve existing behavior
   while each screen moves. Samples and simulated services stay in the design target.
-- [#7](https://github.com/johnymontana/better-podcasts/issues/7) measures the integrated local experience. Pass hardware procedures to [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+- [#7](https://github.com/johnymontana/better-podcasts/issues/7) measures the [integrated local experience](Baselines.md#measured-simulator-runs). Pass hardware procedures to [#18](https://github.com/johnymontana/better-podcasts/issues/18).
 
 ## Phase 2
 
@@ -68,7 +68,7 @@ from a fresh install and an upgrade with all models unavailable.
   ranking that serve later search and mix work.
 - [#18](https://github.com/johnymontana/better-podcasts/issues/18) collects the physical checks, including connected strict mode, relaunch in Airplane
   Mode, interruptions, accessibility, locked playback, background transfers and the
-  performance baselines. The first release does not depend on phases 4–6.
+  [performance run sheet](Baselines.md#hardware-run-sheet-for-18). The first release does not depend on phases 4–6.
 
 ## Phase 4
 
