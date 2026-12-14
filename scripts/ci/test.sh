@@ -55,6 +55,7 @@ fi
 if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
     jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
+      any(startswith("IntentTests/")) and any(startswith("IntentPreviewTests/")) and
       any(startswith("LocalModelTests/")) and any(startswith("AnswerSettingsTests/")) and
       any(startswith("HybridSearchTests/testFilteredTopOneAndDuplicateSamePostSupport")) and
       any(startswith("HybridSearchTests/testIndexedWindowRefillsPastRepeatedPassages")) and
@@ -64,7 +65,7 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph")) and
       index("FixtureIsolationTests/testFlightGuardRejectsFixtureRequest()") != null and
       index("FlightTests/testPreparedPlaylistAcrossStrictRelaunches()") != null' >/dev/null ||
-    { echo "Missing passing local model, answer settings, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
+    { echo "Missing passing intent, local model, answer settings, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.

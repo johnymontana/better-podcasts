@@ -6,8 +6,8 @@ struct MixView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var minutes = 90
-    @State private var query = SearchRepository.Query(unfinished: true)
+    @State var minutes = 90
+    @State var query = SearchRepository.Query(unfinished: true)
     @State private var preview: MixPreview?
     @State private var pending: MixPreview?
     @State private var saving = false
@@ -77,29 +77,24 @@ struct MixView: View {
         VStack(spacing: 6) {
             Menu {
                 Picker("Time limit", selection: $minutes) {
-                    ForEach([30, 45, 60, 90, 120, 180], id: \.self) { length in
+                    ForEach(SearchIntent.budgets, id: \.self) { length in
                         Text("\(length) minutes").tag(length)
                     }
                 }
             } label: { menuLabel("Time limit", icon: "clock", value: "\(minutes) minutes") }
             Divider()
-            Menu {
-                Button("All topics") { query.topicIDs.removeAll() }
-                ForEach(app.selectableTopics) { topic in
-                    Button {
-                        if !query.topicIDs.insert(topic.id).inserted { query.topicIDs.remove(topic.id) }
-                    } label: {
-                        Label(topic.label, systemImage: query.topicIDs.contains(topic.id) ? "checkmark" : "circle")
-                    }
-                }
-            } label: {
-                let topics = app.selectableTopics.filter { query.topicIDs.contains($0.id) }.map(\.label)
-                menuLabel("Topics", icon: "square.grid.2x2",
-                          value: query.topicIDs.isEmpty ? "All" : topics.joined(separator: ", "))
+            MixTopicMenu(selection: $query.topicIDs) { names in
+                menuLabel("Topics", icon: "square.grid.2x2", value: names ?? "All")
             }
             Divider()
             Toggle("Unfinished only", isOn: $query.unfinished).frame(minHeight: 44)
             Divider()
+            if query.maxMinutes != nil || query.showID != nil {
+                EpisodeChips(query: $query)
+                Divider()
+            }
+            if !query.term.isEmpty { Text(verbatim: query.term).font(.subheadline) }
+            if query.requireShared { Text("Shared recommendation required").font(.subheadline) }
             DisclosureGroup("Keyword and recommendations") {
                 TextField("Episode keyword or phrase", text: $query.term)
                     .textFieldStyle(.roundedBorder).submitLabel(.done)
@@ -108,6 +103,7 @@ struct MixView: View {
                     ForEach(app.catalog) { Text($0.title).tag(Optional($0.id)) }
                 }
                 .pickerStyle(.navigationLink)
+                .onChange(of: query.seedShowID) { if query.seedShowID == nil { query.requireShared = false } }
                 Text("Favor shows recommended by the same people on Hacker News.")
                     .font(.footnote).foregroundStyle(Color.mutedInk)
             }
@@ -147,7 +143,7 @@ struct MixView: View {
                 Text("Downloads only. Missing audio and episodes outside your filters are skipped.")
                     .font(.footnote).foregroundStyle(Color.mutedInk)
                 if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.footnote) }
-                if mix.tooLong > 0 { Text("Too long for the time left · \(mix.tooLong)").font(.footnote) }
+                if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.footnote) }
                 if mix.items.isEmpty {
                     ContentUnavailableView("No episodes fit", systemImage: "headphones",
                         description: Text("Change the filters, allow more time or download shorter episodes."))
@@ -191,6 +187,28 @@ struct MixView: View {
             preview = nil
             refresh += 1
             changed = true
+        }
+    }
+}
+
+struct MixTopicMenu<Title: View>: View {
+    @Environment(AppModel.self) private var app
+    @Binding var selection: Set<String>
+    let title: (String?) -> Title
+
+    var body: some View {
+        Menu {
+            Button("All topics") { selection.removeAll() }
+            ForEach(app.selectableTopics) { topic in
+                Button {
+                    if !selection.insert(topic.id).inserted { selection.remove(topic.id) }
+                } label: {
+                    Label(topic.label, systemImage: selection.contains(topic.id) ? "checkmark" : "circle")
+                }
+            }
+        } label: {
+            let topics = app.selectableTopics.filter { selection.contains($0.id) }.map(\.label)
+            title(selection.isEmpty ? nil : topics.count == selection.count ? topics.joined(separator: ", ") : "Topic unavailable")
         }
     }
 }

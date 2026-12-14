@@ -21,7 +21,7 @@ struct MixBuilder {
 
     // Input rank resolves ties by episode ID. Give every show a turn before
     // revisiting repeat shows, preserving input order within each pass.
-    init(ranked: [Candidate], minutes: Int, library: Library) {
+    init(ranked: [Candidate], minutes: Int, library: Library, maxMinutes: Int? = nil) {
         budget = Double(minutes) * 60
         var seen = Set<String>()
         var shows = Set<String>()
@@ -32,6 +32,7 @@ struct MixBuilder {
             guard let duration = candidate.duration,
                   let cost = SearchRepository.remainingSeconds(episode, in: library, verifiedDuration: duration)
             else { unknown += 1; continue }
+            if let maxMinutes, cost > Double(maxMinutes) * 60 { tooLong += 1; continue }
             let item = Item(episode: episode, seconds: cost)
             if shows.contains(episode.showID) {
                 deferred.append(item)
@@ -79,7 +80,10 @@ extension AppModel {
 
     func previewMix(_ request: MixPreview.Request) async throws -> MixPreview {
         guard let search else { throw CocoaError(.fileReadUnknown) }
-        let hits = try await search.ranked(request.query, library: request.library, downloads: downloads,
+        // Measure individual limits against the same verified audio as the total.
+        var filters = request.query
+        filters.maxMinutes = nil
+        let hits = try await search.ranked(filters, library: request.library, downloads: downloads,
                                            limit: request.files.count)
         var candidates: [MixBuilder.Candidate] = []
         for hit in hits {
@@ -89,7 +93,8 @@ extension AppModel {
             candidates.append(.init(episode: hit.episode, duration: duration))
         }
         try Task.checkCancellation()
-        let mix = MixBuilder(ranked: candidates, minutes: request.minutes, library: request.library)
+        let mix = MixBuilder(ranked: candidates, minutes: request.minutes, library: request.library,
+                             maxMinutes: request.query.maxMinutes)
         return MixPreview(request: request, mix: mix)
     }
 

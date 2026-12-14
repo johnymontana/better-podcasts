@@ -1759,3 +1759,80 @@ final class MixJourneyTests: XCTestCase {
         capture("Up Next after relaunch")
     }
 }
+
+@MainActor
+final class IntentPreviewTests: XCTestCase {
+    func testEditCancelAndExplicitSaveThenReopenOffline() {
+        let app = localQueue(downloadAll: true)
+        app.buttons["Search"].firstMatch.tap()
+        let suggestion = app.buttons["Build a 90-minute mix"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 8))
+        capture("Search mix suggestion")
+        tap(suggestion, in: app)
+        let preview = app.buttons["Preview mix"]
+        let time = app.progressIndicators["Listening time"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        capture("Review listening filters")
+        tap(preview, in: app)
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
+        app.swipeDown()
+        tap(app.buttons["intent.total"], in: app)
+        app.buttons["45 minutes total"].tap()
+        tap(app.buttons["intent.topics"], in: app)
+        app.buttons["Business"].tap()
+        capture("Edited duration and topic")
+        tap(preview, in: app)
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue((time.value as? String)?.hasSuffix("of 45 minutes") == true)
+        capture("Reviewed search mix")
+        tap(app.buttons["Save as playlist"], in: app)
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText("Flight")
+        alert.buttons["Create"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        func check(_ title: String, order: [Int]) {
+            tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch, in: app)
+            let rows = order.map { app.buttons["Play Local episode \($0)"] }
+            for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 8)) }
+            XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)
+            XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        check("Flight", order: [1, 3, 2])
+        check("Up Next", order: [1, 2, 3])
+    }
+
+    func testRefusalAndAmbiguityKeepTheManualRoute() {
+        let app = openDiscover(model: "refused")
+        app.buttons["Search"].firstMatch.tap()
+        tapSwitch(app.switches["On-device answers"].firstMatch)
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("45 minutes on payment networks, downloaded only, excluding finished episodes\n")
+        tap(app.buttons["Suggest filters on this device"], in: app)
+        XCTAssertTrue(app.staticTexts["The model declined. Edit the filters manually."].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["Episode keyword or phrase"].value as? String, "payment networks")
+        let preview = app.buttons["Preview mix"]
+        tap(preview, in: app)
+        XCTAssertTrue(app.staticTexts["No episodes fit"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Save as playlist"].isEnabled)
+        app.navigationBars.buttons["Cancel"].tap()
+        app.swipeDown()
+        app.buttons["Clear search"].tap()
+        field.tap()
+        field.typeText("Build a mix, 45 minutes, 90 minutes\n")
+        XCTAssertTrue(app.buttons["Use only the filters shown"].waitForExistence(timeout: 5))
+        XCTAssertFalse(preview.isEnabled)
+        capture("Review conflicting times")
+        tap(app.buttons["Use only the filters shown"], in: app)
+        XCTAssertTrue(preview.isEnabled)
+    }
+}
