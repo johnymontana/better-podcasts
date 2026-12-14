@@ -77,3 +77,57 @@ expiration handler, unsuccessful completion and next foreground resume.
 Verify the cursor, result IDs and file availability after a cold launch.
 Record denied or missing grants separately. Hardware and larger workload
 evidence remains pending for both release checks.
+
+## Optional sentence embeddings
+
+[4B](https://github.com/johnymontana/better-podcasts/issues/20) adds an
+evaluation stage for D3 and L2. Default Search remains deterministic.
+[ADR-0022](adr/0022-local-embeddings.md) defines compatibility and
+[EmbeddingIndexTests](../BetterPodcastsTests/EmbeddingIndexTests.swift)
+exercise the production store. PR CI requires the interruption and fallback
+cases in the isolated suite. To run the six cases separately, use the command
+above with just `-only-testing:BetterPodcastsTests/EmbeddingIndexTests`.
+
+In a Debug scheme set `BP_EVALUATE_EMBEDDINGS=1` before launch and keep it
+set across relaunch. Enable Offline mode. Choose **Prepare notes now**.
+The app finishes text first, then tries the local English sentence encoder.
+No model installation is requested. Stop, background expiration, playback
+and power checks apply between batches. If the encoder fails, keep using
+keyword and graph search. Prepare again to retry the optional stage.
+
+Each note reserves one vector slot. Other passage kinds reduce the available
+budget. Remaining slots can hold canonical topics. Skip non-English notes.
+A matching source hash and encoder fingerprint allow reuse on the next
+preparation. The worker hides the vector generation until the last batch
+commits. The system model and query use the same local preprocessing.
+Downstream ranking must apply the existing hard filters to these scores.
+
+Compare **Search → payment networks → On this device** on both device
+families with the [Search mock](../DesignSpike/Previews/search.png).
+With the isolated fixture and no downloads expect **No matches** and
+**Search all results**. Keep the selected segment and typed phrase visible.
+The mock's suggested episodes are illustrative. Repeat the verified
+**lighthouse** check above with the encoder unavailable.
+
+### Encoder sample for #24
+
+In `testOfflineSystemEncoderOrTextFallback` the app entered Offline mode
+before preparing a synthetic banking note and 11 topic labels. Its
+`English sentence` XCTest activity records the encoder revision, width,
+vector count, score and wall time through preparation, text lookup, index
+inspection and a **payment networks** query. A missing model produces a
+separate fallback activity.
+
+| iOS 26.5 simulator, Xcode 27.2 | Revision | Width | Vectors | Relate cosine | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| iPhone 17e | 1 | 512 | 12 | 0.75719 | 152 ms |
+| iPad Air 11-inch M4 | 1 | 512 | 12 | 0.75719 | 156 ms |
+
+Single Debug runs on 2026-12-14. For
+[#24](https://github.com/johnymontana/better-podcasts/issues/24), repeat on
+physical devices in Airplane Mode and under the connected strict-mode
+traffic check. Verify the same cursor after a real background expiration,
+playback and Low Power Mode. Repeat with a missing asset. Record warm and
+cold encoder time separately from ranking, memory, energy and the judged
+corpus results. This small functional sample cannot establish relevance or a
+release budget.

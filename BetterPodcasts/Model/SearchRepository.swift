@@ -4,7 +4,7 @@ import Relate
 struct SearchRepository: Sendable {
     let store: LibraryStore
 
-    private static let isPublishedNote: Statement = """
+    static let isPublishedNote: Statement = """
         d.kind = 'notes' AND d.revision = owner.notesRevision AND d.text = substring(e.summary, 0, 4096)
         """
 

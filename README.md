@@ -69,6 +69,8 @@ On a show, scroll past the episodes to **Also recommended**. A person counts onc
 
 **Show only** on episode details points to the show's source. **This episode** requires independent verification and a matching local episode. The [discussion decision](Docs/adr/0009-discussion.md) describes publication and withdrawal. See the [offline thread checks](Docs/CI.md#offline-discussion) for reviewed examples using test data.
 
+[Optional sentence embeddings](Docs/NotePreparation.md#optional-sentence-embeddings) are available for local evaluation in Debug builds. Search still uses keyword and graph results by default.
+
 The [local search index](Docs/adr/0012-local-text-search.md) covers the first 512 characters of each episode title and 4,096 characters of its notes. While it prepares, you can still find shows by name or creator. No model or search service is required. The December snapshot has no approved excerpts to search. An exact show name still links to its source position. See the [Search checks](Docs/CI.md#offline-text-search) for the test library with excerpts.
 
 ## Guest coverage

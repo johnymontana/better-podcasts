@@ -198,11 +198,13 @@ final class IndexJobTests: EpisodeFixtureTests {
     #if DEBUG
     // Trigger the same cooperative task cancellation as background expiration
     // just after a real write commits, before the next unit of work.
-    private struct Expiring: IndexStage {
+    struct Expiring: IndexStage {
         let job: IndexJob
+        var stage: IndexProgress.Stage = .notes
         func advance(_ progress: IndexProgress) async throws -> IndexProgress {
             let next = try await job.advance(progress)
-            if next.cursor == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+            let count = stage == .embeddings ? next.vectorCursor : next.cursor
+            if progress.stage == stage && count == 1 { withUnsafeCurrentTask { $0?.cancel() } }
             return next
         }
     }

@@ -5,6 +5,7 @@ import Observation
 final class AppModel {
     private let services: AppServices
     var policy: NetworkPolicy { services.policy }
+    var embeddings: (any EmbeddingProvider)? { services.embeddings }
     let answers: LocalAnswers
     let player: Playback
     var artwork: ArtworkCache { player.artworkCache }
