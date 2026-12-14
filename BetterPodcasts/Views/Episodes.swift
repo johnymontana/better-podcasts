@@ -35,11 +35,11 @@ struct ShowView: View {
                 HStack(spacing: 18) {
                     Cover(show: show, radius: 17).frame(width: 122)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(show.category.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.signal)
-                        Text(show.title).font(.title2.bold()).tracking(-0.4)
+                        Text(show.category.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
+                        Text(show.title).font(.beach(.title2)).tracking(-0.4)
                         Text(show.author).font(.subheadline).foregroundStyle(.secondary)
                         FollowButton(show: show).font(.subheadline.bold())
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
                             .padding(.top, 3)
                     }
                 }
@@ -51,10 +51,10 @@ struct ShowView: View {
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.footnote)
                     }.padding(12).foregroundStyle(.primary)
-                        .background(Color.chip, in: RoundedRectangle(cornerRadius: 13))
+                        .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 13))
                 }
                 HStack {
-                    Text("Episodes").font(.title2.bold())
+                    Text("Episodes").font(.beach(.title2))
                     if loading { ProgressView().controlSize(.small) }
                     Spacer()
                     Menu {
@@ -91,7 +91,7 @@ struct ShowView: View {
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.paper.ignoresSafeArea())
+        .background(Color.sand.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ShareLink(item: show.feed, subject: Text(show.title))
@@ -135,7 +135,7 @@ struct EpisodeRow: View {
                                 Image(systemName: "checkmark.circle.fill").accessibilityLabel("Played")
                             }
                             if record?.saved == true {
-                                Image(systemName: "bookmark.fill").foregroundStyle(Color.signal).accessibilityLabel("Saved")
+                                Image(systemName: "bookmark.fill").foregroundStyle(Color.lagoon).accessibilityLabel("Saved")
                             }
                             if displayCover, let show { Text(show.title).lineLimit(1) }
                             else if let date = episode.published { Text(date, style: .date) }
@@ -179,9 +179,9 @@ struct PlayButton: View {
                 if length > elapsed {
                     Text((length - elapsed).listeningTime + (elapsed > 0 ? " left" : ""))
                 } else { Text(playing ? "Pause" : "Play") }
-            }.font(.subheadline.bold()).foregroundStyle(Color.signal)
+            }.font(.subheadline.bold()).foregroundStyle(Color.lagoon)
                 .padding(.horizontal, 13).frame(minHeight: 34)
-                .background(Color.signal.opacity(0.11), in: Capsule())
+                .background(Color.lagoon.opacity(0.11), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(playing ? "Pause \(episode.title)" : "Play \(episode.title)")
@@ -197,7 +197,7 @@ struct DownloadButton: View {
         Group {
             if app.downloads.localURL(for: episode) != nil {
                 Button { confirm = true } label: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.signal)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
                 }
                 .confirmationDialog("Remove this download?", isPresented: $confirm) {
                     Button("Remove Download", role: .destructive) { app.downloads.remove(episode) }
@@ -205,8 +205,8 @@ struct DownloadButton: View {
             } else if let progress = app.downloads.progress(for: episode) {
                 Button { app.downloads.cancel(episode) } label: {
                     ZStack {
-                        Circle().stroke(Color.chip, lineWidth: 2)
-                        Circle().trim(from: 0, to: max(0.03, progress)).stroke(Color.signal, lineWidth: 2)
+                        Circle().stroke(Color.seaGlass, lineWidth: 2)
+                        Circle().trim(from: 0, to: max(0.03, progress)).stroke(Color.lagoon, lineWidth: 2)
                             .rotationEffect(.degrees(-90))
                         Image(systemName: "stop.fill").font(.caption2)
                     }.frame(width: 21, height: 21)
@@ -275,7 +275,7 @@ struct EpisodeView: View {
                 if let show = app.shows[episode.showID] { ShowLink(show: show) }
                 Divider()
                 if let date = episode.published { Text(date, style: .date).font(.subheadline).foregroundStyle(.secondary) }
-                Text(episode.title).font(.title2.bold())
+                Text(episode.title).font(.beach(.title2))
                 HStack(spacing: 14) {
                     PlayButton(episode: episode)
                     Spacer()
@@ -290,6 +290,6 @@ struct EpisodeView: View {
             }
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
-            .background(Color.paper.ignoresSafeArea())
+            .background(Color.sand.ignoresSafeArea())
     }
 }

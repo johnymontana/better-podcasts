@@ -1,46 +1,61 @@
 import AVKit
 import SwiftUI
 
+struct PlayerAccessory: ViewModifier {
+    let player: MiniPlayer?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: player != nil) { player }
+        } else if #available(iOS 26, *) {
+            content.tabViewBottomAccessory { player }
+        } else {
+            content
+        }
+    }
+}
+
 struct MiniPlayer: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let episode: Episode
     let show: Podcast
 
     var body: some View {
         let player = app.player
-        HStack(spacing: 12) {
+        HStack(spacing: 3) {
             Button { app.showingPlayer = true } label: {
-                HStack(spacing: 10) {
-                    Cover(show: show, radius: 9).frame(width: 43)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(episode.title).font(.subheadline.bold()).lineLimit(1)
-                        Text(player.isBuffering ? "Buffering…" : show.title).font(.caption)
-                            .foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 11) {
+                    Cover(show: show, radius: 8).frame(width: 37)
+                        .scaleEffect(reduceMotion || player.isPlaying ? 1 : 0.88)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(episode.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if !typeSize.isAccessibilitySize {
+                            Text(player.isBuffering ? "Buffering…" : show.title).font(.caption)
+                                .foregroundStyle(Color.mutedInk).lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
-                }.contentShape(Rectangle())
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }
+            .accessibilityLabel("Now playing, \(episode.title), \(show.title)")
+            .accessibilityValue(player.isBuffering ? "Buffering" : player.position.clock)
             .accessibilityIdentifier("Open player")
             Button { player.toggle() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title2).frame(width: 34, height: 44)
+                    .font(.title3).frame(width: 44, height: 44)
             }.accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                .accessibilityIdentifier("Mini player play or pause")
             Button { player.skip(30) } label: {
-                Image(systemName: "goforward.30").font(.title2).frame(width: 34, height: 44)
+                Image(systemName: "goforward.30").font(.title2).frame(width: 44, height: 44)
             }.accessibilityLabel("Forward 30 seconds")
         }
-        .buttonStyle(.plain).padding(.horizontal, 13).padding(.vertical, 10)
-        .background(.regularMaterial)
-        .overlay(alignment: .bottom) {
-            if player.duration > 0 {
-                GeometryReader { proxy in
-                    Rectangle().fill(Color.signal)
-                        .frame(width: proxy.size.width * min(1, player.position / player.duration))
-                }.frame(height: 2.5)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 2).padding(.horizontal, 13).padding(.vertical, 5)
+        .buttonStyle(.plain).foregroundStyle(Color.ink)
+        .padding(.leading, 16).padding(.trailing, 10)
+        .frame(maxWidth: 720)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: player.isPlaying)
     }
 }
 
@@ -62,7 +77,7 @@ struct PlayerView: View {
                                 .padding(.top, 20).padding(.bottom, 34)
                             HStack {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(episode.title).font(.title2.bold()).tracking(-0.4).lineLimit(3)
+                                    Text(episode.title).font(.beach(.title2)).tracking(-0.4).lineLimit(3)
                                     Text(show.title).font(.body.weight(.medium)).foregroundStyle(.secondary).lineLimit(2)
                                 }
                                 Spacer()
@@ -83,7 +98,7 @@ struct PlayerView: View {
                         .padding(.horizontal, 28).padding(.bottom, 40).frame(maxWidth: 590).frame(maxWidth: .infinity)
                     }
                 }
-                .background(Color.paper.ignoresSafeArea())
+                .background(Color.sand.ignoresSafeArea())
                 .navigationTitle(app.player.isBuffering ? "Buffering…" : "Now Playing")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -129,7 +144,7 @@ struct PlayerView: View {
                 .accessibilityLabel("Back 15 seconds")
             Button { player.toggle() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 29, weight: .bold)).foregroundStyle(Color.paper)
+                    .font(.system(size: 29, weight: .bold)).foregroundStyle(Color.sand)
                     .frame(width: 76, height: 76).background(Color.primary, in: Circle())
             }.accessibilityLabel(player.isPlaying ? "Pause" : "Play")
             .accessibilityIdentifier("Player play or pause")
@@ -165,7 +180,7 @@ struct PlayerView: View {
                 }
             } label: {
                 Image(systemName: player.sleepUntil == nil ? "moon" : "moon.fill")
-                    .foregroundStyle(player.sleepUntil == nil ? Color.secondary : Color.signal)
+                    .foregroundStyle(player.sleepUntil == nil ? Color.secondary : Color.lagoon)
             }.accessibilityLabel("Sleep timer")
             Spacer()
             Button { app.playNext() } label: { Image(systemName: "forward.end.fill") }
@@ -178,7 +193,7 @@ private struct AudioRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.tintColor = .secondaryLabel
-        view.activeTintColor = UIColor(Color.signal)
+        view.activeTintColor = UIColor(Color.lagoon)
         return view
     }
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}

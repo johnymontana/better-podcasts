@@ -56,8 +56,8 @@ Result bundles may include test screenshots, so use isolated test data.
 [D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog),
 [L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
 [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
-In the player, Browse → Acquired → Morning ferry → Save Episode → Download episode →
-Add to Playlist → Play exercises the Postcard journey using individual downloads.
+In the player, Discover → Acquired → Morning ferry → Save Episode → Download episode →
+Add to Playlist → Library → Playlists → Play exercises the Postcard journey using individual downloads.
 Trip preparation belongs to [#16](https://github.com/johnymontana/better-podcasts/issues/16).
 
 [AppServices](../BetterPodcasts/Services/AppServices.swift) selects fixtures for the
@@ -92,6 +92,40 @@ bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"
 - [NavigationTests](../BetterPodcastsUITests/NavigationTests.swift) starts clean.
   Confirm the saved episode, local file, playlist and paused elapsed time survive
   the deliberate relaunch. Only the two live tests should be skipped.
+
+### Postcard navigation
+
+For [#35, 1H](https://github.com/johnymontana/better-podcasts/issues/35), run both
+fixture classes on an installed simulator. The live publisher case stays opt-in.
+
+```sh
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -parallel-testing-enabled NO \
+  -only-testing:BetterPodcastsUITests/PostcardShellTests \
+  -only-testing:BetterPodcastsUITests/NavigationTests test
+```
+
+Compare the test attachments and the [Postcard mock](../DesignSpike/README.md#postcard-design-system)
+in light and dark on both device families. Production still uses the spotlight,
+native playlist editor and individual downloads. Search covers titles and creators.
+There is no sample playback on a new install.
+
+Repeat on physical iPhone and iPad for the [flight test](https://github.com/johnymontana/better-podcasts/issues/18),
+including iOS 17 and 26. Record the device, OS, build, connectivity and any defects.
+
+1. **D1** — From Discover check the version and show count in Settings. Change
+   sort and layout, open a show, follow it and download an episode.
+2. **L1, L2** — Start that episode. Open Library → Playlists, edit a list,
+   then find the file in Offline. In Airplane Mode check playback from that file.
+3. **D3** — Search by creator. Open a result and switch tabs. Return to the
+   original show, playlist, download and search result. Close Now Playing on
+   Search and go back to the same query. Try the last result with the keyboard up.
+4. Repeat at an accessibility text size with Reduce Motion and VoiceOver.
+   Verify that a single mini player leaves the final row reachable with both the
+   iOS 17 safe-area inset and iOS 26 accessory. Listen for episode and show names,
+   Play or Pause and Forward 30 seconds. Confirm playback changes without a cover
+   animation, and verify the paused position after relaunch.
 
 ## Live publishers
 
