@@ -5,10 +5,17 @@ struct BetterPodcastsApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var app = AppModel()
+    #if DEBUG
+    @Environment(\.openURL) private var systemOpenURL
+    #endif
 
     var body: some Scene {
         WindowGroup {
             RootView().environment(app).tint(.signal)
+                #if DEBUG
+                .defaultAppStorage(AppServices.current.preferences)
+                .environment(\.openURL, AppServices.current.fixtures?.openURL ?? systemOpenURL)
+                #endif
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { Task { await app.checkpoint() } }

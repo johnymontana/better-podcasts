@@ -44,16 +44,14 @@ The app uses AVPlayer and the system media controls for playback. A background U
 
 See the [pull request checks](Docs/CI.md) for the default simulator run, pinned tools and local verification commands.
 
-Use **⌘U** to run the parser, Relate persistence, and navigation tests. The UI tests launch with an isolated library. Set the test environment variable `BP_LIVE_TESTS=1` to include the publisher-dependent tests. With an installed iPhone 17 Pro simulator, run the full suite from the project directory using
+Use **⌘U** to run the parser, Relate persistence, service isolation and navigation tests.
+After SwiftPM resolves packages, default tests use local feeds, artwork and silent audio.
+They exercise the player and restore a saved, downloaded episode and playlist after relaunch.
+Each UI test gets a fresh `BP_TEST_LIBRARY` UUID.
 
-```sh
-TEST_RUNNER_BP_LIVE_TESTS=1 xcodebuild \
-  -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -parallel-testing-enabled NO test
-```
-
-The live tests use muted playback. They check a short download from The History of Rome and a playlist created from Acquired, including an app relaunch. Physical-device verification is still recommended for lock-screen controls, interruptions and background transfers.
+Run the separate [manual publisher checks](Docs/CI.md#live-publishers) for The History
+of Rome and Acquired. They use muted audio and real network services. Verify lock-screen
+controls, interruptions and suspended transfers on hardware.
 
 For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Browse.
 

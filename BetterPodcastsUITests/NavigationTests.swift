@@ -2,10 +2,11 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
-    private func start() -> XCUIApplication {
+    private func start(live: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["BP_TEST_MODE"] = live ? "live" : "fixtures"
         app.launch()
         XCTAssertTrue(app.buttons["Search podcasts"].waitForExistence(timeout: 15))
         return app
@@ -46,11 +47,34 @@ final class NavigationTests: XCTestCase {
 
     func testAddLiveEpisodeToPlaylist() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["BP_LIVE_TESTS"] == "1")
-        let app = start()
+        exercisePlaylist(live: true)
+    }
+
+    func testSaveDownloadPlayAndRelaunch() {
+        exercisePlaylist(live: false)
+    }
+
+    private func exercisePlaylist(live: Bool) {
+        let app = start(live: live)
+        XCTAssertFalse(app.buttons["Open player"].exists)
         let acquired = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Acquired'")).firstMatch
         acquired.tap()
         let options = app.buttons["Episode options"].firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 45))
+        guard options.waitForExistence(timeout: live ? 45 : 5) else {
+            if live && app.buttons["Try again"].exists {
+                XCTFail("Publisher unavailable or feed changed (Acquired)")
+            } else {
+                XCTFail("Missing episode controls")
+            }
+            return
+        }
+        if !live {
+            XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
+            options.tap()
+            app.buttons["Save Episode"].tap()
+            app.buttons["Download episode"].tap()
+            XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        }
         capture("Episodes")
         options.tap()
         app.buttons["Add to Playlist"].tap()
@@ -64,12 +88,6 @@ final class NavigationTests: XCTestCase {
         playlist.tap()
         XCTAssertTrue(app.buttons["Shuffle"].waitForExistence(timeout: 5))
         capture("Playlist")
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Playlists"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Playlists"].tap()
-        playlist.tap()
-        XCTAssertTrue(app.buttons["Shuffle"].waitForExistence(timeout: 5))
         app.buttons["Play"].tap()
         let mini = app.buttons["Open player"]
         XCTAssertTrue(mini.waitForExistence(timeout: 6))
@@ -84,6 +102,28 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(toggle.label, "Pause")
         toggle.tap()
         XCTAssertEqual(toggle.label, "Play")
+        let position = elapsed.label
         app.buttons["Close player"].tap()
+
+        // Only this relaunch reuses the library UUID.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(mini.waitForExistence(timeout: 10))
+        mini.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Play")
+        XCTAssertEqual(elapsed.label, position)
+        app.buttons["Close player"].tap()
+        app.tabBars.buttons["Playlists"].tap()
+        XCTAssertTrue(playlist.waitForExistence(timeout: 5))
+        playlist.tap()
+        XCTAssertTrue(app.buttons["Shuffle"].waitForExistence(timeout: 5))
+        if !live {
+            XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
+            app.tabBars.buttons["Library"].tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved'")).firstMatch.tap()
+            XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Remove download"].exists)
+        }
     }
 }

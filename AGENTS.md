@@ -111,7 +111,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 - Substitute an installed simulator. Add a focused regression test for fixes.
   Prefer local XML, temporary Relate stores and isolated UI libraries
   (`BP_TEST_LIBRARY` UUID). Publisher-dependent tests opt in via
-  `TEST_RUNNER_BP_LIVE_TESTS=1`. The default UI run can still fetch artwork.
+  `TEST_RUNNER_BP_LIVE_TESTS=1`. Keep the default suite on [local fixtures](Docs/CI.md#isolated-player-tests).
 - For relevant changes, check relaunch and disconnected operation. Verify background
   transfers, interruptions and lock-screen playback on hardware when available.
   For documentation-only changes, check links, examples and the vault.

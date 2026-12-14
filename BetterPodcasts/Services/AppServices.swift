@@ -1,0 +1,56 @@
+import Foundation
+
+/// Selected once, before the app model, caches or download session are constructed.
+struct AppServices: Sendable {
+    static let current = AppServices()
+
+    let databaseURL: URL?
+    let downloadsDirectory: URL
+    let artworkDirectory: URL
+    let sessionID: String
+    let catalogName: String
+    private let artworkSession: URLSession
+
+    #if DEBUG
+    var fixtures: FixtureServices?
+    #endif
+
+    init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        let base = (Bundle.main.bundleIdentifier ?? "BetterPodcasts") + ".downloads"
+        #if DEBUG
+        let host = environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
+        if host || environment["BP_TEST_LIBRARY"] != nil || environment["BP_TEST_MODE"] != nil {
+            let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()
+            let root = URL.temporaryDirectory.appending(component: id.uuidString, directoryHint: .isDirectory)
+            databaseURL = root.appending(component: "BetterPodcasts.rl")
+            downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
+            artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
+            sessionID = base + "." + id.uuidString
+            let live = environment["BP_TEST_MODE"] == "live"
+            fixtures = live ? nil : FixtureServices()
+            catalogName = live ? "Catalog" : "FixtureCatalog"
+            artworkSession = URLSession(configuration: .ephemeral)
+            return
+        }
+        fixtures = nil
+        #endif
+        databaseURL = nil
+        downloadsDirectory = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
+        artworkDirectory = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+        sessionID = base
+        catalogName = "Catalog"
+        artworkSession = .shared
+    }
+
+    var preferences: UserDefaults {
+        databaseURL == nil ? .standard : UserDefaults(suiteName: sessionID)!
+    }
+
+    @concurrent
+    func artworkData(from url: URL) async throws -> Data {
+        #if DEBUG
+        if let fixtures { return try fixtures.artwork(from: url) }
+        #endif
+        return try await artworkSession.data(from: url).0
+    }
+}

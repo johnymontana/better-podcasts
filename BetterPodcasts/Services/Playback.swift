@@ -18,6 +18,7 @@ final class Playback {
     var onError: ((String) -> Void)?
     var onNext: (() -> Void)?
 
+    private let services: AppServices
     private let player: AVPlayer
     private let session = AVAudioSession.sharedInstance()
     private var show: Podcast?
@@ -36,10 +37,11 @@ final class Playback {
     private var itemObservers: [NSObjectProtocol] = []
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    init(player: AVPlayer = AVPlayer()) {
+    init(player: AVPlayer = AVPlayer(), services: AppServices = .current) {
+        self.services = services
         self.player = player
         #if DEBUG
-        if ProcessInfo.processInfo.environment["BP_TEST_LIBRARY"] != nil { player.isMuted = true }
+        if services.databaseURL != nil { player.isMuted = true }
         #endif
         observeAudioSession()
         configureCommands()
@@ -110,7 +112,18 @@ final class Playback {
         if completed { seek(to: 0) }
         if player.currentItem == nil {
             let source = localURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-            let item = AVPlayerItem(url: source ?? episode.audioURL)
+            var url = source ?? episode.audioURL
+            #if DEBUG
+            if let fixtures = services.fixtures, !url.isFileURL {
+                do { url = try fixtures.audio(from: url, for: .playerItem) }
+                catch {
+                    pause()
+                    onError?(error.localizedDescription)
+                    return
+                }
+            }
+            #endif
+            let item = AVPlayerItem(url: url)
             item.audioTimePitchAlgorithm = .timeDomain
             observe(item)
             player.replaceCurrentItem(with: item)
@@ -320,8 +333,8 @@ final class Playback {
     }
 
     private func loadArtwork(_ url: URL) {
-        artworkTask = Task { [weak self] in
-            guard let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled,
+        artworkTask = Task { [weak self, services] in
+            guard let data = try? await services.artworkData(from: url), !Task.isCancelled,
                   let image = UIImage(data: data), let self else { return }
             self.artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
             self.updateNowPlaying()

@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - scheme: BetterPodcasts
-            check: BetterPodcasts (network-dependent UI)
+            check: BetterPodcasts (isolated)
           - scheme: BetterPodcastsDesign
             check: BetterPodcastsDesign walkthroughs
     steps:

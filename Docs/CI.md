@@ -5,7 +5,7 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 
 | Check | What it covers |
 | --- | --- |
-| BetterPodcasts (network-dependent UI) | The iOS 17+ Swift 6 player, parser, persistence and navigation tests. Artwork and show feeds can still contact publishers until [#2](https://github.com/johnymontana/better-podcasts/issues/2). |
+| BetterPodcasts (isolated) | The iOS 17+ Swift 6 player, parser, persistence and navigation tests with [local fixtures](#isolated-player-tests). |
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
 | Projects and ADRs | XcodeGen regeneration of both projects and validation of the [decision graph](adr-vault.md). |
 
@@ -45,10 +45,79 @@ Xcode build and lockfile hash.
 
 Both commands unset `TEST_RUNNER_BP_LIVE_TESTS`. The summary lists the skipped
 `LiveMediaTests/testDownloadAndPlayLocalEpisode` and `NavigationTests/testAddLiveEpisodeToPlaylist`
-separately. A successful run gives no guarantee of network isolation. On failure, CI
+separately. On failure, CI
 keeps only the scheme’s summary log and `.xcresult` for three days. The log contains
 counts, timing, exit status and test identifiers. Verbose diagnostics are disabled.
 Result bundles may include test screenshots, so use isolated test data.
+
+## Isolated player tests
+
+[Issue #2](https://github.com/johnymontana/better-podcasts/issues/2) covers
+[D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog),
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
+In the player, Browse → Acquired → Morning ferry → Save Episode → Download episode →
+Add to Playlist → Play exercises the Postcard journey using individual downloads.
+Trip preparation belongs to [#16](https://github.com/johnymontana/better-podcasts/issues/16).
+
+[AppServices](../BetterPodcasts/Services/AppServices.swift) selects fixtures for the
+Debug unit host automatically. UI tests pass `BP_TEST_MODE=fixtures` and a fresh
+`BP_TEST_LIBRARY` UUID through `launchEnvironment`. The UUID scopes the temporary
+Relate store, downloads, artwork, preferences and background session identifier in
+both fixture and live modes. Reuse the UUID only when checking relaunch. A library
+ID alone selects fixtures. Debug launches outside XCTest without either key retain
+the normal library. Release builds exclude the controls and fixture resources.
+
+The [fixtures](../BetterPodcasts/Fixtures/) pair two catalog entries with original
+RSS and Atom samples, a generated solid-color PNG and 30 seconds of generated AAC
+silence. The image and silence are free to redistribute. Feed tests inject
+`.malformed`, `.offline` and `.slow(duration)` and cancel a delayed task.
+Downloads copy the clip through the production container check and file move.
+Playback uses a muted AVPlayer. Fixture launches never attach to a background session.
+
+To repeat the checks after dependency resolution, run the following twice with new
+result directories. The app denies outbound calls at the service boundaries. This
+does not require switching off networking for Xcode or the host machine.
+
+```sh
+bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"
+```
+
+- [FixtureIsolationTests](../BetterPodcastsTests/FixtureIsolationTests.swift)
+  expects zero blocked requests in normal operation. Its negative control supplies
+  an unknown URL to the feed client, artwork loader, background transfer, player
+  and SwiftUI open action. Check for one denial each, no transfer or player item
+  and a discarded link. Outside that control, any denial terminates the test app
+  with only the service name. Keep new network paths behind the same checks.
+- [NavigationTests](../BetterPodcastsUITests/NavigationTests.swift) starts clean.
+  Confirm the saved episode, local file, playlist and paused elapsed time survive
+  the deliberate relaunch. Only the two live tests should be skipped.
+
+## Live publishers
+
+Run **Actions → Live publishers → Run workflow** on the revision to check.
+The [manual job](../.github/workflows/live.yml) runs the two opt-in tests with
+muted playback and a 15-minute limit. It has no push or pull request trigger.
+Keep **Publisher download and playback** outside branch protection. When switching
+required checks, replace the former network-dependent UI check with **BetterPodcasts
+(isolated)**.
+
+1. Leave **Simulate an unavailable History of Rome feed** off. Expect a real
+   clip download, playback and seek, plus an Acquired playlist, playback and relaunch.
+   Check that both tests ran and neither skipped. For an unavailable publisher or
+   changed feed, record the source and retry. Investigate local failures against
+   the same revision’s isolated run.
+2. Repeat with **Simulate an unavailable History of Rome feed** on. The unit test
+   injects a connection failure before contacting that publisher. Acquired remains
+   live. Expect the manual job to fail with **Publisher unavailable or source changed**.
+   Verify the isolated check stays green and record both run URLs and the SHA.
+
+For a local live run, use the command below. Add `TEST_RUNNER_BP_FAIL_PUBLISHER=1`
+to repeat the failure control. Real publisher connectivity is required.
+
+```sh
+TEST_RUNNER_BP_LIVE_TESTS=1 bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)" live
+```
 
 ## Hosted rehearsal
 

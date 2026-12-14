@@ -25,25 +25,26 @@ struct SoundMark: View {
     }
 }
 
-private actor ArtworkCache {
+actor ArtworkCache {
     static let shared = ArtworkCache()
     private let images = NSCache<NSURL, UIImage>()
-    private let directory = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+    private let services: AppServices
 
-    init() {
+    init(services: AppServices = .current) {
+        self.services = services
         images.totalCostLimit = 36 * 1024 * 1024
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: services.artworkDirectory, withIntermediateDirectories: true)
     }
 
     func image(for podcast: Podcast) async -> UIImage? {
         let url = podcast.artwork
         if let cached = images.object(forKey: url as NSURL) { return cached }
-        let file = directory.appending(component: podcast.id)
+        let file = services.artworkDirectory.appending(component: podcast.id)
         let image: UIImage
         if let data = try? Data(contentsOf: file), let cached = UIImage(data: data) {
             image = cached
         } else {
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
+            guard let data = try? await services.artworkData(from: url),
                   let result = UIImage(data: data) else { return nil }
             image = result
             try? data.write(to: file, options: .atomic)
