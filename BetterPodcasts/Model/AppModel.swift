@@ -13,6 +13,9 @@ final class AppModel {
     private(set) var shows: [String: Podcast] = [:]
     var library = Library() {
         didSet {
+            if library.queue.episodeIDs.isEmpty != oldValue.queue.episodeIDs.isEmpty {
+                player.setNextAvailable(!library.queue.episodeIDs.isEmpty)
+            }
             if !library.trips.isEmpty, library.queue != oldValue.queue ||
                 library.playlists != oldValue.playlists || library.currentID != oldValue.currentID {
                 library.pruneTrips()
@@ -251,6 +254,7 @@ final class AppModel {
 
     private func connectServices() {
         player.onStart = { [weak self] in self?.handleStart($0, $1) }
+        player.onRateChange = { [weak self] rate in self?.library.rate = rate }
         player.onPlay = { [weak self] in self?.play($0) }
         player.onError = { [weak self] message in
             guard let self, let episode = player.episode else { return }

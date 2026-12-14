@@ -12,7 +12,10 @@ final class Playback {
     private(set) var duration = 0.0
     private(set) var rate: Float = 1
     private(set) var sleepUntil: Date?
+    private(set) var seekSession: UUID?
+    static let rates: [Float] = [0.5, 0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
+    var onRateChange: ((Float) -> Void)?
     var onProgress: ((Episode, Double, Double) -> Void)?
     var onFinished: ((Episode) -> Void)?
     var onError: ((String) -> Void)?
@@ -31,15 +34,19 @@ final class Playback {
     private var pendingSeek: UUID?
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
+    private let sleep: @MainActor (Duration) async throws -> Void
     private var sleepTask: Task<Void, Never>?
     private var clock: Any?
     private var timing: NSKeyValueObservation?
+    private var ranges: NSKeyValueObservation?
     private var status: NSKeyValueObservation?
     private var sessionObservers: [NSObjectProtocol] = []
     private var itemObservers: [NSObjectProtocol] = []
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    init(player: AVPlayer = AVPlayer(), services: AppServices = .current) {
+    init(player: AVPlayer = AVPlayer(), services: AppServices = .current,
+         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.sleep = sleep
         self.services = services
         self.player = player
         #if DEBUG
@@ -79,7 +86,7 @@ final class Playback {
         let localURL: URL?
         let from: Double
         let previous: AVPlayerItem?
-        let wasPlaying: Bool
+        var wasPlaying: Bool
         var armed = false
     }
 
@@ -95,6 +102,7 @@ final class Playback {
         let length = episode.duration.isFinite ? max(0, episode.duration) : 0
         let offset = from.isFinite && (length == 0 || from < length) ? max(0, from) : 0
         guard autoplay else {
+            setSleepTimer(minutes: nil)
             // Restoring on launch is metadata-only, even for a verified download.
             unload()
             self.episode = episode
@@ -131,7 +139,7 @@ final class Playback {
                           previous: player.currentItem, wasPlaying: isPlaying)
         resumeAfterInterruption = false
         unload()
-        isBuffering = true
+        updateNowPlaying()
         let item = AVPlayerItem(url: url)
         item.audioTimePitchAlgorithm = .timeDomain
         observe(item, id: id)
@@ -178,10 +186,12 @@ final class Playback {
             onProgress?(old, position, duration)
         }
         attempt = nil
+        if episode?.id != pending.episode.id { setSleepTimer(minutes: nil) }
         episode = pending.episode
         show = pending.show
         localURL = pending.localURL
-        duration = item.duration.seconds.isFinite ? item.duration.seconds : pending.episode.duration
+        let length = item.duration.seconds
+        duration = length.isFinite ? max(0, length) : 0
         position = pending.from
         completed = false
         isPlaying = true
@@ -220,7 +230,9 @@ final class Playback {
     }
 
     func toggle() {
-        if isPlaying || attempt != nil { pause() } else { play() }
+        if attempt != nil { cancelStart() }
+        else if isPlaying { pause() }
+        else { play() }
     }
 
     // Remote play, toggling and interruption recovery use the same fresh lookup as a tap.
@@ -249,11 +261,36 @@ final class Playback {
     }
 
     func seek(to seconds: Double) {
-        guard attempt == nil, episode != nil, seconds.isFinite else { return }
-        position = max(0, duration > 0 ? min(seconds, duration) : seconds)
-        if player.currentItem?.status == .readyToPlay { applyPosition(position) }
+        guard let seekSession else { return }
+        seek(to: seconds, session: seekSession)
+    }
+
+    // A drag can end after a replacement, even one with the same episode ID.
+    func seek(to seconds: Double, session: UUID) {
+        guard seconds.isFinite, session == seekSession, session == seekableItemID else { return }
+        position = max(0, min(seconds, duration))
+        applyPosition(position)
         saveProgress()
         updateNowPlaying()
+    }
+
+    private var seekableItemID: UUID? {
+        guard attempt == nil, !completed, duration > 0, let itemID,
+              let item = currentItem(matching: itemID), item.status == .readyToPlay else { return nil }
+        // The full-width control represents the whole recording, never a sliding live window.
+        let available = item.seekableTimeRanges.contains {
+            let range = $0.timeRangeValue
+            return range.start.seconds <= 0 && range.end.seconds >= duration
+        }
+        return available ? itemID : nil
+    }
+
+    private func updateSeeking() {
+        seekSession = seekableItemID
+        let center = MPRemoteCommandCenter.shared()
+        center.changePlaybackPositionCommand.isEnabled = seekSession != nil
+        center.skipBackwardCommand.isEnabled = seekSession != nil
+        center.skipForwardCommand.isEnabled = seekSession != nil
     }
 
     private func applyPosition(_ seconds: Double) {
@@ -270,6 +307,9 @@ final class Playback {
                         return
                     }
                     self.armStart()
+                } else if !finished, let time = self.player.currentItem?.currentTime().seconds, time.isFinite {
+                    self.position = max(0, time)
+                    self.saveProgress()
                 }
                 self.updateNowPlaying()
             }
@@ -285,20 +325,27 @@ final class Playback {
     func setRate(_ value: Float) {
         guard value.isFinite else { return }
         rate = min(3, max(0.5, value))
-        if isPlaying, player.currentItem?.status == .readyToPlay { player.rate = rate }
+        onRateChange?(rate)
+        if isPlaying || attempt?.armed == true, player.currentItem?.status == .readyToPlay { player.rate = rate }
         updateNowPlaying()
     }
 
     func setSleepTimer(minutes: Int?) {
         sleepTask?.cancel()
         sleepUntil = nil
-        guard let minutes, minutes > 0 else { return }
+        guard let minutes, minutes > 0, episode != nil, !completed else { return }
         let seconds = Double(minutes) * 60
         sleepUntil = Date.now.addingTimeInterval(seconds)
-        sleepTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            self?.sleepUntil = nil
-            self?.pause()
+        sleepTask = Task { [weak self, sleep] in
+            do { try await sleep(.seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            sleepUntil = nil
+            if attempt != nil {
+                // The timer still belongs to the old item while a successor loads.
+                attempt?.wasPlaying = false
+            } else {
+                pause()
+            }
         }
     }
 
@@ -324,12 +371,14 @@ final class Playback {
 
     private func unload() {
         status = nil
+        ranges = nil
         for token in itemObservers { NotificationCenter.default.removeObserver(token) }
         itemObservers.removeAll()
         pendingSeek = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         itemID = nil
+        updateSeeking()
         isPlaying = false
         isBuffering = false
     }
@@ -342,6 +391,12 @@ final class Playback {
     private func observe(_ item: AVPlayerItem, id: UUID) {
         itemID = id
         observedItem = item
+        ranges = item.observe(\.seekableTimeRanges, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.itemID == id else { return }
+                self.updateSeeking()
+            }
+        }
         status = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
                 guard let self, let item = self.currentItem(matching: id) else { return }
@@ -381,6 +436,7 @@ final class Playback {
         }
         guard !completed, let episode else { return }
         completed = true
+        setSleepTimer(minutes: nil)
         position = duration > 0 ? duration : position
         isPlaying = false
         updateNowPlaying()
@@ -436,8 +492,13 @@ final class Playback {
         ]
     }
 
+    func setNextAvailable(_ available: Bool) {
+        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = available
+    }
+
     private func configureCommands() {
         let center = MPRemoteCommandCenter.shared()
+        setNextAvailable(false)
         center.skipBackwardCommand.preferredIntervals = [15]
         center.skipForwardCommand.preferredIntervals = [30]
         register(center.playCommand) { playback, _ in playback.play() }
@@ -446,6 +507,10 @@ final class Playback {
         register(center.skipBackwardCommand) { playback, _ in playback.skip(-15) }
         register(center.skipForwardCommand) { playback, _ in playback.skip(30) }
         register(center.nextTrackCommand) { playback, _ in playback.onNext?() }
+        center.changePlaybackRateCommand.supportedPlaybackRates = Self.rates.map { NSNumber(value: $0) }
+        register(center.changePlaybackRateCommand) { playback, value in
+            if let value { playback.setRate(Float(value)) }
+        }
         register(center.changePlaybackPositionCommand) { playback, position in
             if let position { playback.seek(to: position) }
         }
@@ -454,10 +519,11 @@ final class Playback {
     private func register(_ command: MPRemoteCommand,
                           action: @escaping @MainActor @Sendable (Playback, Double?) -> Void) {
         let token = command.addTarget { @Sendable [weak self] event in
-            let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
+            let value = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
+                ?? (event as? MPChangePlaybackRateCommandEvent).map { Double($0.playbackRate) }
             Task { @MainActor in
                 guard let self, self.episode != nil || self.attempt != nil else { return }
-                action(self, position)
+                action(self, value)
             }
             return .success
         }
@@ -476,15 +542,15 @@ final class Playback {
 
     private func updateNowPlaying() {
         confirmStart()
-        guard attempt == nil else { return }
-        isBuffering = isPlaying && player.timeControlStatus != .playing
-        guard let episode, let show, player.currentItem != nil else { return }
+        updateSeeking()
+        isBuffering = attempt != nil || (isPlaying && player.timeControlStatus != .playing)
+        guard let episode, let show, player.currentItem != nil || attempt?.previous != nil else { return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: episode.title,
             MPMediaItemPropertyArtist: show.title,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? rate : 0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? rate : Float.zero,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: rate
         ]
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }

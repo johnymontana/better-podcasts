@@ -6,6 +6,14 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
+    func interrupt(_ type: AVAudioSession.InterruptionType) {
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(), userInfo: [
+                AVAudioSessionInterruptionTypeKey: type.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
+            ])
+    }
+
     func offlineServices(download: String = "normal") -> AppServices {
         let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString,
                                                  "BP_TEST_DOWNLOAD": download])
@@ -39,14 +47,6 @@ extension XCTestCase {
 
 @MainActor
 final class OfflinePolicyTests: XCTestCase {
-    private func interrupt(_ type: AVAudioSession.InterruptionType) {
-        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
-            object: AVAudioSession.sharedInstance(), userInfo: [
-                AVAudioSessionInterruptionTypeKey: type.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
-            ])
-    }
-
     private func prepare(_ services: AppServices, episode: Episode) async throws -> Library {
         let url = try XCTUnwrap(Bundle.main.url(forResource: services.catalogName, withExtension: "json"))
         let (store, _) = try await openDownloads(services, catalog: Data(contentsOf: url))

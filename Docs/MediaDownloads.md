@@ -177,6 +177,54 @@ counts on a phone and tablet. Keep real library details out of evidence.
    or language assets. Release each remaining pin separately and check the
    file disappears only after the last reason is released.
 
+## Player controls
+
+[3G · #38](https://github.com/johnymontana/better-podcasts/issues/38) protects
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline). See
+[confirmed starts](adr/0013-confirmed-playback.md) and
+[player controls](adr/0018-player-controls.md).
+
+~~~sh
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -parallel-testing-enabled NO test \
+  -only-testing:BetterPodcastsTests/PlayerControlTests \
+  -only-testing:BetterPodcastsUITests/PlayerJourneyTests
+~~~
+
+Repeat on iPad. Require a nonzero count for each selector and zero failures.
+The [fixture tests](../BetterPodcastsTests/PlaybackStartTests.swift) wake
+canceled and active timers with a fake clock. They interrupt and restart a
+local clip during a drag, seek repeatedly, inject remote Next and duplicate
+finish events, and reopen the library after a checkpoint. The
+[UI tests](../BetterPodcastsUITests/NavigationTests.swift) compare the queue
+before and after relaunch and confirm a prepared playlist. Enable Reduce
+Motion on both simulators and check the scrubber attachment for the setting.
+
+For [#18](https://github.com/johnymontana/better-podcasts/issues/18) record
+the device, OS, build, audio route, connectivity and result of each check on
+a physical phone and tablet. Keep episode details out of the report.
+
+1. Download three episodes. Queue them, start the first and lock the screen.
+   Compare title, show, elapsed time, speed and paused state across the lock
+   screen, mini player and [Now Playing](../DesignSpike/Previews/player.png).
+   Scrub and use −15 and +30. With Bluetooth headphones, pause, resume and
+   press Next during a drag. Verify one advance and no jump on the next item.
+2. Use the system output picker to switch between a speaker and headphones.
+   Disconnect the headphones and verify playback pauses. Interrupt playback
+   with a call. Resume only when iOS allows and the listener has not paused
+   or changed episodes. Repeat while a timer expires. Change episodes before
+   a second timer expires and confirm the old timer has no effect.
+3. With VoiceOver, adjust Playback position in 15-second steps, listen to
+   the elapsed and remaining times and edit Up Next. Check dark appearance
+   and larger text with Reduce Motion. Time should advance without decorative
+   animation. Check an unknown-length stream has no full-range scrubber.
+4. In Airplane Mode play a prepared playlist with a missing first file.
+   Cancel a replacement, then confirm and try Retry and Skip. Check the old
+   order stays until a successor starts. Relaunch, check the saved position
+   and order, and confirm playback waits for Play.
+
 ## Physical release check
 
 Assign this run to [#18](https://github.com/johnymontana/better-podcasts/issues/18).
