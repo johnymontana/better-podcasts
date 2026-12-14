@@ -247,6 +247,23 @@ private extension XCTestCase {
         return app
     }
 
+    func checkOfflineMode(_ app: XCUIApplication, on: Bool) {
+        let status = on ? "Only downloads can play. Network activity is paused."
+                        : "Turn on to prevent streaming and pause downloads."
+        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
+    }
+
+    func tapSwitch(_ control: XCUIElement) {
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+    }
+
+    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
+        tapSwitch(app.switches["Offline mode"].firstMatch)
+        checkOfflineMode(app, on: on)
+    }
+
     func tap(_ element: XCUIElement, in app: XCUIApplication) {
         // At accessibility sizes a lazy row may not exist until its page scrolls.
         for _ in 0..<3 {
@@ -632,8 +649,7 @@ final class QueueRecoveryTests: XCTestCase {
         XCTAssertTrue(downloaded.element(boundBy: 1).waitForExistence(timeout: 5))
 
         app.buttons["Offline"].firstMatch.tap()
-        app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        toggleOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
         app.buttons["Play Local episode 1"].tap()
@@ -660,38 +676,24 @@ final class QueueRecoveryTests: XCTestCase {
 
 @MainActor
 final class OfflineSwitchTests: XCTestCase {
-    private func check(_ app: XCUIApplication, offline: Bool) {
-        let status = offline ? "Only downloads can play. Network activity is paused."
-                             : "Turn on to prevent streaming and pause downloads."
-        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, offline ? "1" : "0")
-    }
-
-    private func toggle(_ app: XCUIApplication, on: Bool) {
-        let control = app.switches["Offline mode"].firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        check(app, offline: on)
-    }
-
     func testBothControlsAndRelaunchAtLargeText() {
         let app = openDiscover(largeText: true)
         app.buttons["Settings"].tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         capture("Settings offline")
         app.buttons["Done"].tap()
         app.buttons["Offline"].firstMatch.tap()
-        check(app, offline: true)
+        checkOfflineMode(app, on: true)
         capture("Offline at larger text")
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         app.buttons["Offline"].firstMatch.tap()
-        check(app, offline: true)
-        toggle(app, on: false)
+        checkOfflineMode(app, on: true)
+        toggleOfflineMode(app, on: false)
         app.buttons["Discover"].firstMatch.tap()
         app.buttons["Settings"].tap()
-        check(app, offline: false)
+        checkOfflineMode(app, on: false)
     }
 
     func testStreamStopsAndRecoveryDownloadPlaysLocally() {
@@ -702,20 +704,20 @@ final class OfflineSwitchTests: XCTestCase {
         XCTAssertTrue(player.waitForExistence(timeout: 5))
         XCTAssertEqual(player.label, "Pause")
         app.buttons["Offline"].firstMatch.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         XCTAssertEqual(player.label, "Play")
         player.tap()
         XCTAssertTrue(app.alerts["Not downloaded"].waitForExistence(timeout: 5))
         capture("Missing audio")
         app.buttons["Stay offline"].tap()
-        check(app, offline: true)
+        checkOfflineMode(app, on: true)
         player.tap()
         app.buttons["Turn off and download"].tap()
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        check(app, offline: false)
+        checkOfflineMode(app, on: false)
         XCTAssertEqual(player.label, "Play")
         player.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         XCTAssertEqual(player.label, "Pause")
         capture("Downloaded playback")
         player.tap()
@@ -733,7 +735,7 @@ final class OfflineSwitchTests: XCTestCase {
         app.buttons["show.394775318"].press(forDuration: 0.7)
         app.buttons["Play latest"].tap()
         app.buttons["Offline"].firstMatch.tap()
-        toggle(app, on: true)
+        toggleOfflineMode(app, on: true)
         capture("Paused transfer")
         app.buttons["Discover"].firstMatch.tap()
         app.buttons["See all shows"].tap()
@@ -743,7 +745,7 @@ final class OfflineSwitchTests: XCTestCase {
         app.buttons["OK"].tap()
         app.buttons["Offline"].firstMatch.tap()
         app.buttons["Cancel download"].tap()
-        toggle(app, on: false)
+        toggleOfflineMode(app, on: false)
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Cancel download"].exists)
     }
@@ -825,7 +827,6 @@ final class SupporterNavigationTests: XCTestCase {
 final class DiscoveryJourneyTests: XCTestCase {
     func testOfflineEndorsementAndReplyAfterRelaunch() {
         let app = openDiscover(largeText: true, discussion: "pair")
-        let paused = app.staticTexts["Only downloads can play. Network activity is paused."]
         for firstInstall in [true, false] {
             if !firstInstall {
                 app.terminate()
@@ -833,10 +834,10 @@ final class DiscoveryJourneyTests: XCTestCase {
             }
             tap(app.buttons["Offline"].firstMatch, in: app)
             if firstInstall {
-                app.switches["Offline mode"].firstMatch
-                    .coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+                toggleOfflineMode(app, on: true)
+            } else {
+                checkOfflineMode(app, on: true)
             }
-            XCTAssertTrue(paused.waitForExistence(timeout: 8))
             app.buttons["Search"].firstMatch.tap()
             let field = app.textFields["Shows, episodes, comments"]
             field.tap()
@@ -958,8 +959,7 @@ final class ManualFilterTests: XCTestCase {
         let local = app.buttons["On this device"].firstMatch
         func enable(_ label: String) {
             let control = app.switches[label].firstMatch
-            XCTAssertTrue(control.waitForExistence(timeout: 6))
-            control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            tapSwitch(control)
             XCTAssertEqual(control.value as? String, "1")
         }
 
@@ -968,8 +968,7 @@ final class ManualFilterTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         if strict {
             app.buttons["Offline"].firstMatch.tap()
-            enable("Offline mode")
-            XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+            toggleOfflineMode(app, on: true)
         }
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = strict ? "normal" : "offline"
@@ -1034,7 +1033,7 @@ final class ManualFilterTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
             app.buttons["Done"].tap()
             app.buttons["Offline"].firstMatch.tap()
-            XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, "1")
+            checkOfflineMode(app, on: true)
         }
         app.buttons["Discover"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No matching downloads"].waitForExistence(timeout: 8))
