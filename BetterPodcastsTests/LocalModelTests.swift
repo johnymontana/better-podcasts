@@ -21,12 +21,6 @@ final class LocalModelTests: XCTestCase {
         }
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !condition(), .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertTrue(condition())
-    }
-
     func testOptOutNeverTouchesAdapterAndSuppressesExistingResults() async throws {
         let services = offlineServices()
         let probe = Probe()

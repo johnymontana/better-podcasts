@@ -283,8 +283,7 @@ private extension XCTestCase {
 final class AnswerSettingsTests: XCTestCase {
     private func toggle(_ app: XCUIApplication, on: Bool) {
         let control = app.switches["On-device answers"].firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        tapSwitch(control)
         XCTAssertEqual(control.value as? String, on ? "1" : "0")
     }
 
