@@ -5,21 +5,39 @@ struct BetterPodcastsApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var app = DownloadAppDelegate.model
-    #if DEBUG
     @Environment(\.openURL) private var systemOpenURL
-    #endif
+
+    private var openURL: OpenURLAction {
+        #if DEBUG
+        if let fixtures = AppServices.current.fixtures { return fixtures.openURL }
+        #endif
+        return systemOpenURL
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView().environment(app).tint(.lagoon)
                 #if DEBUG
                 .defaultAppStorage(AppServices.current.preferences)
-                .environment(\.openURL, AppServices.current.fixtures?.openURL ?? systemOpenURL)
                 #endif
+                .environment(\.openURL, app.authorizedLinks(using: openURL))
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { Task { await app.checkpoint() } }
                 }
+        }
+    }
+}
+
+extension AppModel {
+    func authorizedLinks(using openURL: OpenURLAction) -> OpenURLAction {
+        OpenURLAction { url in
+            guard self.policy.allowsNetwork else {
+                self.error = "Turn off Offline mode to open this website. You can still read the saved discussion."
+                return .discarded
+            }
+            openURL(url)
+            return .handled
         }
     }
 }
@@ -106,7 +124,18 @@ extension View {
     }
 
     func errorAlert(_ app: AppModel) -> some View {
-        alert("Changes weren’t saved", isPresented: Binding(
+        alert("Not downloaded", isPresented: Binding(
+            get: { app.missingDownload != nil }, set: { if !$0 { app.missingDownload = nil } }),
+              presenting: app.missingDownload) { episode in
+            Button("Turn off and download") {
+                app.setOffline(false)
+                app.download(episode)
+            }.disabled(app.policy.state == .stopping)
+            Button("Stay offline", role: .cancel) {}
+        } message: { episode in
+            Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it.")
+        }
+        .alert("Changes weren’t saved", isPresented: Binding(
             get: { app.saveFailed }, set: { _ in })
         ) {
             Button("Retry") { app.resolveSaveFailure(retry: true) }

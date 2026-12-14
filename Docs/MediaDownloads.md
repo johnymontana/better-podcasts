@@ -32,6 +32,62 @@ ready transaction. Reopening twice must yield a single playable file, the
 same history and the same elapsed time. The replacement test changes PCM
 samples under the same episode identity and checks the new SHA-256 revision.
 
+## Offline mode
+
+[3A · #13](https://github.com/johnymontana/better-podcasts/issues/13) covers
+[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline) in the production
+player. Compare both switches, their captions and the missing-audio alert with
+[Postcard](../DesignSpike/README.md#postcard-design-system) at
+`-preview offline`. The production screen keeps individual transfers here.
+The totals and trip controls belong to #16.
+
+~~~sh
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -parallel-testing-enabled NO test \
+  -only-testing:BetterPodcastsTests/OfflinePolicyTests \
+  -only-testing:BetterPodcastsUITests/OfflineSwitchTests
+~~~
+
+Require both classes to execute with zero failures. Use the same UUID on
+relaunch. The [policy tests](../BetterPodcastsTests/OfflinePolicyTests.swift)
+count dispatches to the fixture feed, artwork, remote player item, link handler
+and transfer service. The task spy also counts resumes. The
+[switch tests](../BetterPodcastsUITests/NavigationTests.swift) use
+`BP_TEST_FEED=hanging` and `BP_TEST_DOWNLOAD=hanging` to exercise the controls
+while work is active. Fixture audio is silent. These checks cannot measure
+traffic from AVFoundation or the iOS background session.
+
+### Connected device procedure
+
+For [#18](https://github.com/johnymontana/better-podcasts/issues/18), test
+[ADR-0011](adr/0011-offline-mode.md) on a connected iPhone and iPad with
+disposable libraries and production services. Record the build, hardware, OS,
+network, counts and pass or fail for each step. Avoid saving requests or media
+content. Compare light and dark, accessibility text sizes, VoiceOver switch
+states and the recovery actions, and Reduce Motion.
+
+1. Attach Instruments to observe app network activity. Include background
+   transfers and streaming in the checks. Establish a positive control with a
+   new publisher refresh, an uncached cover, a stream and an audio download.
+2. Queue two episodes. Start two transfers and a stream. Switch on Offline mode
+   while a publisher request is active. Check that the switch is disabled
+   during the transition, then shows the paused message. Count **zero new
+   requests** from the switch onward. Distinguish bytes in flight from new
+   starts. Verify the saved position and queue order. Cancel one paused
+   transfer. Keep a second one pinned.
+3. Leave Wi-Fi on. Cold launch with the preference still enabled. Check both
+   switches. Open a show with uncached art, pull to refresh, navigate a saved
+   discussion and attempt its website link. Check for cached data or local
+   explanations, no browser handoff and zero new requests.
+4. With the stream restored paused, use lock-screen Play and interrupt and
+   resume audio. Expect no remote audio, art fetch, transfer resume or queue
+   changes. Choose **Stay offline** on missing audio. Repeat the toggle
+   during downloaded playback and check that the clock continues advancing.
+5. Turn off Offline mode. Confirm only eligible transfers resume. The stream
+   stays paused. Check explicit playback, then repeat with **Turn off and
+   download**. Relaunch disconnected and verify the resulting file plays.
+
 ## Physical release check
 
 Assign this run to [#18](https://github.com/johnymontana/better-podcasts/issues/18).

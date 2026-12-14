@@ -54,6 +54,9 @@ actor FeedRefresh {
                     let result = try await client.fetch(show, validators: prior.validators)
                     status = FeedStatus(generation: prior.generation, validators: result.validators, checked: now())
                     items = result.episodes
+                } catch is CancellationError {
+                    // Going offline must leave publisher retry deadlines and validators intact.
+                    throw CancellationError()
                 } catch {
                     try Task.checkCancellation()
                     let date = now()

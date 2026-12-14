@@ -15,12 +15,18 @@ final class FixtureServices: Sendable {
     }
 
     let isBaseline: Bool
+    let holdTransfers: Bool
+    @MainActor var transfers: [FixtureTransfer] = []
+    private let starts = OSAllocatedUnfairLock(initialState: [Service: Int]())
+    var dispatched: [Service: Int] { starts.withLock { $0 } }
     private let attempts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
+    init(isBaseline: Bool = false, holdTransfers: Bool = false,
+         onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
+        self.holdTransfers = holdTransfers
         self.onBlocked = onBlocked
     }
 
@@ -37,6 +43,7 @@ final class FixtureServices: Sendable {
     }
 
     func feed(from url: URL, response: Response) async throws -> Data {
+        starts.withLock { $0[.feed, default: 0] += 1 }
         let name: String
         switch url.absoluteString {
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
@@ -58,20 +65,39 @@ final class FixtureServices: Sendable {
     }
 
     func artwork(from url: URL) throws -> Data {
+        starts.withLock { $0[.artwork, default: 0] += 1 }
         guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }
 
     func audio(from url: URL, for service: Service) throws -> URL {
+        starts.withLock { $0[service, default: 0] += 1 }
         guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
         return try file("FixtureClip", "m4a")
     }
 
-    var openURL: OpenURLAction {
+    @MainActor var openURL: OpenURLAction {
         OpenURLAction { _ in
+            self.starts.withLock { $0[.externalLink, default: 0] += 1 }
             _ = self.deny(.externalLink)
             return .discarded
         }
     }
+}
+
+/// A held task follows the same manifest path as a system transfer without opening a socket.
+@MainActor
+final class FixtureTransfer: DownloadTask {
+    let taskIdentifier: Int
+    var taskDescription: String?
+    var state = URLSessionTask.State.suspended
+    var countOfBytesReceived: Int64 = 0
+    var countOfBytesExpectedToReceive: Int64 = 100
+    private(set) var resumes = 0
+
+    init(id: Int) { taskIdentifier = id }
+    func resume() { resumes += 1; state = .running }
+    func suspend() { state = .suspended }
+    func cancel() { state = .completed }
 }
 #endif

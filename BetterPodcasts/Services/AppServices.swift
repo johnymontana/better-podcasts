@@ -4,6 +4,7 @@ import Foundation
 struct AppServices: Sendable {
     static let current = AppServices()
 
+    let policy: NetworkPolicy
     let databaseURL: URL?
     let downloadsDirectory: URL
     let artworkDirectory: URL
@@ -26,8 +27,12 @@ struct AppServices: Sendable {
             downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
+            policy = NetworkPolicy(suite: sessionID)
             let live = environment["BP_TEST_MODE"] == "live"
-            fixtures = live ? nil : FixtureServices(isBaseline: environment["BP_TEST_MODE"] == "baseline")
+            fixtures = live ? nil : FixtureServices(
+                isBaseline: environment["BP_TEST_MODE"] == "baseline",
+                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging"
+            )
             catalogName = live ? "Catalog" : "FixtureCatalog"
             artworkSession = URLSession(configuration: .ephemeral)
             return
@@ -38,6 +43,7 @@ struct AppServices: Sendable {
         downloadsDirectory = URL.applicationSupportDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
         artworkDirectory = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
         sessionID = base
+        policy = NetworkPolicy(suite: nil)
         catalogName = "Catalog"
         artworkSession = .shared
     }
@@ -48,9 +54,11 @@ struct AppServices: Sendable {
 
     @concurrent
     func artworkData(from url: URL) async throws -> Data {
-        #if DEBUG
-        if let fixtures { return try fixtures.artwork(from: url) }
-        #endif
-        return try await artworkSession.data(from: url).0
+        try await policy.request {
+            #if DEBUG
+            if let fixtures { return try fixtures.artwork(from: url) }
+            #endif
+            return try await artworkSession.data(from: url).0
+        }
     }
 }

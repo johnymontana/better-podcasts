@@ -124,6 +124,33 @@ private struct CollectionView: View {
     }
 }
 
+struct OfflineModeSection: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: Binding(get: { !app.policy.allowsNetwork }, set: app.setOffline)) {
+                    Label("Offline mode", systemImage: "airplane").font(.headline)
+                }
+                .disabled(app.policy.state == .stopping)
+                .tint(Color.lagoon)
+                Text(status).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 6)
+        }.listRowBackground(Color.foam)
+    }
+
+    private var status: String {
+        switch app.policy.state {
+        case .online: "Turn on to prevent streaming and pause downloads."
+        case .stopping: "Stopping network activity…"
+        case .offline: "Only downloads can play. Network activity is paused."
+        }
+    }
+}
+
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -133,8 +160,9 @@ struct DownloadsView: View {
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         List {
             PostcardTitle(title: "Offline").listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            OfflineModeSection()
             if !active.isEmpty {
-                Section("Downloading") {
+                Section(app.policy.allowsNetwork ? "Downloading" : "Paused downloads") {
                     ForEach(active) { episode in
                         VStack {
                             EpisodeRow(episode: episode)

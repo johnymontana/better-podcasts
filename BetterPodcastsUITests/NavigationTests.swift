@@ -227,13 +227,14 @@ final class PostcardShellTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func openDiscover(largeText: Bool = false, feed: String = "offline") -> XCUIApplication {
+    func openDiscover(largeText: Bool = false, feed: String = "offline", download: String = "normal") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
             "BP_TEST_MODE": "fixtures",
             "BP_TEST_LIBRARY": UUID().uuidString,
-            "BP_TEST_FEED": feed
+            "BP_TEST_FEED": feed,
+            "BP_TEST_DOWNLOAD": download
         ]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
@@ -546,5 +547,96 @@ final class TopicFilterTests: XCTestCase {
         capture("Selected topic at accessibility large")
         tap(app.buttons[ferry], in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+    }
+}
+
+@MainActor
+final class OfflineSwitchTests: XCTestCase {
+    private func check(_ app: XCUIApplication, offline: Bool) {
+        let status = offline ? "Only downloads can play. Network activity is paused."
+                             : "Turn on to prevent streaming and pause downloads."
+        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, offline ? "1" : "0")
+    }
+
+    private func toggle(_ app: XCUIApplication, on: Bool) {
+        let control = app.switches["Offline mode"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        check(app, offline: on)
+    }
+
+    func testBothControlsAndRelaunchAtLargeText() {
+        let app = openDiscover(largeText: true)
+        app.buttons["Settings"].tap()
+        toggle(app, on: true)
+        capture("Settings offline")
+        app.buttons["Done"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        check(app, offline: true)
+        capture("Offline at larger text")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Offline"].firstMatch.tap()
+        check(app, offline: true)
+        toggle(app, on: false)
+        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Settings"].tap()
+        check(app, offline: false)
+    }
+
+    func testStreamStopsAndRecoveryDownloadPlaysLocally() {
+        let app = openDiscover(feed: "hanging")
+        app.buttons["show.1050462261"].tap()
+        tap(app.buttons["Play Morning ferry"], in: app)
+        let player = app.buttons["Mini player play or pause"]
+        XCTAssertTrue(player.waitForExistence(timeout: 5))
+        XCTAssertEqual(player.label, "Pause")
+        app.buttons["Offline"].firstMatch.tap()
+        toggle(app, on: true)
+        XCTAssertEqual(player.label, "Play")
+        player.tap()
+        XCTAssertTrue(app.alerts["Not downloaded"].waitForExistence(timeout: 5))
+        capture("Missing audio")
+        app.buttons["Stay offline"].tap()
+        check(app, offline: true)
+        player.tap()
+        app.buttons["Turn off and download"].tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        check(app, offline: false)
+        XCTAssertEqual(player.label, "Play")
+        player.tap()
+        toggle(app, on: true)
+        XCTAssertEqual(player.label, "Pause")
+        capture("Downloaded playback")
+        player.tap()
+    }
+
+    func testPauseRefreshAndTransferThenCancelBeforeReconnecting() {
+        let app = openDiscover(feed: "hanging", download: "hanging")
+        app.buttons["show.1050462261"].tap()
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Cancel download"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.activityIndicators["Refreshing episodes"].exists)
+        // A show view releases its check on disappearance. Play latest on the
+        // uncached show keeps a publisher request running across the tab switch.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["show.394775318"].press(forDuration: 0.7)
+        app.buttons["Play latest"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        toggle(app, on: true)
+        capture("Paused transfer")
+        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["See all shows"].tap()
+        app.buttons["Sort and layout"].tap()
+        app.buttons["View Ask HN discussion"].tap()
+        XCTAssertTrue(app.alerts["Better Podcasts"].waitForExistence(timeout: 5))
+        app.buttons["OK"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        app.buttons["Cancel download"].tap()
+        toggle(app, on: false)
+        XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Cancel download"].exists)
     }
 }
