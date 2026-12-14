@@ -142,18 +142,8 @@ struct DiscussionView: View {
                         Text("Shows mentioned").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                         ForEach(thread.mentions, id: \.show) { mention in
                             if let show = app.shows[mention.show] {
-                                NavigationLink(value: DetailRoute(show)) {
-                                    HStack(spacing: 14) {
-                                        Cover(show: show, radius: 9).frame(width: 62)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(show.title).font(.headline)
-                                            Text(mention.stance.capitalized + " mention")
-                                                .font(.subheadline).foregroundStyle(Color.mutedInk)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
-                                    }.multilineTextAlignment(.leading).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityIdentifier("mention." + mention.show)
+                                DiscussionShowLink(show: show, detail: mention.stance.capitalized + " mention")
+                                    .accessibilityIdentifier("mention." + mention.show)
                             }
                         }
                     }
@@ -193,6 +183,97 @@ struct DiscussionView: View {
             if !more { replies = [] }
             replies += page.prefix(20)
             hasMore = page.count > 20
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+private struct DiscussionShowLink: View {
+    let show: Podcast
+    let detail: String
+
+    var body: some View {
+        NavigationLink(value: DetailRoute(show)) {
+            HStack(spacing: 14) {
+                Cover(show: show, radius: 9).frame(width: 62)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(show.title).font(.headline).foregroundStyle(Color.ink)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.mutedInk)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
+            }.multilineTextAlignment(.leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+struct RecommendedShows: View {
+    @Environment(AppModel.self) private var app
+    let show: Podcast
+    @State private var results: [DiscussionRepository.Recommendation]?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let results {
+                Text("Also recommended").font(.beach(.title2)).foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if results.isEmpty {
+                    Text("No shared recommendations in this discussion yet.")
+                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                }
+                ForEach(results) { result in
+                    if let other = app.shows[result.id] {
+                        let count = result.supporters.count
+                        let reason = count == 1 ? "1 person recommended both" : "\(count) people recommended both"
+                        DiscussionShowLink(show: other, detail: reason)
+                            .accessibilityIdentifier("recommended." + other.id)
+                        DisclosureGroup {
+                            ForEach(result.supporters) { supporter in
+                                evidence(for: supporter, other: other)
+                            }
+                        } label: {
+                            Label("See who recommended both", systemImage: "person.2")
+                                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                                .foregroundStyle(Color.lagoon)
+                                .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
+                        }
+                    }
+                }
+            }
+            if failed {
+                Button("Couldn’t read recommendations. Try again") { Task { await load() } }
+            }
+        }
+        .task(id: app.discussion != nil) { await load() }
+    }
+
+    private func evidence(for supporter: DiscussionRepository.Supporter, other: Podcast) -> some View {
+        let posts = Set(supporter.seedPosts).union(supporter.candidatePosts).sorted()
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Contributor \(supporter.id)").font(.headline).foregroundStyle(Color.ink)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(posts, id: \.self) { id in
+                let seed = supporter.seedPosts.contains(id)
+                let candidate = supporter.candidatePosts.contains(id)
+                let title = seed && candidate ? "Both shows" : seed ? show.title : other.title
+                NavigationLink(value: DiscussionRoute(id: id)) {
+                    Label("\(title) · Item \(String(id))", systemImage: "bubble.left")
+                        .font(.subheadline).multilineTextAlignment(.leading).frame(minHeight: 44)
+                }.accessibilityIdentifier("evidence.\(id)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+    }
+
+    private func load() async {
+        guard let repository = app.discussion else { return }
+        failed = false
+        do {
+            let rows = try await repository.recommendations(for: show.id)
+            if !Task.isCancelled { results = rows }
         } catch {
             if !Task.isCancelled { failed = true }
         }

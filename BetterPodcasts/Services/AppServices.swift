@@ -14,6 +14,7 @@ struct AppServices: Sendable {
 
     #if DEBUG
     var fixtures: FixtureServices?
+    var retractPair = false
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -33,7 +34,13 @@ struct AppServices: Sendable {
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging"
             )
-            catalogName = live ? "Catalog" : "FixtureCatalog"
+            let discussion = environment["BP_TEST_DISCUSSION"]
+            if !live, discussion == "pair" || discussion == "retracted" {
+                catalogName = "FixturePairCatalog"
+                retractPair = discussion == "retracted"
+            } else {
+                catalogName = live ? "Catalog" : "FixtureCatalog"
+            }
             artworkSession = URLSession(configuration: .ephemeral)
             return
         }

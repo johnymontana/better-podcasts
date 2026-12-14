@@ -183,6 +183,37 @@ the bundled positions, and withdraw references before and after feed refresh.
    Record physical device results and outstanding issues in
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
 
+## Shared recommendations
+
+For [2C](https://github.com/johnymontana/better-podcasts/issues/10) and
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), run the
+[production command](../AGENTS.md#build-and-verify) with
+`-only-testing:BetterPodcastsTests/SharedRecommendationTests -only-testing:BetterPodcastsUITests/SupporterNavigationTests`.
+Require at least one test in each suite and zero failures. The store checks
+cover both sides of each match, active catalog membership, mixed stances,
+duplicate posts and ties at the ten-show limit.
+
+1. Use a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures`,
+   `BP_TEST_FEED=offline` and `BP_TEST_DISCUSSION=pair`. These
+   [fixture votes](../BetterPodcasts/Fixtures/FixturePairDiscussion.json)
+   are synthetic. Compare Discover → Acquired → Also recommended with
+   [Postcard](../DesignSpike/Previews/show.png) on iPhone and iPad.
+   Expect two people. Open Hardcore History and go back.
+2. Expand **See who recommended both**. Contributor 2 has one item
+   (50876509) for both shows. Contributor 3 has item 11 for Acquired
+   and 12 for Hardcore History. Open each in the
+   [offline reader](../DesignSpike/Previews/thread.png) and go back.
+3. Relaunch with the same UUID and `BP_TEST_DISCUSSION=retracted`.
+   With item 12's endorsement withdrawn, check for **1 person recommended
+   both** and just the shared item. Remove `BP_TEST_DISCUSSION` and
+   relaunch. The neutral mention of 99% Invisible leaves Acquired with
+   no shared recommendations.
+4. Check larger text, dark appearance, spoken contributor and item labels
+   and Reduce Motion. Repeat in Airplane Mode for
+   [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+   With the [December release data](../Data/Discussion/README.md) expect
+   no shared recommendations until review approves positive mentions.
+
 ## Reviewed topics
 
 For [2F](https://github.com/johnymontana/better-podcasts/issues/39) compare the

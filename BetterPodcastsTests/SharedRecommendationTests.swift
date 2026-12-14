@@ -1,0 +1,121 @@
+import XCTest
+@testable import BetterPodcasts
+
+final class SharedRecommendationTests: EpisodeFixtureTests {
+    private let history = "173001861"
+    private let pair = "FixturePairCatalog"
+
+    private func review(_ name: String = "pair") async throws -> DiscussionRepository.Seed {
+        try await .bundled(services: AppServices(environment: [
+            "BP_TEST_MODE": "fixtures", "BP_TEST_DISCUSSION": name
+        ]))
+    }
+
+    func testPairFixtureCannotSupplyVotesToTheLiveCatalog() async throws {
+        let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "retracted"])
+        XCTAssertEqual(live.catalogName, "Catalog")
+        let seed = try await DiscussionRepository.Seed.bundled(services: live)
+        let release = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
+        XCTAssertEqual(seed.revision, release.revision)
+        XCTAssertTrue(seed.mentions.isEmpty)
+    }
+
+    func testSingleCommentAndRepeatBySameContributor() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog(pair))
+        let repo = DiscussionRepository(store: store)
+        var seed = try await review("retracted")
+        try await repo.importSeed(seed)
+        let first = try await repo.recommendations(for: show)
+        XCTAssertEqual(first.map(\.id), [history])
+        XCTAssertEqual(first.first?.supporters, [.init(id: 2, seedPosts: [50876509], candidatePosts: [50876509])])
+
+        seed = try await review()
+        seed.posts[2].author = 2
+        seed.posts[3].author = 2
+        try await repo.importSeed(seed)
+        let repeated = try await repo.recommendations(for: show)
+        XCTAssertEqual(repeated.first?.supporters, [
+            .init(id: 2, seedPosts: [11, 50876509], candidatePosts: [12, 50876509])
+        ])
+    }
+
+    func testIndependentEvidenceAndWithdrawalAcrossReopen() async throws {
+        let url = try temporaryStore()
+        let original = try await review()
+        let withdrawal = try await review("retracted")
+        do {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog(pair))
+            let repo = DiscussionRepository(store: store)
+            try await repo.importSeed(original, batchSize: 1)
+            let ranked = try await repo.recommendations(for: show)
+            XCTAssertEqual(ranked.first?.supporters, [
+                .init(id: 2, seedPosts: [50876509], candidatePosts: [50876509]),
+                .init(id: 3, seedPosts: [11], candidatePosts: [12])
+            ])
+            let staged = try await repo.importBatch(withdrawal, limit: 6)
+            XCTAssertFalse(staged)
+            let duringImport = try await repo.recommendations(for: show)
+            XCTAssertEqual(duringImport, ranked)
+            try await repo.importSeed(withdrawal)
+            try await store.checkpoint()
+        }
+        let store = try await LibraryStore.open(at: url)
+        let repo = DiscussionRepository(store: store)
+        try await repo.importSeed(withdrawal)
+        let after = try await repo.recommendations(for: show)
+        XCTAssertEqual(after.first?.supporters, [.init(id: 2, seedPosts: [50876509], candidatePosts: [50876509])])
+        let retracted = try await repo.thread(id: 12)
+        XCTAssertEqual(retracted?.mentions.count, 0)
+        let surviving = try await repo.thread(id: 11)
+        XCTAssertEqual(surviving?.mentions.map(\.show), [show])
+    }
+
+    func testNoVoteWithoutAuthorAndTwoPositiveMentionsOrAfterCatalogRemoval() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, _) = try await store.load(catalog: catalog(pair))
+        let repo = DiscussionRepository(store: store)
+        var mixed = try await review()
+        mixed.posts[1].author = nil
+        for stance in ["neutral", "critical", "unclear"] {
+            for side in [2, 3] {
+                mixed.revision = "\(stance)-\(side)"
+                let original = mixed.mentions[side]
+                mixed.mentions[side] = .init(post: original.post, show: original.show, method: "alias",
+                                             start: 0, end: 2, stance: stance, context: nil)
+                try await repo.importSeed(mixed)
+                let none = try await repo.recommendations(for: show)
+                XCTAssertTrue(none.isEmpty)
+                mixed.mentions[side] = original
+            }
+        }
+        try await repo.importSeed(review())
+        _ = try await store.load(catalog: JSONEncoder().encode(shows.filter { $0.id == show }))
+        for id in [show, history] {
+            let retired = try await repo.recommendations(for: id)
+            XCTAssertTrue(retired.isEmpty)
+        }
+    }
+
+    func testTopTenDistinctCountsAndIDTiesSurviveRelaunchAndReimport() async throws {
+        let url = try temporaryStore()
+        var seed = try await review()
+        let shows = try JSONDecoder().decode([Podcast].self, from: catalog("Catalog"))
+        let ids = shows.map(\.id).filter { $0 != show && $0 != history }.sorted().prefix(12)
+        for id in ids.reversed() {
+            seed.mentions.append(.init(post: 11, show: id, method: "title", start: 0, end: 8,
+                                       stance: "positive", context: nil))
+        }
+        for _ in 0..<2 {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: JSONEncoder().encode(shows))
+            let repo = DiscussionRepository(store: store)
+            try await repo.importSeed(seed)
+            let ranked = try await repo.recommendations(for: show)
+            XCTAssertEqual(ranked.map(\.id), [history] + ids.prefix(9))
+            XCTAssertEqual(ranked.map { $0.supporters.count }, [2] + Array(repeating: 1, count: 9))
+            try await store.checkpoint()
+        }
+    }
+}

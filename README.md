@@ -53,6 +53,8 @@ Choose **From Hacker News → Read discussion** on a show or episode. Open a par
 
 The [December snapshot](Data/Discussion/README.md) includes the original story and 454 reply positions. Contributor numbers group posts by author within that snapshot. The review has withheld text, names and links back to shows and episodes. The reader keeps missing positions so you can still reach their replies. A mention alone does not imply a recommendation.
 
+On a show, scroll past the episodes to **Also recommended**. A person counts once if they recommended both shows, even in one comment. Tap a show to open it or choose **See who recommended both** and tap an item to read the source offline. The [December snapshot](Data/Discussion/README.md) has no approved endorsements, so this section shows an empty state. The [shared recommendation checks](Docs/CI.md#shared-recommendations) use separate test data.
+
 **Show only** on episode details points to the show's source. **This episode** requires independent verification and a matching local episode. The [discussion decision](Docs/adr/0009-discussion.md) describes publication and withdrawal. See the [offline thread checks](Docs/CI.md#offline-discussion) for reviewed examples using test data.
 
 ## Cached episodes

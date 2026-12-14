@@ -114,6 +114,7 @@ struct ShowView: View {
                         Button("More episodes") { Task { await loadMore(after: next) } }
                     }
                 }
+                RecommendedShows(show: show)
             }
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }

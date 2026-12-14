@@ -43,10 +43,21 @@ struct DiscussionRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
-            let name = services.catalogName == "Catalog" ? "seed" : "FixtureDiscussion"
+            let name = switch services.catalogName {
+            case "Catalog": "seed"
+            case "FixturePairCatalog": "FixturePairDiscussion"
+            default: "FixtureDiscussion"
+            }
             guard let url = Bundle.main.url(forResource: name, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
-            return try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
+            var seed = try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
+            #if DEBUG
+            if services.retractPair {
+                seed.revision += "-retracted"
+                seed.mentions.removeAll { $0.post == 12 }
+            }
+            #endif
+            return seed
         }
     }
 
@@ -163,6 +174,42 @@ struct DiscussionRepository: Sendable {
             MERGE (n)-[r:REFERS_TO]->(e)
             SET r.verified = true, r.publisher = v.publisher
             """)
+    }
+
+    struct Supporter: Identifiable, Equatable, Decodable, Sendable {
+        let id: Int
+        let seedPosts: [Int]
+        let candidatePosts: [Int]
+    }
+
+    struct Recommendation: Identifiable, Equatable, Sendable {
+        let id: String
+        let supporters: [Supporter]
+    }
+
+    func recommendations(for showID: String) async throws -> [Recommendation] {
+        // Only approved matches enter MENTIONS. Split the two MATCHes so a single
+        // WROTE can support both shows, then gather the posts once per contributor.
+        let rows = try await store.db.read("""
+            MATCH (s:Player), (seed:Podcast {id: \(showID)})<-[:MENTIONS {stance: 'positive'}]-
+                  (a:Post)<-[:WROTE]-(u:HNUser)
+            WHERE seed.catalog = s.catalog AND a.revision = s.discussion
+            WITH DISTINCT u, seed, s
+            MATCH (u)-[:WROTE]->(b:Post)-[:MENTIONS {stance: 'positive'}]->(p:Podcast)
+            WHERE p.catalog = s.catalog AND b.revision = s.discussion AND p.id <> seed.id
+            WITH u, seed, p, b.id AS post ORDER BY post
+            WITH u, seed, p, collect(DISTINCT post) AS candidatePosts
+            MATCH (u)-[:WROTE]->(a:Post)-[:MENTIONS {stance: 'positive'}]->(seed)
+            WHERE a.revision = u.revision
+            WITH u, p, candidatePosts, a.id AS source ORDER BY source
+            WITH u, p, candidatePosts, collect(DISTINCT source) AS seedPosts ORDER BY u.id
+            RETURN p.id AS id, count(DISTINCT u) AS total,
+                   collect({id: u.id, seedPosts: seedPosts, candidatePosts: candidatePosts}) AS supporters
+            ORDER BY total DESC, id LIMIT 10
+            """)
+        return try rows.map { row in
+            try Recommendation(id: row.get("id"), supporters: row.decode([Supporter].self, column: "supporters"))
+        }
     }
 
     struct Source: Sendable {
