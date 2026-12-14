@@ -51,12 +51,12 @@ if sys.argv[2:] == ["--discovery"]:
     sys.exit(0)
 
 ranking = sys.argv[2:] == ["--ranking"]
-expected = 12 if ranking else 4
+expected = 15 if ranking else 4
 if summary["failedTests"] or summary["skippedTests"] or summary["passedTests"] != expected:
     sys.exit(f"Expected {expected} baseline tests to pass without skips.")
 
 if ranking:
-    from ranking import report
+    from ranking import p95, report
 
     metadata["ranking"] = report(sys.argv[1])
     runs = results("activities", "--test-id", "RankingEvaluationTests/testOverlappingVectorRevisions()")["testRuns"]
@@ -64,6 +64,25 @@ if ranking:
         "vectors": samples(runs, "overlap_vectors", 1)[0],
         "peakRSSBytes": samples(runs, "overlap_peak_rss_bytes", 1)[0],
     }
+
+    recovery = "TranscriptRecoveryTests/testPlaybackPreemptsSpeechAndRecoversOnceOffline()"
+    runs = results("activities", "--test-id", recovery)["testRuns"]
+    metadata["fixtureSpeech"] = {
+        key: samples(runs, f"speech_{key}", 1)[0]
+        for key in ("draft_bytes", "final_bytes", "stalls", "lag_ms")
+    }
+    search = "RankingEvaluationTests/testTranscriptPassagesAtCapacity()"
+    runs = results("activities", "--test-id", search)["testRuns"]
+    metadata["transcripts"] = []
+    for count in (1000, 5000, 10000):
+        prefix = f"vtt_{count}_"
+        row = {"passages": count, "provider": "fixture-512",
+               "sourceBytes": samples(runs, prefix + "bytes", 1)[0],
+               "peakRSSBytes": samples(runs, prefix + "peak_rss_bytes", 1)[0]}
+        for mode, target in (("keyword", 200), ("hybrid", 500)):
+            elapsed = p95(samples(runs, prefix + mode + "_us", 20)) / 1000
+            row[mode] = {"warmP95MS": elapsed, "targetMS": target, "targetMet": elapsed <= target}
+        metadata["transcripts"].append(row)
 
 metrics = {}
 for test, names in {

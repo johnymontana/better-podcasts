@@ -22,6 +22,8 @@ and playback during import. The weekly workflow keeps redacted timings for
 phone and tablet separately from the [hardware run sheet](Baselines.md#hardware-run-sheet-for-18).
 It also archives the [#24 ranking comparison](RankingEvaluation.md) across fresh,
 upgraded and empty libraries. Keep physical measurements and approval on #24.
+The same job reports [#29 transcript search, playback and draft sizes](TranscriptEvaluation.md).
+The isolated check requires the recovery and guest credit regressions.
 
 ## Run locally
 
@@ -608,7 +610,8 @@ simulates recognition even on unsupported hardware.
 
 Both individual and bulk offers remain off pending independent
 [#29](https://github.com/johnymontana/better-podcasts/issues/29) decisions.
-Use a dedicated test library and licensed speech. Never include audio,
+Use the [comparison runs and measurement sheet](TranscriptEvaluation.md#physical-procedure)
+with a dedicated test library and licensed speech. Never include audio,
 transcript text, listening history or personal identifiers in logs or captures.
 
 1. On iOS 17, check playback, notes, chapters and saved publisher text without

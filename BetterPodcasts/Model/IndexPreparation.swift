@@ -150,6 +150,11 @@ extension AppModel {
                     return
                 }
                 guard try await transcripts.source(for: episode.id) == nil else { return }
+                // Atomic draft replacement and publication can each overlap the prior draft.
+                if let free = await capacity(), free < 2 * Transcript.byteLimit {
+                    speechMessage = "Free some storage, then try transcription again."
+                    return
+                }
                 let draft = try await transcripts.speechDraft(episode.id, audio: media.revision, locale: locale)
                 let seconds = await AudioFiles.duration(of: media.url) ?? 0
                 let duration = seconds > 0 && seconds < Double(Int.max / 1000) ? Int(seconds * 1000) : 0

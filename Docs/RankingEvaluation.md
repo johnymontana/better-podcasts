@@ -62,11 +62,12 @@ python3 -B scripts/ci/baselines.py "$out/BetterPodcasts.xcresult" --ranking > "$
 jq '.revision, .device, .cold_discover, .ranking' "$out/baselines.json"
 ```
 
-Require 12 passes including the [baseline](Baselines.md) selectors,
+Require 15 passes including the [baseline](Baselines.md) selectors,
 [benchmark](../BetterPodcastsTests/SearchBenchmarkTests.swift),
 [system comparison](../BetterPodcastsTests/HybridSearchTests.swift),
-[playback pressure case](NotePreparation.md#measurements-for-device-review)
-and [ranking matrix](../BetterPodcastsTests/RankingEvaluationTests.swift).
+[playback pressure case](NotePreparation.md#measurements-for-device-review),
+[ranking matrix](../BetterPodcastsTests/RankingEvaluationTests.swift)
+and [transcript measurements and recovery](TranscriptEvaluation.md).
 Keep the separate redacted JSON for each simulator for 30 days. The
 `ranking` object records corpus revision, fingerprint, aggregate and slice
 metrics by mode, failed quality checks, workload samples and release default.

@@ -17,6 +17,7 @@ elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) 
       selectors+=(-only-testing:BetterPodcastsTests/SearchBenchmarkTests
                   -only-testing:BetterPodcastsTests/HybridSearchTests/testJudgedOfflineSearch
                   -only-testing:BetterPodcastsTests/IndexJobTests/testExpirationAndPressureKeepVerifiedAudioAndListenerState
+                  -only-testing:BetterPodcastsTests/TranscriptRecoveryTests
                   -only-testing:BetterPodcastsTests/RankingEvaluationTests)
     fi
   fi
@@ -74,6 +75,11 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("CitationJourneyTests/testReviewedReplyAndParentOffline")) and
       any(startswith("CitationJourneyTests/testTranscriptWithVerifiedAudioThenTextOnly")) and
       any(startswith("CitationJourneyTests/testNotesWithoutAudioAtLargeText")) and
+      any(startswith("TranscriptRecoveryTests/testPlaybackPreemptsSpeechAndRecoversOnceOffline")) and
+      any(startswith("TranscriptRecoveryTests/testPublisherAndGuestEvidenceOutliveMediaReplacementWithoutSpeech")) and
+      any(startswith("GuestCreditTests/testDistinctShowsAliasesDuplicatesAndUnfollowAfterReopen")) and
+      any(startswith("GuestCreditTests/testHostChannelMentionsAndNamesakesDoNotQualify")) and
+      any(startswith("SpeechJobTests/testAutomaticSpeechIsOffUnlessExplicitlyEvaluatingOnSupportedOS")) and
       any(startswith("SpeechJobTests/testExpireReopenAndResumeOffline")) and
       any(startswith("SpeechJourneyTests/testInstallTranscribeCancelAndResumeOffline")) and
       any(startswith("IntentTests/")) and any(startswith("IntentPreviewTests/")) and
@@ -89,7 +95,7 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph")) and
       index("FixtureIsolationTests/testFlightGuardRejectsFixtureRequest()") != null and
       index("FlightTests/testPreparedPlaylistAcrossStrictRelaunches()") != null' >/dev/null ||
-    { echo "Missing passing generation budget, citation, speech, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
+    { echo "Missing passing generation budget, citation, transcript recovery, guest, speech, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.

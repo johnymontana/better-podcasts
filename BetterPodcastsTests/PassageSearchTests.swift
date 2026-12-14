@@ -16,6 +16,19 @@ extension XCTestCase {
         let episode = try await repository.latest(showID: show.id)
         return try (app, XCTUnwrap(episode))
     }
+
+    func installTranscriptFixture(_ body: Data, file: PublisherFile, episode: Episode,
+                                  repo: TranscriptRepository, search: SearchRepository) async throws -> Transcript.Source {
+        let source = Transcript.Source(revision: UUID(), publisher: file, hash: body.sha256Hex)
+        let folder = await repo.directory
+        try AppServices.prepareBackupExcludedDirectory(folder)
+        try body.write(to: folder.appending(component: source.revision.uuidString))
+        let json = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
+        try await search.store.db.write("""
+            MATCH (e:Episode {id:\(episode.id)}) SET e.interacted = true, e.transcript = \(json)
+            """)
+        return source
+    }
 }
 
 @MainActor
@@ -53,14 +66,7 @@ final class PassageSearchTests: XCTestCase {
             This is the end.
             """.utf8)
         let file = try XCTUnwrap(episode.transcripts?.first { $0.mime == "text/vtt" })
-        let source = Transcript.Source(revision: UUID(), publisher: file, hash: body.sha256Hex)
-        let folder = await repo.directory
-        try AppServices.prepareBackupExcludedDirectory(folder)
-        try body.write(to: folder.appending(component: source.revision.uuidString))
-        let json = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
-        try await search.store.db.write("""
-            MATCH (e:Episode {id:\(episode.id)}) SET e.interacted = true, e.transcript = \(json)
-            """)
+        let source = try await installTranscriptFixture(body, file: file, episode: episode, repo: repo, search: search)
         let document = try await repo.read(episode.id)
         let text = try XCTUnwrap(document)
         let windows = try text.windows()
