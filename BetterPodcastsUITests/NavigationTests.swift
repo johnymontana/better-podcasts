@@ -787,8 +787,8 @@ private extension XCTestCase {
 }
 
 @MainActor
-final class TranscriptReaderTests: XCTestCase {
-    private func openEpisode(_ app: XCUIApplication) {
+private extension XCTestCase {
+    func openSignalEpisode(_ app: XCUIApplication) {
         tap(app.buttons["show.394775318"], in: app)
         let item = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Who Owns the Ocean?'"
@@ -796,8 +796,11 @@ final class TranscriptReaderTests: XCTestCase {
         tap(item, in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
     }
+}
 
-    private func assertReader(_ app: XCUIApplication) {
+@MainActor
+final class TranscriptReaderTests: XCTestCase {
+    private func assertReader(_ app: XCUIApplication, playable: Bool = false) {
         XCTAssertTrue(app.navigationBars["Transcript"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Publisher transcript · English"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["fixtures.invalid"].exists)
@@ -807,12 +810,13 @@ final class TranscriptReaderTests: XCTestCase {
         )).firstMatch
         if !passage.exists { app.swipeUp() }
         XCTAssertTrue(passage.waitForExistence(timeout: 5))
-        XCTAssertNotEqual(passage.elementType, .button)
+        if playable { XCTAssertTrue(app.buttons["transcript.play.0"].waitForExistence(timeout: 5)) }
+        else { XCTAssertNotEqual(passage.elementType, .button) }
     }
 
     func testSaveRelaunchReadAndRemoveWithoutAudio() {
         let app = openDiscover(feed: "transcripts")
-        openEpisode(app)
+        openSignalEpisode(app)
         tap(app.buttons["Save text for offline reading"], in: app)
         XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Not downloaded"].exists)
@@ -824,7 +828,7 @@ final class TranscriptReaderTests: XCTestCase {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        openEpisode(app)
+        openSignalEpisode(app)
         tap(app.buttons["Read transcript"], in: app)
         assertReader(app)
         XCTAssertTrue(app.staticTexts["Reading only. Audio isn’t downloaded."].exists)
@@ -835,7 +839,7 @@ final class TranscriptReaderTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        openEpisode(app)
+        openSignalEpisode(app)
         tap(app.buttons["Transcript"], in: app)
         XCTAssertTrue(app.staticTexts["Turn off Offline mode to save text."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Episode notes"].exists)
@@ -845,7 +849,7 @@ final class TranscriptReaderTests: XCTestCase {
 
     func testPlayerOpensSameReaderAndFailedSaveCanRetry() {
         let app = openDiscover(feed: "transcripts", transcript: "fail-once")
-        openEpisode(app)
+        openSignalEpisode(app)
         tap(app.buttons["Save text for offline reading"], in: app)
         tap(app.buttons["Retry"], in: app)
         XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
@@ -855,9 +859,82 @@ final class TranscriptReaderTests: XCTestCase {
         tap(app.buttons["Play Who Owns the Ocean?"], in: app)
         tap(app.buttons["Open player"], in: app)
         tap(app.buttons["Transcript"], in: app)
-        assertReader(app)
+        assertReader(app, playable: true)
         XCTAssertFalse(app.staticTexts["Reading only. Audio isn’t downloaded."].exists)
         capture("Transcript from Now Playing")
+    }
+}
+
+@MainActor
+final class TranscriptSeekTests: XCTestCase {
+    private func search(largeText: Bool = false) -> (XCUIApplication, XCUIElement) {
+        let app = openDiscover(feed: "transcripts")
+        openSignalEpisode(app)
+        tap(app.buttons["Episode options"], in: app)
+        tap(app.buttons["Play Last"], in: app)
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        tap(app.buttons["Save text for offline reading"], in: app)
+        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        tap(field, in: app)
+        field.typeText("high harbor tone\n")
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'passage.'")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("High harbor tone"))
+        return (app, hit)
+    }
+
+    func testOfflineHighlightAndJumpFromSearchAndPlayer() {
+        let (app, hit) = search(largeText: true)
+        if !hit.isHittable { app.swipeUp() }
+        capture("Search for high harbor tone")
+        tap(hit, in: app)
+        let high = app.buttons["transcript.play.1"]
+        XCTAssertTrue(high.waitForExistence(timeout: 5))
+        XCTAssertTrue(high.label.contains("Play from 0:13"))
+        XCTAssertTrue(high.label.contains("High harbor tone"))
+        capture("Highlighted cue · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        tap(high, in: app)
+        tap(app.buttons["Mini player play or pause"], in: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons["Open player"], in: app)
+        let elapsed = app.staticTexts["Elapsed time"]
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertTrue(["0:13", "0:14", "0:15", "0:16", "0:17"].contains(elapsed.label), elapsed.label)
+        tap(app.buttons["Transcript"], in: app)
+        tap(app.buttons["transcript.play.0"], in: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertTrue(["0:04", "0:05", "0:06", "0:07", "0:08"].contains(elapsed.label), elapsed.label)
+    }
+
+    func testDeleteDownloadBetweenSearchAndTapKeepsQueueAndText() {
+        let (app, hit) = search()
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Remove download"], in: app)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
+        app.buttons["Search"].firstMatch.tap()
+        tap(hit, in: app)
+        XCTAssertTrue(app.staticTexts["Reading only. Audio isn’t downloaded."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["transcript.play.1"].exists)
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        capture("Cached search result after audio removal")
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
+        XCTAssertTrue(app.staticTexts["1 queued"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play Who Owns the Ocean?"].exists)
     }
 }
 

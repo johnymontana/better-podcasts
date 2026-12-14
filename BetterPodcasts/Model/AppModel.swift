@@ -173,6 +173,7 @@ final class AppModel {
             throw CocoaError(.fileNoSuchFile)
         }
         try await transcripts.save(current, language: language)
+        await preparePassages(selected: [episode.id])
         transcriptRevision += 1
     }
 
@@ -237,6 +238,7 @@ final class AppModel {
         do {
             try await repository.prepare()
             search = repository
+            await preparePassages(selected: [])
             do {
                 indexProgress = try await IndexJob(store: store).progress()
             } catch {
@@ -373,6 +375,7 @@ final class AppModel {
         let episode: Episode
         let remaining: [String]?
         var localOnly = false
+        var passage = false
     }
 
     private(set) var pendingStart: PlaybackRequest?
@@ -392,9 +395,42 @@ final class AppModel {
                             from: position, id: request.id, localOnly: localOnly)
     }
 
+    // A cached highlight is never permission to seek. Reopen the saved source
+    // and ask the file service for the current length before handing off.
+    func playPassage(_ episode: Episode, source: Transcript.Source, cue index: Int) async -> Bool {
+        let version = transcriptRevision
+        let session = player.seekSession
+        guard pendingStart == nil, let show = shows[episode.showID],
+              let media = downloads.verifiedMedia(for: episode), source.isAligned(with: media.revision),
+              let duration = await AudioFiles.duration(of: media.url),
+              let document = try? await transcripts?.read(episode.id), document.source == source,
+              document.cues.indices.contains(index), let range = document.cues[index].range,
+              pendingStart == nil, session == player.seekSession, !Task.isCancelled else { return false }
+        let cue = Playback.LocalCue(range: range) { [weak self] in
+            guard let self, version == transcriptRevision,
+                  let current = downloads.verifiedMedia(for: episode) else { return false }
+            return current.url == media.url && source.isAligned(with: current.revision)
+        }
+        guard Playback.LocalCue.fits(range, in: duration), cue.current() else { return false }
+        cancelLatest()
+        dismissPlaybackFailure()
+        let request = PlaybackRequest(episode: episode, remaining: nil, passage: true)
+        pendingStart = request
+        return player.start(episode, show: show, localURL: media.url, from: 0, id: request.id, cue: cue)
+    }
+
     private func handleStart(_ id: UUID, _ result: Playback.StartResult) {
         guard let request = pendingStart, request.id == id else { return }
         pendingStart = nil
+        if request.passage {
+            // Ordinary retry can stream. A passage may only retry via the reader.
+            switch result {
+            case .failed, .missing:
+                error = "Couldn’t play this passage. Check the download and reopen the transcript."
+                return
+            case .started, .cancelled: break
+            }
+        }
         switch result {
         case .started:
             progress(request.episode, position: player.position, duration: player.duration)

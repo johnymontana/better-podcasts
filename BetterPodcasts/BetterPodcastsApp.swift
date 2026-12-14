@@ -123,7 +123,7 @@ extension View {
             EpisodeView(episode: route.item)
         }
         .navigationDestination(for: TranscriptRoute.self) { route in
-            TranscriptReader(episode: route.episode)
+            TranscriptReader(episode: route.episode, match: route.match)
         }
         .navigationDestination(for: SimilarRoute.self) { route in
             SearchView(seed: route.episode)

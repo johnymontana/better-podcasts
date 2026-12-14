@@ -191,13 +191,16 @@ struct SearchRepository: Sendable {
         return page
     }
 
-    static func excerpt(_ text: String, matching term: String) -> String? {
+    static func match(in text: String, term: String) -> Range<String.Index>? {
         let literal = term.trimmingCharacters(in: .punctuationCharacters)
         let words = term.split { !$0.isNumber && !$0.isLetter }
-        guard let match = text.localizedStandardRange(of: term)
+        return text.localizedStandardRange(of: term)
                 ?? text.localizedStandardRange(of: literal)
                 ?? words.lazy.compactMap({ text.localizedStandardRange(of: String($0)) }).first
-        else { return nil }
+    }
+
+    static func excerpt(_ text: String, matching term: String) -> String? {
+        guard let match = match(in: text, term: term) else { return nil }
         let start = text.index(match.lowerBound, offsetBy: -48, limitedBy: text.startIndex) ?? text.startIndex
         let end = text.index(start, offsetBy: 160, limitedBy: text.endIndex) ?? text.endIndex
         return (start > text.startIndex ? "…" : "") + text[start..<end] + (end < text.endIndex ? "…" : "")
@@ -251,26 +254,33 @@ extension SearchRepository {
         return (duration - elapsed) / Double(library.rate)
     }
 
-    // Rank only readable episodes matching the phrase and hard filters. A saved
-    // download flag is a prefilter. Recheck the file after the read transaction
-    // and refill the same window without any vanished files.
+    // Rank only readable episodes matching the phrase and hard filters.
     func ranked(_ query: Query, mode: Ranking = .combined, library: Library,
                 downloads: Downloads, limit: Int = 20) async throws -> [EpisodeHit] {
         let term = query.searchTerm
         let (indexed, _) = Self.literal(term)
         guard limit > 0, term.isEmpty || indexed else { return [] }
-        var stale: Set<String> = []
+        return try await eligible(query, downloads: downloads, episode: { $0.episode }) { scope, tx in
+            try scope.baseline(term, mode: mode, library: library, limit: limit, in: tx)
+        }
+    }
+
+    // Transcript and episode results share the same prefilter and media
+    // recheck. Refill past stale files before returning the requested window.
+    func eligible<Hit: Sendable>(_ query: Query, downloads: Downloads,
+                                 episode: @Sendable @escaping (Hit) -> Episode,
+                                 read: @Sendable @escaping (Scope, Transaction) throws -> [Hit]) async throws -> [Hit] {
+        var stale = Set<String>()
         while true {
             try Task.checkCancellation()
             let hits = try await store.db.read { [stale] tx in
                 let files: Statement = stale.isEmpty ? "" : try "AND NOT e.id IN \(Array(stale))"
-                let scope = try Scope(query, files: files, in: tx)
-                return try scope.baseline(term, mode: mode, library: library, limit: limit, in: tx)
+                return try read(Scope(query, files: files, in: tx), tx)
             }
             try Task.checkCancellation()
             guard query.localOnly else { return hits }
             let missing = await MainActor.run {
-                hits.filter { downloads.verifiedMedia(for: $0.episode) == nil }.map(\.id)
+                hits.map(episode).filter { downloads.verifiedMedia(for: $0) == nil }.map(\.id)
             }
             if missing.isEmpty { return hits }
             stale.formUnion(missing)

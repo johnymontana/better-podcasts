@@ -38,6 +38,25 @@ extension AppModel {
         return nil
     }
 
+    private var indexPressure: String? {
+        Self.indexPause(playing: player.isPlaying || player.isBuffering,
+                        lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                        thermal: ProcessInfo.processInfo.thermalState)
+    }
+
+    func preparePassages(selected: [String]) async {
+        guard let search, let transcripts else { return }
+        do {
+            try await IndexJob(store: search.store).indexTranscripts(transcripts, selected: selected) {
+                await self.indexPressure != nil
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            indexMessage = "Couldn’t index saved transcripts. Check storage and prepare again."
+        }
+    }
+
     // A new request uses the same trip preview as audio. Resume retains its
     // saved selection even if the listener opens a different playlist.
     @discardableResult
@@ -48,6 +67,8 @@ extension AppModel {
         let work = Task {
             defer { if !indexStopping { indexWork = nil } }
             do {
+                await preparePassages(selected: selected?.map(\.id) ?? [])
+                try Task.checkCancellation()
                 if let selected {
                     let verified = verifiedEpisodes.map(\.id)
                     let manual = verified.filter { downloads.manifest[$0]?.pins.contains(.manual) == true }
@@ -76,9 +97,7 @@ extension AppModel {
     func runIndex(_ stage: any IndexStage) async throws {
         while let progress = indexProgress, !progress.complete, !progress.stopped {
             try Task.checkCancellation()
-            if let pressure = Self.indexPause(playing: player.isPlaying || player.isBuffering,
-                                              lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                                              thermal: ProcessInfo.processInfo.thermalState) {
+            if let pressure = indexPressure {
                 indexMessage = pressure
                 return
             }

@@ -134,7 +134,7 @@ struct SearchView: View {
                       episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(app.snapshot?.id).id(app.feedRevision)
-            .id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
+            .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
     }
 
     private var topics: some View {
@@ -249,6 +249,7 @@ private struct SearchResults: View {
     @State private var request = 0
     @State private var hasMore = false
     @State private var size = 20
+    @State private var passages: [SearchRepository.PassageHit] = []
     @State private var page = SearchRepository.Page()
     @State private var loading = true
     @State private var failed = false
@@ -300,6 +301,27 @@ private struct SearchResults: View {
                     }
                 }
             }
+            if !passages.isEmpty {
+                heading("Transcripts")
+                ForEach(passages) { hit in
+                    let local = app.downloads.verifiedMedia(for: hit.episode) != nil
+                    if local || !query.localOnly {
+                        NavigationLink(value: TranscriptRoute(episode: hit.episode, match: hit.match)) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label(hit.episode.title, systemImage: "text.alignleft")
+                                    .font(.headline).foregroundStyle(Color.lagoon)
+                                Text(verbatim: hit.snippet).font(.body).lineSpacing(3)
+                                Text(local ? "Audio on this device" : "Text only")
+                                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 17))
+                        }
+                        .multilineTextAlignment(.leading).buttonStyle(.plain)
+                        .accessibilityIdentifier("passage." + hit.id)
+                    }
+                }
+            }
             if !page.comments.isEmpty, app.discussion != nil {
                 heading("Discussion matches")
                 ForEach(page.comments) { hit in
@@ -325,10 +347,10 @@ private struct SearchResults: View {
                 ProgressView(app.search == nil ? "Preparing search…" : "Searching…")
             } else if page.next != nil || hasMore {
                 Button("More results") {
-                    if episodeOnly { size += 20 }
+                    size += 20
                     reload()
                 }.frame(minHeight: 44)
-            } else if !hasGuests && matches.isEmpty && page.episodes.isEmpty && page.comments.isEmpty {
+            } else if !hasGuests && matches.isEmpty && page.episodes.isEmpty && passages.isEmpty && page.comments.isEmpty {
                 ContentUnavailableView {
                     Label("No matches", systemImage: "magnifyingglass")
                 } description: {
@@ -345,13 +367,22 @@ private struct SearchResults: View {
             guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
             do {
                 if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+                let found = try await repository.passages(query, library: app.library, downloads: app.downloads,
+                                                          using: app.embeddings, limit: size + 1)
+                try Task.checkCancellation()
+                passages = Array(found.prefix(size))
+                hasMore = found.count > size
                 if episodeOnly {
                     let hits = try await ranking.run(query) { bounded in
                         try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
                     }
                     try Task.checkCancellation()
                     page.episodes = Array(hits.prefix(size))
-                    hasMore = hits.count > size
+                    hasMore = hasMore || hits.count > size
+                    loading = false
+                    return
+                }
+                if page.next == nil && size > 20 {
                     loading = false
                     return
                 }

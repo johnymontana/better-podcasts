@@ -4,7 +4,7 @@ import Relate
 
 struct IndexProgress: Decodable, Equatable, Sendable {
     enum Stage: String, Decodable, Sendable {
-        case reclaim, notes, compact, ready, embeddings, speech
+        case reclaim, transcripts, notes, compact, ready, embeddings, speech
     }
 
     let revision: String
@@ -15,6 +15,7 @@ struct IndexProgress: Decodable, Equatable, Sendable {
     var stopped: Bool
     var vectorCursor: Int?
     let vectorTotal: Int?
+    var transcriptCount: Int?
     var space: String?
     var complete: Bool { stage == .ready }
 }
@@ -58,7 +59,7 @@ struct IndexJob: IndexStage {
 
     // Project only the cursor, never all 10,000 source IDs on each batch.
     private static let fields: Statement = """
-        j{.revision, .stage, .attempts, .cursor, .total, .stopped, .vectorCursor, .vectorTotal, .space} AS progress
+        j{.revision, .stage, .attempts, .cursor, .total, .stopped, .vectorCursor, .vectorTotal, .transcriptCount, .space} AS progress
         """
 
     private static func progress(in tx: Transaction) throws -> IndexProgress? {
@@ -90,13 +91,21 @@ struct IndexJob: IndexStage {
                 """)
             let ids = try rows.map { try $0.get("id", as: String.self) }
             let topics = embeddings == nil ? [] : store.taxonomy.topics.prefix(available - ids.count).map(\.id)
-            let vectorTotal: Int? = embeddings == nil ? nil : ids.count + topics.count
+            let passages: [String] = embeddings == nil ? [] : try tx.run("""
+                MATCH (e:Episode)-[:HAS_PASSAGE]->(d:Passage)
+                WHERE \(SearchRepository.isPublishedTranscript)
+                RETURN d.id AS id, d.ordinal AS ordinal,
+                       CASE WHEN e.id IN \(selected) THEN 0 WHEN e.downloaded = true THEN 1 ELSE 2 END AS priority
+                ORDER BY priority, ordinal, id LIMIT \(reserved)
+                """).map { try $0.get("id") }
+            let vectorTotal: Int? = embeddings == nil ? nil : ids.count + passages.count + topics.count
             return try tx.run("""
                 MATCH (s:Player) MERGE (j:IndexJob {kind:'notes'})
                 SET j.ids = \(ids), j.total = \(ids.count), j.revision = \(UUID().uuidString),
                     j.cursor = 0, j.stage = 'reclaim', j.attempts = 1, j.stopped = false,
                     j.catalog = s.catalog, j.seed = s.seed, j.feed = s.feedRevision,
                     j.taxonomy = s.taxonomy, j.topics = \(topics), j.space = null,
+                    j.passages = \(passages), j.transcriptCount = \(passages.count),
                     j.vectorCursor = \(vectorTotal.map { _ in 0 }), j.vectorTotal = \(vectorTotal)
                 RETURN \(Self.fields)
                 """).single().decode(IndexProgress.self, column: "progress")
@@ -178,7 +187,8 @@ struct IndexJob: IndexStage {
                 let removed = try tx.run("""
                     MATCH (j:IndexJob {kind:'notes'}), (v:EnglishVector)
                     WHERE j.vectorTotal IS NULL OR NOT (v.sourceID IN j.ids AND v.kind = 'notes'
-                        OR v.sourceID IN j.topics AND v.kind = 'topic')
+                        OR v.sourceID IN j.topics AND v.kind = 'topic'
+                        OR v.kind = 'transcript' AND v.id IN coalesce(j.passages,[]))
                     WITH v LIMIT \(batchSize) DELETE v RETURN 1 AS deleted
                     """)
                 try tx.run("MATCH (s:Player) REMOVE s.embeddingRevision, s.embeddingSpace")

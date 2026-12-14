@@ -17,6 +17,7 @@ extension Color {
     static let mutedInk = pair(0x536564, 0xAAC5C4)
     static let lagoon = pair(0x006C66, 0x6EDACB)
     static let seaGlass = pair(0xD8F1E9, 0x173F43)
+    static let sun = pair(0xFFBD60, 0xFFD38C)
     static let coral = pair(0xC5452D, 0xFF9376)
     static let action = Color(uiColor: UIColor(rgb: 0x006861))
 }

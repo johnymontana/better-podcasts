@@ -81,12 +81,23 @@ final class Playback {
         case failed(String)
     }
 
+    struct LocalCue {
+        let range: Range<Int>
+        let current: @MainActor () -> Bool
+
+        static func fits(_ range: Range<Int>?, in duration: Double?) -> Bool {
+            guard let range, let duration, duration.isFinite, range.lowerBound >= 0, !range.isEmpty else { return false }
+            return Double(range.upperBound) <= duration * 1000
+        }
+    }
+
     private struct Attempt {
         let id: UUID
         let episode: Episode
         let show: Podcast
         let localURL: URL?
         let from: Double
+        let cue: LocalCue?
         let previous: AVPlayerItem?
         var wasPlaying: Bool
         var armed = false
@@ -99,7 +110,8 @@ final class Playback {
 
     @discardableResult
     func start(_ episode: Episode, show: Podcast, localURL: URL?, from: Double,
-               autoplay: Bool = true, id: UUID = UUID(), localOnly: Bool = false) -> Bool {
+               autoplay: Bool = true, id: UUID = UUID(), localOnly: Bool = false,
+               cue: LocalCue? = nil) -> Bool {
         cancelStart()
         let length = episode.duration.isFinite ? max(0, episode.duration) : 0
         let offset = from.isFinite && (length == 0 || from < length) ? max(0, from) : 0
@@ -120,6 +132,10 @@ final class Playback {
         }
 
         let source = availableFile(localURL)
+        if let cue, source == nil || !cue.current() {
+            onStart?(id, .missing)
+            return false
+        }
         guard source != nil || services.policy.allowsNetwork else {
             onStart?(id, .missing)
             return false
@@ -143,7 +159,8 @@ final class Playback {
         }
 
         // Keep the current metadata and the old item until the candidate actually plays.
-        attempt = Attempt(id: id, episode: episode, show: show, localURL: source, from: offset,
+        attempt = Attempt(id: id, episode: episode, show: show, localURL: source,
+                          from: cue.map { Double($0.range.lowerBound) / 1000 } ?? offset, cue: cue,
                           previous: player.currentItem, wasPlaying: isPlaying)
         resumeAfterInterruption = false
         unload()
@@ -190,6 +207,10 @@ final class Playback {
         guard let pending = attempt, pending.armed, pendingSeek == nil,
               let item = currentItem(matching: pending.id), item.status == .readyToPlay,
               player.timeControlStatus == .playing else { return }
+        if let cue = pending.cue, !cue.current() {
+            cancelStart()
+            return
+        }
         if let old = episode, pending.wasPlaying, !completed {
             onProgress?(old, position, duration)
         }
@@ -326,6 +347,10 @@ final class Playback {
     }
 
     private func armStart() {
+        if let cue = attempt?.cue, !cue.current() {
+            cancelStart()
+            return
+        }
         attempt?.armed = true
         player.rate = rate
         updateNowPlaying()
@@ -413,6 +438,10 @@ final class Playback {
                     self.fail(item.error?.localizedDescription)
                 } else if item.status == .readyToPlay, let pending = self.attempt,
                           !pending.armed, self.pendingSeek == nil {
+                    if let cue = pending.cue, !cue.current() || !LocalCue.fits(cue.range, in: item.duration.seconds) {
+                        self.cancelStart()
+                        return
+                    }
                     if pending.from > 0 { self.applyPosition(pending.from) }
                     else { self.armStart() }
                 }
