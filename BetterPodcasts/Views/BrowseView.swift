@@ -306,40 +306,6 @@ private struct SettingsView: View {
     }
 }
 
-struct SearchView: View {
-    @Environment(AppModel.self) private var app
-    @State private var query = ""
-
-    private var matches: [Podcast] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return app.catalog.filter {
-            term.isEmpty || $0.title.localizedStandardContains(term) || $0.author.localizedStandardContains(term)
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PostcardTitle(title: "Search")
-                SearchField(text: $query, prompt: "Shows or creators")
-                let shows = matches
-                if shows.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                } else {
-                    LazyVStack(spacing: 16) {
-                        ForEach(shows) { ShowLink(show: $0) }
-                    }
-                }
-            }
-            .padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .foregroundStyle(Color.ink)
-        .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
 struct ShowLink: View {
     let show: Podcast
     @Environment(AppModel.self) private var app

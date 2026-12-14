@@ -1,9 +1,19 @@
 import Foundation
+import Observation
 import Relate
 
 struct DiscussionRepository: Sendable {
     let store: LibraryStore
     static let story = 50876124
+
+    // Shared by readers of this library. Invalidate visible and cached
+    // excerpts at publication, before older revisions are purged.
+    @MainActor @Observable
+    final class Publication {
+        private(set) var revision: String?
+        nonisolated init() {}
+        func publish(_ revision: String) { self.revision = revision }
+    }
 
     struct Post: Codable, Identifiable, Sendable {
         enum State: String, Codable { case present, deleted, unavailable }
@@ -67,7 +77,7 @@ struct DiscussionRepository: Sendable {
         guard (1...256).contains(limit), seed.story == Self.story, seed.posts.first?.id == seed.story,
               !seed.revision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         let revision = seed.revision
-        return try await store.db.write { tx in
+        let published = try await store.db.write { tx in
             guard let row = try tx.run("""
                 MATCH (s:Player)
                 MERGE (d:Discussion:DiscussionData {revision: \(revision)})
@@ -119,7 +129,7 @@ struct DiscussionRepository: Sendable {
                           (p:Podcast {id: item.show})
                     WHERE p.catalog = s.catalog
                     MERGE (n)-[m:MENTIONS]->(p)
-                    SET m += item, n.context = coalesce(n.context, item.context)
+                    SET m += item
                     """)
             }
             if end > referenceStart {
@@ -143,6 +153,8 @@ struct DiscussionRepository: Sendable {
             }
             return end == total
         }
+        if published { await store.discussionPublication.publish(revision) }
+        return published
     }
 
     func importSeed(_ seed: Seed, batchSize: Int = 64) async throws {
@@ -225,7 +237,8 @@ struct DiscussionRepository: Sendable {
                     <-[:PUBLISHED]-(p:Podcast {id: \(show.id)})
                 WHERE n.revision = s.discussion AND p.catalog = s.catalog
                   AND \(EpisodeRepository.isReadable)
-                RETURN n.id AS id, n.context AS context ORDER BY n.id LIMIT 1
+                OPTIONAL MATCH (n)-[m:MENTIONS]->(p)
+                RETURN n.id AS id, m.context AS context ORDER BY n.id LIMIT 1
                 """).first {
                 return try Source(id: row.get("id"), context: row.get("context"), isEpisode: true)
             }
@@ -260,8 +273,13 @@ struct DiscussionRepository: Sendable {
                   AND \(EpisodeRepository.isReadable)
                 RETURN \(EpisodeRepository.metadata) AS entry ORDER BY e.id LIMIT 100
                 """)
-            return try Thread(post: row.decode(Post.self, column: "n"),
-                              mentions: mentions.map { try $0.decode(Mention.self, column: "m") },
+            let active = try mentions.map { try $0.decode(Mention.self, column: "m") }
+            var post = try row.decode(Post.self, column: "n")
+            // Every searchable excerpt must be visible here. Ignore any copy
+            // on older Post nodes that may now belong to a retired show.
+            let contexts = active.compactMap(\.context)
+            post.context = contexts.isEmpty ? nil : contexts.joined(separator: "\n\n")
+            return try Thread(post: post, mentions: active,
                               episodes: episodes.map { try $0.decode(Episode.self, column: "entry") })
         }
     }
@@ -270,8 +288,15 @@ struct DiscussionRepository: Sendable {
         let rows = try await store.db.read("""
             MATCH (s:Player), (n:Post)-[:REPLY_TO]->(:Post {id: \(id)})
             WHERE n.revision = s.discussion AND n.ordinal > \(ordinal)
-            RETURN n ORDER BY n.ordinal LIMIT \(min(100, max(1, limit)))
+            WITH n, s ORDER BY n.ordinal LIMIT \(min(100, max(1, limit)))
+            OPTIONAL MATCH (n)-[m:MENTIONS]->(p:Podcast) WHERE p.catalog = s.catalog
+            WITH n, m ORDER BY m.start, p.id
+            RETURN n, head(collect(m.context)) AS excerpt ORDER BY n.ordinal
             """)
-        return try rows.map { try $0.decode(Post.self, column: "n") }
+        return try rows.map {
+            var post = try $0.decode(Post.self, column: "n")
+            post.context = try $0.get("excerpt")
+            return post
+        }
     }
 }

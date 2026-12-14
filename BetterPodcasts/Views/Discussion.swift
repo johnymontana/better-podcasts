@@ -9,6 +9,7 @@ struct DiscussionSource: View {
     let show: Podcast
     var episodeID: String?
     @State private var source: DiscussionRepository.Source?
+    @State private var revision: String?
     @State private var failed = false
 
     var body: some View {
@@ -20,7 +21,7 @@ struct DiscussionSource: View {
                         else { await load() }
                     }
                 }
-            } else if let source {
+            } else if let source, revision == app.discussionRevision, app.discussion != nil {
                 NavigationLink(value: DiscussionRoute(id: source.id)) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -44,15 +45,18 @@ struct DiscussionSource: View {
                 ProgressView("Preparing discussion…")
             }
         }
-        .task(id: app.discussion == nil ? nil : app.feedRevision ?? "local") { await load() }
+        .task(id: [app.discussionRevision, app.feedRevision]) { await load() }
     }
 
     private func load() async {
         guard let repository = app.discussion else { return }
         failed = false
         do {
+            let current = app.discussionRevision
             let result = try await repository.source(show: show, episodeID: episodeID)
-            if !Task.isCancelled { source = result }
+            guard !Task.isCancelled, current == app.discussionRevision else { return }
+            source = result
+            revision = current
         } catch {
             if !Task.isCancelled { failed = true }
         }

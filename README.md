@@ -33,7 +33,7 @@ The project and shared scheme are included. If you change the target structure, 
 - A failed start keeps the previous episode, your place and Up Next. Choose **Retry** to check the audio again with the same playlist order. **Skip** removes the unavailable item from Up Next and tries the next one. An unplayed attempt stays out of History. See [queue recovery](Docs/MediaDownloads.md#queue-recovery).
 - If audio is missing, choose **Stay offline** to keep your queue and position or **Turn off and download** to reconnect. Turning off Offline mode also resumes pending downloads unless canceled. Press Play to restart a stream. See the [offline checks](Docs/MediaDownloads.md#offline-mode).
 - **Offline** shows transfers and downloaded episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file. The checkmark appears after the audio passes verification. If a file is missing, tap the arrow to download it again.
-- **Search** matches titles and creators in the local catalog. Switching tabs keeps your query and the screen you opened in each tab.
+- **Search** finds shows and creators, cached episode titles, phrases in show notes and approved Hacker News excerpts. Tap a topic to narrow the results. Choose **All topics** or **Clear topic** to reset. Tap a show, episode or comment to open it. **Listing only** means there’s no verified audio on the device. Switching tabs keeps your query and the screen you opened in each tab.
 - Start an episode to show the mini player. Play, pause or skip forward 30 seconds from any tab. Tap the episode title for scrubbing, 15-second rewind, 30-second skip, playback speed, AirPlay, the sleep timer, and the queue. The app restores the last unfinished episode paused.
 
 ## Data and storage
@@ -57,6 +57,8 @@ The [December snapshot](Data/Discussion/README.md) includes the original story a
 On a show, scroll past the episodes to **Also recommended**. A person counts once if they recommended both shows, even in one comment. Tap a show to open it or choose **See who recommended both** and tap an item to read the source offline. The [December snapshot](Data/Discussion/README.md) has no approved endorsements, so this section shows an empty state. The [shared recommendation checks](Docs/CI.md#shared-recommendations) use separate test data.
 
 **Show only** on episode details points to the show's source. **This episode** requires independent verification and a matching local episode. The [discussion decision](Docs/adr/0009-discussion.md) describes publication and withdrawal. See the [offline thread checks](Docs/CI.md#offline-discussion) for reviewed examples using test data.
+
+The [local search index](Docs/adr/0012-local-text-search.md) covers the first 512 characters of each episode title and 4,096 characters of its notes. While it prepares, you can still find shows by name or creator. No model or search service is required. The December snapshot has no approved excerpts to search. An exact show name still links to its source position. See the [Search checks](Docs/CI.md#offline-text-search) for the test library with excerpts.
 
 ## Cached episodes
 

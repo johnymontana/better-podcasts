@@ -187,6 +187,7 @@ extension EpisodeRepository {
                 MERGE (e:Episode {id: item.id})
                 SET e += item, e.published = item.published, e.publisherTags = item.publisherTags,
                     e.seedOwned = false, e.inFeed = true
+                \(SearchRepository.indexEpisode)
                 MERGE (p)-[:PUBLISHED]->(e)
                 RETURN e.id
                 """)
