@@ -1,4 +1,3 @@
-import CryptoKit
 import Relate
 import XCTest
 @testable import BetterPodcasts
@@ -31,7 +30,7 @@ final class EpisodeRepositoryTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         let data = try encoder.encode(Document(captured: day, episodes: episodes))
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let hash = data.sha256Hex
         return try EpisodeRepository.Seed(data: data, expectedHash: hash)
     }
 
@@ -64,6 +63,29 @@ final class EpisodeRepositoryTests: XCTestCase {
         XCTAssertTrue(empty.episodes.isEmpty)
         let (_, library) = try await store.load(catalog: catalog())
         XCTAssertEqual(library, Library())
+    }
+
+    func testRestagingBeforeCleanupPreservesPublishedPage() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog())
+        let repo = EpisodeRepository(store: store)
+        let original = try seed([episode("a"), episode("b")])
+        let replacement = try seed([episode("a", title: "Correction"), episode("c")], day: "2026-12-11")
+        let published = try await repo.importBatch(original, limit: 2)
+        XCTAssertTrue(published)
+        let staged = try await repo.importBatch(replacement, limit: 1)
+        XCTAssertFalse(staged)
+        let page = try await repo.page(showID: show)
+        XCTAssertEqual(page.revision?.id, original.revision)
+        XCTAssertEqual(page.episodes, original.episodes)
+        let visible = try await repo.episode(id: "a")
+        XCTAssertEqual(visible, original.episodes[0])
+
+        let finished = try await repo.importBatch(replacement, limit: 1)
+        XCTAssertTrue(finished)
+        let updated = try await repo.page(showID: show)
+        XCTAssertEqual(updated.revision?.id, replacement.revision)
+        XCTAssertEqual(updated.episodes, replacement.episodes)
     }
 
     func testInterruptedReplacementPreservesEditsAndNeverMixesRevisions() async throws {

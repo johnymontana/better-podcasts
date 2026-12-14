@@ -1,6 +1,12 @@
 import CryptoKit
 import Foundation
 
+extension Data {
+    var sha256Hex: String {
+        SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 struct FeedClient: Sendable {
     #if DEBUG
     var fixtures = AppServices.current.fixtures
@@ -151,8 +157,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
     private func finishItem() {
         guard !item.title.isEmpty, let audio = item.audioURL else { return }
         let key = item.guid.isEmpty ? audio.absoluteString : item.guid
-        let digest = SHA256.hash(data: Data("\(show.id)\u{0}\(key)".utf8))
-        let id = digest.map { String(format: "%02x", $0) }.joined()
+        let id = Data("\(show.id)\u{0}\(key)".utf8).sha256Hex
         guard seen.insert(id).inserted else { return }
         episodes.append(Episode(
             id: id, showID: show.id, title: item.title, summary: item.summary,

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Relate
 
@@ -16,7 +15,7 @@ struct EpisodeRepository: Sendable {
                 let captured: String
                 let episodes: [Episode]
             }
-            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let hash = data.sha256Hex
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .secondsSince1970
             let document = try decoder.decode(Document.self, from: data)
@@ -78,8 +77,8 @@ struct EpisodeRepository: Sendable {
     func importBatch(_ seed: Seed, limit: Int) async throws -> Bool {
         guard (1...256).contains(limit) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
         return try await store.db.write { tx in
-            if let current = try Self.published(tx),
-               current.id == seed.revision || current.captured > seed.captured { return true }
+            let current = try Self.published(tx)
+            if let current, current.id == seed.revision || current.captured > seed.captured { return true }
             guard let state = try tx.run("""
                 MATCH (s:Player) RETURN s.importing AS importing, s.nextOffset AS cursor LIMIT 1
                 """).first else { throw CocoaError(.fileReadCorruptFile) }
@@ -88,6 +87,15 @@ struct EpisodeRepository: Sendable {
             guard (0...seed.episodes.count).contains(offset) else { throw CocoaError(.fileReadCorruptFile) }
             let batch = seed.episodes.dropFirst(offset).prefix(limit)
             let end = offset + batch.count
+            // Publication can precede cleanup. Preserve any published rows whose
+            // staging fields this batch is about to reuse, in the same transaction.
+            if let current {
+                try tx.run("""
+                    UNWIND \(batch.map(\.id)) AS id MATCH (e:Episode {id: id})
+                    WHERE e.pendingSeed = \(current.id)
+                    \(raw: Self.foldPublished)
+                    """)
+            }
             let staged = try tx.run("""
                 UNWIND \(try CypherValue(encoding: Array(batch))) AS item
                 MATCH (p:Podcast {id: item.showID})
@@ -129,9 +137,7 @@ struct EpisodeRepository: Sendable {
         while true {
             let rows = try await store.db.write("""
                 MATCH (e:Episode {pendingSeed: \(revision)}) WITH e LIMIT \(limit)
-                SET e += CASE WHEN e.seedOwned = true THEN \(raw: Self.pending) ELSE {} END,
-                    e.seed = \(revision)
-                REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
+                \(raw: Self.foldPublished)
                 RETURN e.id
                 """)
             if rows.count < limit { return }
@@ -141,6 +147,10 @@ struct EpisodeRepository: Sendable {
     private static let pending = """
         {id:e.id, showID:e.showID, title:e.nextTitle, summary:e.nextSummary, audioURL:e.nextURL,
          published:e.nextPublished, duration:e.nextDuration}
+        """
+    private static let foldPublished = """
+        SET e += CASE WHEN e.seedOwned = true THEN \(pending) ELSE {} END, e.seed = e.pendingSeed
+        REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
         """
     static let metadata = Statement(
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
