@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  tests:
+    name: ${{ matrix.check }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: BetterPodcasts
+            check: BetterPodcasts (network-dependent UI)
+          - scheme: BetterPodcastsDesign
+            check: BetterPodcastsDesign walkthroughs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Print toolchain
+        id: xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun swift --version
+          xcodebuild -version | awk '/^Build version/ {print "build=" $3}' >> "$GITHUB_OUTPUT"
+      - name: Cache pinned Swift packages
+        if: matrix.scheme == 'BetterPodcasts'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tests/SourcePackages
+          key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Run ${{ matrix.scheme }}
+        run: bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests"
+      - name: Report counts, failures and skips
+        if: '!cancelled()'
+        run: |
+          log="$RUNNER_TEMP/tests/${{ matrix.scheme }}.log"
+          if [[ -f "$log" ]]; then
+            cat "$log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save failed test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.scheme }}-failure
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/tests/${{ matrix.scheme }}.log
+            ${{ runner.temp }}/tests/${{ matrix.scheme }}.xcresult
+
+  validation:
+    name: Projects and ADRs
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen 2.46.0 and Relate CLI 1.6.0
+        id: tools
+        run: |
+          python3 --version
+          tools=$(mktemp -d)
+          bash scripts/ci/install-tools.sh "$tools"
+          echo "$tools/xcodegen/bin" >> "$GITHUB_PATH"
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Compare regenerated projects
+        run: bash scripts/ci/check-projects.sh
+      - name: Check ADR vault
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: python3 scripts/check_adrs.py

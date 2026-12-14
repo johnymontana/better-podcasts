@@ -40,6 +40,8 @@ The app uses AVPlayer and the system media controls for playback. A background U
 
 ## Tests
 
+See the [pull request checks](Docs/CI.md) for the default simulator run, pinned tools and local verification commands.
+
 Use **⌘U** to run the parser, Relate persistence, and navigation tests. The UI tests launch with an isolated library. Set the test environment variable `BP_LIVE_TESTS=1` to include the publisher-dependent tests. With an installed iPhone 17 Pro simulator, run the full suite from the project directory using
 
 ```sh
