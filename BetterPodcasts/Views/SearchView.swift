@@ -62,14 +62,21 @@ struct SearchView: View {
                             .frame(minHeight: 44).contentShape(Rectangle())
                         }
                     }
-                    Text("Find a show, creator or phrase in cached episodes, notes and approved discussion excerpts.")
+                    Text("Find a show, creator, guest or phrase in cached episodes, notes and approved discussion excerpts.")
                         .font(.subheadline).foregroundStyle(Color.mutedInk)
                 }
                 let show = questionShow
-                SearchResults(query: $query, term: show?.title ?? term, question: show == nil ? nil : term)
-                    .onDisappear { app.answers.cancel() }
-                    .id(query).id(app.snapshot?.id).id(app.feedRevision)
-                    .id(app.discussionRevision).id(app.search != nil)
+                if !episodeOnly, show == nil, app.library.following.count > 1 {
+                    GuestResults(topicID: query.topicIDs.first) { directory in
+                        let guests = directory?.guests.filter { $0.matches(term) } ?? []
+                        ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
+                            GuestLink(guest: guest, spotlight: term.isEmpty, topicID: query.topicIDs.first)
+                        }
+                        results(hasGuests: !guests.isEmpty)
+                    }
+                } else {
+                    results(show: show)
+                }
             }
             .padding(20).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
@@ -78,6 +85,19 @@ struct SearchView: View {
         .background(Color.sand.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $editing) { EpisodeFilters(query: $query) }
+    }
+
+    private var episodeOnly: Bool {
+        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil
+            || query.topicIDs.count > 1 || (term.isEmpty && !query.topicIDs.isEmpty)
+    }
+
+    private func results(show: Podcast? = nil, hasGuests: Bool = false) -> some View {
+        SearchResults(query: $query, term: show?.title ?? term, question: show == nil ? nil : term,
+                      episodeOnly: episodeOnly, hasGuests: hasGuests)
+            .onDisappear { app.answers.cancel() }
+            .id(query).id(app.snapshot?.id).id(app.feedRevision)
+            .id(app.discussionRevision).id(app.search != nil)
     }
 
     private var topics: some View {
@@ -186,10 +206,8 @@ private struct SearchResults: View {
     let term: String
     let question: String?
     private var topicID: String? { query.topicIDs.first }
-    private var episodeOnly: Bool {
-        query.localOnly || query.unfinished || query.maxMinutes != nil || query.seedShowID != nil
-            || query.topicIDs.count > 1 || (term.isEmpty && topicID != nil)
-    }
+    let episodeOnly: Bool
+    let hasGuests: Bool
     @State private var request = 0
     @State private var hasMore = false
     @State private var size = 20
@@ -265,7 +283,7 @@ private struct SearchResults: View {
                     if episodeOnly { size += 20 }
                     reload()
                 }.frame(minHeight: 44)
-            } else if matches.isEmpty && page.episodes.isEmpty && page.comments.isEmpty {
+            } else if !hasGuests && matches.isEmpty && page.episodes.isEmpty && page.comments.isEmpty {
                 ContentUnavailableView {
                     Label("No matches", systemImage: "magnifyingglass")
                 } description: {

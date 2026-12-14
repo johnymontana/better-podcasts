@@ -11,7 +11,7 @@ final class FixtureServices: Sendable {
     }
 
     enum Response: Sendable {
-        case normal, topics, malformed, slow(Duration), offline
+        case normal, topics, guests, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
@@ -60,6 +60,7 @@ final class FixtureServices: Sendable {
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)
+        case .guests: return try Data(contentsOf: file(name + "Guests", "xml"))
         case .topics where name == "FixtureRSS": return try Data(contentsOf: file("FixtureTopics", "xml"))
         case .normal, .topics: break
         }
