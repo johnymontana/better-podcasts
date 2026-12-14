@@ -20,7 +20,7 @@ struct DiscoverScreen: View {
             let artHeight: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    header(height: artHeight, inset: inset, wide: wide)
+                    CoastHeader(settings: $settings, height: artHeight, inset: inset, wide: wide)
                     HStack {
                         Text("From Hacker News").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                         Spacer()
@@ -86,38 +86,6 @@ struct DiscoverScreen: View {
         }
     }
 
-    private func header(height: CGFloat, inset: CGFloat, wide: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            CoastArt()
-                .overlay(alignment: .top) {
-                    LinearGradient(colors: [Color.seaGlass.opacity(0.9), Color.seaGlass.opacity(0.64), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 63).allowsHitTesting(false)
-                }
-            VStack(alignment: .leading, spacing: -7) {
-                Text("Better")
-                Text("Podcasts").italic()
-            }
-            .font(.system(size: wide ? 64 : 46, weight: .bold, design: .serif))
-            .tracking(-1.6)
-            .foregroundStyle(Color.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: wide ? 320 : height * 0.72, alignment: .leading)
-            .padding(.leading, inset)
-            .padding(.top, height * 0.256)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Better Podcasts")
-            .accessibilityAddTraits(.isHeader)
-        }
-        .frame(height: height)
-        .overlay(alignment: .topTrailing) {
-            Button { settings = true } label: {
-                Image(systemName: "gearshape").font(.title3.weight(.medium))
-                    .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
-            }.buttonStyle(.plain).accessibilityLabel("Settings")
-                .padding(.trailing, inset).padding(.top, wide ? 86 : 67)
-        }
-    }
 }
 
 private struct ShowTile: View {

@@ -2,6 +2,8 @@ import XCTest
 
 @MainActor
 private extension XCTestCase {
+    var ferry: String { "episode.7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11" }
+
     func start(live: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -24,8 +26,10 @@ private extension XCTestCase {
 final class NavigationTests: XCTestCase {
     func testBrowseFollowAndMakePlaylist() {
         let app = start()
-        app.buttons["History"].tap()
-        XCTAssertFalse(app.staticTexts["Acquired"].isHittable)
+        app.buttons["See all shows"].tap()
+        app.buttons["Filter shows, All topics"].tap()
+        app.buttons["Arts"].tap()
+        XCTAssertFalse(app.buttons["show.1050462261"].exists)
         app.buttons["Search"].firstMatch.tap()
         app.textFields["Shows or creators"].tap()
         app.textFields["Shows or creators"].typeText("Roman Mars")
@@ -61,7 +65,7 @@ final class NavigationTests: XCTestCase {
     private func exercisePlaylist(live: Bool) {
         let app = start(live: live)
         XCTAssertFalse(app.buttons["Open player"].exists)
-        let acquired = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Acquired'")).firstMatch
+        let acquired = app.buttons["show.1050462261"]
         acquired.tap()
         let options = app.buttons["Episode options"].firstMatch
         guard options.waitForExistence(timeout: live ? 45 : 5) else {
@@ -147,7 +151,7 @@ final class PostcardShellTests: XCTestCase {
             XCTAssertTrue(app.buttons[tab].firstMatch.isHittable)
         }
         XCTAssertFalse(app.buttons["Open player"].exists)
-        XCTAssertTrue(app.buttons["Sort and layout"].isHittable)
+        XCTAssertTrue(app.buttons["See all shows"].isHittable)
         capture("Discover")
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
@@ -160,7 +164,7 @@ final class PostcardShellTests: XCTestCase {
 
     func testTabHistoryAndPlayer() {
         let app = start()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Acquired'")).firstMatch.tap()
+        app.buttons["show.1050462261"].tap()
         app.buttons["Download episode"].tap()
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         app.buttons["Library"].firstMatch.tap()
@@ -169,7 +173,7 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.buttons["New Playlist"].waitForExistence(timeout: 5))
         app.buttons["Offline"].firstMatch.tap()
         capture("Offline")
-        app.buttons["Acquired, Morning ferry"].tap()
+        app.buttons[ferry].tap()
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
 
         app.buttons["Search"].firstMatch.tap()
@@ -218,5 +222,127 @@ final class PostcardShellTests: XCTestCase {
         field.typeText("\n")
         XCTAssertTrue(mini.isHittable)
         capture("Search with paused player")
+    }
+}
+
+@MainActor
+final class DiscoverJourneyTests: XCTestCase {
+
+    private func openDiscover(largeText: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_MODE": "fixtures",
+            "BP_TEST_LIBRARY": UUID().uuidString,
+            "BP_TEST_FEED": "offline"
+        ]
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        // At accessibility sizes a lazy row may not exist until its page scrolls.
+        for _ in 0..<3 {
+            if element.waitForExistence(timeout: 2), element.isHittable {
+                element.tap()
+                return
+            }
+            app.swipeUp()
+        }
+        XCTFail("Could not reach \(element)")
+    }
+
+    func testFilterAndOpenEveryShowOffline() {
+        let app = openDiscover()
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+        capture("Discover")
+        app.buttons["Filter episodes, All topics"].tap()
+        app.buttons["Arts"].tap()
+        XCTAssertTrue(app.staticTexts["No episodes match"].waitForExistence(timeout: 5))
+        tap(app.buttons["Show all episodes"], in: app)
+        XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+        app.buttons["See all shows"].tap()
+        XCTAssertTrue(app.buttons["Sort and layout"].isHittable)
+        for show in ["394775318", "1050462261"] {
+            tap(app.buttons["show." + show], in: app)
+            XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+            if show == "394775318" {
+                XCTAssertTrue(app.staticTexts["No cached episodes"].exists)
+            } else {
+                app.buttons["Try again"].tap()
+                XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].exists)
+                XCTAssertFalse(app.buttons["Remove download"].exists)
+                XCTAssertTrue(app.buttons[ferry].exists)
+            }
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    func testSameEpisodeThroughGridAndDiscoverAfterRelaunch() {
+        let app = openDiscover()
+        app.buttons["See all shows"].tap()
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Follow"], in: app)
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.staticTexts["Not downloaded"].waitForExistence(timeout: 5))
+        app.buttons["Save Episode"].tap()
+        app.buttons["Episode options"].tap()
+        app.buttons["Play Next"].tap()
+        capture("Episode detail")
+        for _ in 0..<3 { app.navigationBars.buttons.firstMatch.tap() }
+        tap(app.buttons["Episode options"], in: app)
+        XCTAssertTrue(app.buttons["Remove from Saved"].exists)
+        XCTAssertTrue(app.buttons["Remove from Queue"].exists)
+        app.buttons["Mark Played"].tap()
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Acquired'")).firstMatch.exists)
+        for section in ["Up Next", "Saved"] {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", section)).firstMatch.tap()
+            XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+
+        app.terminate()
+        app.launch()
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.buttons["Remove from Saved"].waitForExistence(timeout: 5))
+        app.buttons["Episode options"].tap()
+        XCTAssertTrue(app.buttons["Mark Unplayed"].exists)
+        app.buttons["Remove from Queue"].tap()
+        app.buttons["Remove from Saved"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons["Episode options"], in: app)
+        XCTAssertTrue(app.buttons["Save Episode"].exists)
+        XCTAssertTrue(app.buttons["Play Last"].exists)
+        app.buttons["Mark Unplayed"].tap()
+
+        app.terminate()
+        app.launch()
+        tap(app.buttons["show.1050462261"], in: app)
+        XCTAssertTrue(app.buttons["Following"].waitForExistence(timeout: 5))
+        tap(app.buttons["Episode options"], in: app)
+        XCTAssertTrue(app.buttons["Save Episode"].exists)
+        XCTAssertTrue(app.buttons["Mark Played"].exists)
+        XCTAssertTrue(app.buttons["Play Next"].exists)
+    }
+
+    func testLargeTextDetails() {
+        let app = openDiscover(largeText: true)
+        capture("Discover at accessibility large")
+        app.buttons["See all shows"].tap()
+        tap(app.buttons["show.1050462261"], in: app)
+        XCTAssertTrue(app.buttons["Follow"].waitForExistence(timeout: 5))
+        capture("Show at accessibility large")
+        tap(app.buttons[ferry], in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+        capture("Episode at accessibility large")
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Downloaded"].exists)
     }
 }

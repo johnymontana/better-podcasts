@@ -114,8 +114,8 @@ There is no sample playback on a new install.
 Repeat on physical iPhone and iPad for the [flight test](https://github.com/johnymontana/better-podcasts/issues/18),
 including iOS 17 and 26. Record the device, OS, build, connectivity and any defects.
 
-1. **D1** — From Discover check the version and show count in Settings. Change
-   sort and layout, open a show, follow it and download an episode.
+1. **D1** — From Discover check the version and show count in Settings. Open
+   See all, change sort and layout, open a show, follow it and download an episode.
 2. **L1, L2** — Start that episode. Open Library → Playlists, edit a list,
    then find the file in Offline. In Airplane Mode check playback from that file.
 3. **D3** — Search by creator. Open a result and switch tabs. Return to the
@@ -126,6 +126,30 @@ including iOS 17 and 26. Record the device, OS, build, connectivity and any defe
    iOS 17 safe-area inset and iOS 26 accessory. Listen for episode and show names,
    Play or Pause and Forward 30 seconds. Confirm playback changes without a cover
    animation, and verify the paused position after relaunch.
+
+## Discover and details
+
+Run [1I](https://github.com/johnymontana/better-podcasts/issues/36) on iPhone and iPad.
+Compare [Discover](../DesignSpike/Previews/home.png), [show](../DesignSpike/Previews/show.png)
+and [episode](../DesignSpike/Previews/episode.png) with the Postcard mock in both appearances
+and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
+`BP_TEST_MODE=fixtures` and `BP_TEST_FEED=offline`. Reuse the UUID across relaunches.
+
+1. **D1** — Choose Arts under New episodes. Clear the empty result and find Morning ferry.
+   Open See all. Check both shows, including the empty 99% Invisible feed. Follow Acquired,
+   retry its failed refresh and confirm the snapshot date remains visible.
+2. **L1** — Save Morning ferry from its detail and choose Play Next. Return to Discover
+   and mark that same episode played using the ellipsis. Check Library for the follow,
+   Saved and Up Next. Relaunch, remove it from Saved and the queue, mark it unplayed and
+   check both routes again. A partly played episode should offer Resume and show time left.
+3. **L2** — On the episode detail check Not downloaded, download the fixture, then
+   check Downloaded and remove the file. The listing stays available. Repeat on a
+   disconnected device with previously downloaded audio under [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+4. On a Debug install with the dated starter candidate in Airplane Mode, compare
+   See all with the active catalog count in Settings. Page across several shows,
+   check that dates descend, and find a listing with Duration unknown. With VoiceOver
+   and Reduce Motion, verify that titles, controls and statuses remain reachable
+   without a decorative transition. Record device, OS, snapshot date and any clipping.
 
 ## Live publishers
 

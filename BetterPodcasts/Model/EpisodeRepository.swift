@@ -45,9 +45,15 @@ struct EpisodeRepository: Sendable {
         let captured: String
     }
 
-    struct Cursor: Sendable {
+    enum Scope: Equatable, Sendable {
+        case show(String)
+        case discover(category: String?)
+    }
+
+    struct Cursor: Sendable, Equatable {
         let revision: String
-        let showID: String
+        let scope: Scope
+        let catalog: String?
         let published: Date?
         let id: String
     }
@@ -157,15 +163,35 @@ struct EpisodeRepository: Sendable {
     )
 
     func page(showID: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await page(scope: .show(showID), after: after, limit: limit)
+    }
+
+    func discover(category: String? = nil, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await page(scope: .discover(category: category), after: after, limit: limit)
+    }
+
+    private func page(scope: Scope, after: Cursor?, limit: Int) async throws -> Page {
         try await store.db.read { tx in
             let revision = try Self.published(tx)
-            if let after, after.revision != revision?.id || after.showID != showID { throw ExpiredCursor() }
+            let catalog: String?
+            let filter: Statement
+            switch scope {
+            case .show(let id):
+                catalog = nil
+                filter = try "p.id = \(id)"
+            case .discover(let category):
+                catalog = try tx.run("MATCH (s:Player) RETURN s.catalog AS id LIMIT 1").first?.get("id")
+                filter = try "p.catalog = s.catalog AND (\(category == nil) OR p.category = \(category ?? ""))"
+            }
+            if let after, after.revision != revision?.id || after.scope != scope || after.catalog != catalog {
+                throw ExpiredCursor()
+            }
             guard let revision else { return Page(revision: nil, episodes: [], next: nil) }
             let size = min(100, max(1, limit))
             let date = after?.published ?? .distantPast
             let rows = try tx.run("""
-                MATCH (s:Player), (:Podcast {id: \(showID)})-[:PUBLISHED]->(e:Episode)
-                WHERE e.seed = s.seed OR e.pendingSeed = s.seed
+                MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                WHERE \(filter) AND (e.seed = s.seed OR e.pendingSeed = s.seed)
                 WITH \(Self.metadata) AS entry
                 WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
                 WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
@@ -174,7 +200,8 @@ struct EpisodeRepository: Sendable {
             let episodes = try rows.prefix(size).map { try $0.decode(Episode.self, column: "entry") }
             var next: Cursor?
             if rows.count > size, let last = episodes.last {
-                next = Cursor(revision: revision.id, showID: showID, published: last.published, id: last.id)
+                next = Cursor(revision: revision.id, scope: scope, catalog: catalog,
+                              published: last.published, id: last.id)
             }
             return Page(revision: revision, episodes: episodes, next: next)
         }

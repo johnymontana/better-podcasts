@@ -18,6 +18,7 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: Shared/CoastArt.swift
       - path: BetterPodcasts
         excludes: [Info.plist]
       - path: StarterCatalog/StarterCatalog.json

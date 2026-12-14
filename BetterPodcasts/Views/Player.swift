@@ -111,8 +111,7 @@ struct PlayerView: View {
                 }
                 .onChange(of: episode.id) { scrub = nil }
                 .navigationDestination(isPresented: $queue) { PlaylistView(id: app.library.queue.id) }
-                .navigationDestination(for: Episode.self) { EpisodeView(episode: $0) }
-                .navigationDestination(for: Podcast.self) { ShowView(show: $0) }
+                .catalogDestinations(app)
             }
         }
         .presentationDragIndicator(.visible)

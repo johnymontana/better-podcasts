@@ -69,8 +69,7 @@ struct RootView: View {
     private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             content()
-                .navigationDestination(for: Podcast.self) { ShowView(show: $0) }
-                .navigationDestination(for: Episode.self) { EpisodeView(episode: $0) }
+                .catalogDestinations(app)
         }
         // Inset the selected stack so the player sits above the system tab bar.
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -82,7 +81,27 @@ struct RootView: View {
     }
 }
 
+// A publisher can change every field of a listing without changing its destination.
+// Carry the value for a freshly checked feed whose rows are not yet persisted.
+struct DetailRoute<Item: Identifiable>: Hashable {
+    let item: Item
+
+    init(_ item: Item) { self.item = item }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.item.id == rhs.item.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(item.id) }
+}
+
 extension View {
+    func catalogDestinations(_ app: AppModel) -> some View {
+        navigationDestination(for: DetailRoute<Podcast>.self) { route in
+            ShowView(show: app.shows[route.item.id] ?? route.item)
+        }
+        .navigationDestination(for: DetailRoute<Episode>.self) { route in
+            EpisodeView(episode: route.item)
+        }
+    }
+
     func errorAlert(_ app: AppModel) -> some View {
         alert("Better Podcasts", isPresented: Binding(
             get: { app.error != nil }, set: { if !$0 { app.error = nil } })
