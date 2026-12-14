@@ -43,6 +43,7 @@ struct EpisodeRepository: Sendable {
     struct Revision: Sendable, Equatable {
         let id: String
         let captured: String
+        var checked: Date?
     }
 
     enum Scope: Equatable, Sendable {
@@ -117,7 +118,7 @@ struct EpisodeRepository: Sendable {
             if end == seed.episodes.count {
                 try tx.run("""
                     MATCH (s:Player) SET s.seed = \(seed.revision), s.captured = \(seed.captured)
-                    REMOVE s.importing, s.nextOffset
+                    REMOVE s.importing, s.nextOffset, s.feedRevision, s.listingDate
                     """)
                 return true
             }
@@ -158,6 +159,9 @@ struct EpisodeRepository: Sendable {
         SET e += CASE WHEN e.seedOwned = true THEN \(pending) ELSE {} END, e.seed = e.pendingSeed
         REMOVE e.pendingSeed, e.nextTitle, e.nextSummary, e.nextURL, e.nextPublished, e.nextDuration
         """
+    static let isListed = Statement(
+        "(e.inFeed = true OR (p.feedRevision IS NULL AND (e.seed = s.seed OR e.pendingSeed = s.seed)))"
+    )
     static let metadata = Statement(
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
@@ -172,16 +176,30 @@ struct EpisodeRepository: Sendable {
 
     private func page(scope: Scope, after: Cursor?, limit: Int) async throws -> Page {
         try await store.db.read { tx in
-            let revision = try Self.published(tx)
-            let catalog: String?
+            let version: Statement
             let filter: Statement
             switch scope {
             case .show(let id):
-                catalog = nil
+                version = try """
+                    MATCH (p:Podcast {id: \(id)})
+                    RETURN p.feedRevision AS revision, coalesce(p.checked, p.listingDate) AS checked, null AS catalog
+                    """
                 filter = try "p.id = \(id)"
             case .discover(let category):
-                catalog = try tx.run("MATCH (s:Player) RETURN s.catalog AS id LIMIT 1").first?.get("id")
+                version = """
+                    MATCH (s:Player)
+                    RETURN s.feedRevision AS revision, s.listingDate AS checked, s.catalog AS catalog LIMIT 1
+                    """
                 filter = try "p.catalog = s.catalog AND (\(category == nil) OR p.category = \(category ?? ""))"
+            }
+            let row = try tx.run(version).first
+            let catalog = try row?.get("catalog", as: String?.self)
+            let revision: Revision?
+            if let row, let id = try row.get("revision", as: String?.self) {
+                let date = try Date(timeIntervalSince1970: row.get("checked"))
+                revision = Revision(id: id, captured: String(date.ISO8601Format().prefix(10)), checked: date)
+            } else {
+                revision = try Self.published(tx)
             }
             if let after, after.revision != revision?.id || after.scope != scope || after.catalog != catalog {
                 throw ExpiredCursor()
@@ -191,7 +209,7 @@ struct EpisodeRepository: Sendable {
             let date = after?.published ?? .distantPast
             let rows = try tx.run("""
                 MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
-                WHERE \(filter) AND (e.seed = s.seed OR e.pendingSeed = s.seed)
+                WHERE \(filter) AND \(Self.isListed)
                 WITH \(Self.metadata) AS entry
                 WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
                 WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
@@ -213,8 +231,8 @@ struct EpisodeRepository: Sendable {
 
     func episode(id: String) async throws -> Episode? {
         let rows = try await store.db.read("""
-            MATCH (s:Player), (e:Episode {id: \(id)})
-            WHERE e.seed = s.seed OR e.pendingSeed = s.seed OR e.interacted = true
+            MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: \(id)})
+            WHERE e.interacted = true OR \(Self.isListed)
             RETURN \(Self.metadata) AS entry
             """)
         return try rows.first?.decode(Episode.self, column: "entry")

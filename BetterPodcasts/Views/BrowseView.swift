@@ -53,7 +53,7 @@ struct BrowseView: View {
                         }
                         if app.snapshot != nil || !app.preparingSnapshot {
                             NewEpisodes(category: $category)
-                                .id(category).id(app.snapshot?.id)
+                                .id(category).id(app.snapshot?.id).id(app.feedRevision)
                         }
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)

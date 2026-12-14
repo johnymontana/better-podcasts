@@ -9,6 +9,7 @@ extension Data {
 
 struct FeedClient: Sendable {
     #if DEBUG
+    var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
     var fixtures = AppServices.current.fixtures
     var response: FixtureServices.Response = {
         switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
@@ -26,23 +27,63 @@ struct FeedClient: Sendable {
         return URLSession(configuration: configuration)
     }()
 
-    @concurrent
+    struct Validators: Equatable, Sendable {
+        var etag: String?
+        var modified: String?
+    }
+
+    struct Response: Sendable {
+        let validators: Validators
+        let episodes: [Episode]? // nil only for a conditional 304
+    }
+
+    private static let loads = FeedLoads()
+
     func episodes(for show: Podcast) async throws -> [Episode] {
+        guard let episodes = try await fetch(show, validators: Validators()).episodes else { throw FeedError.invalid }
+        return episodes
+    }
+
+    @concurrent
+    func fetch(_ show: Podcast, validators: Validators) async throws -> Response {
+        await Self.loads.acquire()
+        defer { Task { await Self.loads.release() } }
+        try Task.checkCancellation()
+        var request = URLRequest(url: show.feed, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(validators.etag, forHTTPHeaderField: "If-None-Match")
+        request.setValue(validators.modified, forHTTPHeaderField: "If-Modified-Since")
         #if DEBUG
+        if let transport {
+            let (data, http) = try await transport(request)
+            return try decode(http, validators, show) { XMLParser(data: data) }
+        }
         if let fixtures {
             let data = try await fixtures.feed(from: show.feed, response: response)
-            return try Self.parse(XMLParser(data: data), for: show)
+            return try Response(validators: Validators(), episodes: Self.parse(XMLParser(data: data), for: show))
         }
         #endif
         // Avoid holding both a large archive and the decoded episodes in memory.
-        let (file, response) = try await Self.session.download(from: show.feed)
+        let (file, response) = try await Self.session.download(for: request)
         defer { try? FileManager.default.removeItem(at: file) }
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw FeedError.http(http.statusCode)
-        }
+        guard let http = response as? HTTPURLResponse else { throw FeedError.invalid }
+        return try decode(http, validators, show) { XMLParser(contentsOf: file) }
+    }
+
+    private func decode(_ http: HTTPURLResponse, _ prior: Validators, _ show: Podcast,
+                        parser: () -> XMLParser?) throws -> Response {
         try Task.checkCancellation()
-        guard let parser = XMLParser(contentsOf: file) else { throw FeedError.invalid }
-        return try Self.parse(parser, for: show)
+        let etag = http.value(forHTTPHeaderField: "ETag")
+        let modified = http.value(forHTTPHeaderField: "Last-Modified")
+        if http.statusCode == 304 {
+            guard prior != Validators() else { throw FeedError.invalid }
+            return Response(validators: Validators(etag: etag ?? prior.etag, modified: modified ?? prior.modified),
+                            episodes: nil)
+        }
+        guard http.statusCode == 200 else {
+            throw FeedError.http(http.statusCode, http.value(forHTTPHeaderField: "Retry-After"))
+        }
+        guard let parser = parser() else { throw FeedError.invalid }
+        return try Response(validators: Validators(etag: etag, modified: modified), episodes: Self.parse(parser, for: show))
     }
 
     static func parse(_ parser: XMLParser, for show: Podcast) throws -> [Episode] {
@@ -58,12 +99,40 @@ struct FeedClient: Sendable {
     }
 }
 
-private enum FeedError: LocalizedError {
-    case http(Int), invalid, noAudio
+private actor FeedLoads {
+    private var available = 3
+    private var queue: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if available > 0 {
+            available -= 1
+        } else {
+            await withCheckedContinuation { queue.append($0) }
+        }
+    }
+
+    func release() {
+        if queue.isEmpty { available += 1 }
+        else { queue.removeFirst().resume() }
+    }
+}
+
+enum FeedError: LocalizedError {
+    case http(Int, String?), invalid, noAudio
+
+    func retryDate(from now: Date) -> Date? {
+        guard case .http(_, let value?) = self else { return nil }
+        if let seconds = UInt(value) { return now.addingTimeInterval(TimeInterval(seconds)) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return formatter.date(from: value)
+    }
 
     var errorDescription: String? {
         switch self {
-        case .http(let status): "The podcast feed returned HTTP \(status). Try again later."
+        case .http(let status, _): "The podcast feed returned HTTP \(status). Try again later."
         case .invalid: "The publisher's podcast feed couldn’t be read."
         case .noAudio: "This feed has no playable audio episodes."
         }
@@ -203,7 +272,7 @@ private final class FeedReader: NSObject, XMLParserDelegate {
     }
 
     private func date(_ value: String) -> Date? {
-        if value.first?.isNumber == true, value.contains("T") {
+        if value.dropFirst(10).first == "T" {
             if let result = try? Date.ISO8601FormatStyle().parse(value) { return result }
             return try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)
         }

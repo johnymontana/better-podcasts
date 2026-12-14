@@ -131,12 +131,20 @@ struct LibraryStore: Sendable {
                         MERGE (p)-[:PUBLISHED]->(e)
                         """)
                 }
+                // Progress and download completions may both start from the same
+                // prior record. Apply only the listener fields this action changed.
+                let old = previous.records[id] ?? ListeningRecord(episode: state.episode)
+                var changes: [String: CypherValue] = [:]
+                if state.position != old.position { changes["elapsed"] = .float(state.position) }
+                if state.duration != old.duration { changes["length"] = .float(state.duration) }
+                if state.lastPlayed != old.lastPlayed { changes["playedAt"] = .float(state.lastPlayed) }
+                if state.finished != old.finished { changes["finished"] = .bool(state.finished) }
+                if state.saved != old.saved { changes["saved"] = .bool(state.saved) }
                 try tx.run("""
                     MATCH (e:Episode {id: \(id)})
-                    SET e.interacted = true, e.elapsed = \(state.position), e.length = \(state.duration),
-                        e.playedAt = \(state.lastPlayed), e.finished = \(state.finished),
-                        e.saved = \(state.saved),
-                        e.downloaded = CASE WHEN e.media IS NULL THEN \(state.downloaded) ELSE e.downloaded END
+                    SET e.interacted = true, e += \(CypherValue.map(changes)),
+                        e.downloaded = CASE WHEN e.media IS NULL AND \(state.downloaded != old.downloaded)
+                            THEN \(state.downloaded) ELSE e.downloaded END
                     """)
             }
             for list in previous.playlists where !library.playlists.contains(where: { $0.id == list.id }) {
