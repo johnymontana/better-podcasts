@@ -1,27 +1,38 @@
 import SwiftUI
 
-extension Color {
-    static let signal = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 0.40, blue: 0.22, alpha: 1)
-            : UIColor(red: 0.92, green: 0.255, blue: 0.09, alpha: 1)
-    })
-    static let paper = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .systemBackground
-            : UIColor(red: 0.989, green: 0.985, blue: 0.976, alpha: 1)
-    })
-    static let chip = Color.primary.opacity(0.062)
+extension UIColor {
+    convenience init(rgb: Int) {
+        self.init(red: CGFloat(rgb >> 16 & 255)/255, green: CGFloat(rgb >> 8 & 255)/255,
+                  blue: CGFloat(rgb & 255)/255, alpha: 1)
+    }
 }
 
-struct SoundMark: View {
+extension Color {
+    private static func pair(_ day: Int, _ dusk: Int) -> Color {
+        Color(uiColor: UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dusk : day) })
+    }
+    static let sand = pair(0xFFFAF0, 0x0A2229)
+    static let foam = pair(0xFFFFFF, 0x16343B)
+    static let ink = pair(0x092F38, 0xFFF7E7)
+    static let mutedInk = pair(0x536564, 0xAAC5C4)
+    static let lagoon = pair(0x006C66, 0x6EDACB)
+    static let seaGlass = pair(0xD8F1E9, 0x173F43)
+    static let coral = pair(0xC5452D, 0xFF9376)
+    static let action = Color(uiColor: UIColor(rgb: 0x006861))
+}
+
+extension Font {
+    static func beach(_ style: Font.TextStyle) -> Font {
+        .system(style, design: .serif, weight: .bold)
+    }
+}
+
+struct PostcardTitle: View {
+    let title: String
+
     var body: some View {
-        HStack(spacing: 2.8) {
-            ForEach([10, 20, 31, 23, 13], id: \.self) { height in
-                Capsule().frame(width: 4.7, height: CGFloat(height))
-            }
-        }
-        .foregroundStyle(Color.signal)
-        .accessibilityHidden(true)
+        Text(title).font(.beach(.largeTitle)).foregroundStyle(Color.ink)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -68,8 +79,8 @@ struct Cover: View {
                     Image(uiImage: artwork).resizable().scaledToFill()
                 } else {
                     ZStack {
-                        Color.signal.opacity(0.13)
-                        Text(show.title.prefix(1)).font(.title2.bold()).foregroundStyle(Color.signal)
+                        Color.lagoon.opacity(0.13)
+                        Text(show.title.prefix(1)).font(.beach(.title2)).foregroundStyle(Color.lagoon)
                     }
                 }
             }
@@ -87,8 +98,8 @@ struct Cover: View {
 struct CircleIcon: View {
     let name: String
     var body: some View {
-        Image(systemName: name).font(.system(size: 17, weight: .semibold))
-            .frame(width: 40, height: 40).background(Color.chip, in: Circle())
+        Image(systemName: name).font(.body.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44).background(Color.seaGlass, in: Circle())
     }
 }
 
@@ -112,21 +123,22 @@ extension Double {
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
-    var focusOnAppear = false
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.mutedInk).accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .focused($focused).autocorrectionDisabled().submitLabel(.search)
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
                     .foregroundStyle(.secondary).accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 12).frame(minHeight: 42)
-        .background(Color.chip, in: RoundedRectangle(cornerRadius: 13))
-        .onAppear { if focusOnAppear { focused = true } }
+        .padding(.leading, 14).padding(.trailing, 4).frame(minHeight: 50)
+        .background(Color.foam, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.ink.opacity(0.12)).allowsHitTesting(false))
+        .onSubmit { focused = false }
+        .onDisappear { focused = false }
     }
 }

@@ -11,7 +11,7 @@ struct BetterPodcastsApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(app).tint(.signal)
+            RootView().environment(app).tint(.lagoon)
                 #if DEBUG
                 .defaultAppStorage(AppServices.current.preferences)
                 .environment(\.openURL, AppServices.current.fixtures?.openURL ?? systemOpenURL)
@@ -25,6 +25,9 @@ struct BetterPodcastsApp: App {
 }
 
 struct RootView: View {
+    private enum Tab { case discover, library, offline, search }
+
+    @State private var selection = Tab.discover
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -40,16 +43,17 @@ struct RootView: View {
         } else if app.catalog.isEmpty {
             ProgressView("Opening library…")
         } else {
-            TabView {
-                tab { BrowseView() }
-                    .tabItem { Label("Browse", systemImage: "square.grid.2x2.fill") }
-                tab { LibraryView() }
-                    .tabItem { Label("Library", systemImage: "books.vertical.fill") }
-                tab { PlaylistsView() }
-                    .tabItem { Label("Playlists", systemImage: "music.note.list") }
-                tab { DownloadsView() }
-                    .tabItem { Label("Downloads", systemImage: "arrow.down.circle.fill") }
+            TabView(selection: $selection) {
+                tab(.discover) { BrowseView() }
+                    .tabItem { Label("Discover", systemImage: "safari") }
+                tab(.library) { LibraryView() }
+                    .tabItem { Label("Library", systemImage: "books.vertical") }
+                tab(.offline) { DownloadsView() }
+                    .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
+                tab(.search) { SearchView() }
+                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
             }
+            .modifier(PlayerAccessory(player: miniPlayer))
             .sheet(isPresented: $app.showingPlayer) {
                 PlayerView().errorAlert(app)
             }
@@ -57,17 +61,24 @@ struct RootView: View {
         }
     }
 
-    private func tab<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private var miniPlayer: MiniPlayer? {
+        guard let episode = app.player.episode, let show = app.shows[episode.showID] else { return nil }
+        return MiniPlayer(episode: episode, show: show)
+    }
+
+    private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             content()
                 .navigationDestination(for: Podcast.self) { ShowView(show: $0) }
                 .navigationDestination(for: Episode.self) { EpisodeView(episode: $0) }
         }
+        // Inset the selected stack so the player sits above the system tab bar.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let episode = app.player.episode, let show = app.shows[episode.showID] {
-                MiniPlayer(episode: episode, show: show)
+            if #unavailable(iOS 26), selection == id, let miniPlayer {
+                miniPlayer.padding(.vertical, 6).background(.regularMaterial)
             }
         }
+        .tag(id)
     }
 }
 

@@ -2,6 +2,8 @@
 
 A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse 324 shows from the original post and its replies, then open a show to read the recommendation or play its current public feed.
 
+These screenshots show the earlier Browse navigation. See [Listen](#listen) for current tab names.
+
 <p>
   <img src="Docs/Browse.png" width="30%" alt="Browse, showing the Ask HN spotlight and topic filters">
   <img src="Docs/Episodes.png" width="30%" alt="Acquired episode list with playback and download controls">
@@ -22,11 +24,12 @@ The project and shared scheme are included. If you change the target structure, 
 
 ## Listen
 
-- **Browse** filters by topic and searches titles and creators. Use the sliders button to switch layouts or sort by title. Open a show to search episodes, filter unplayed items, change the order, or pull to refresh.
+- **Discover** filters shows by topic. The gear opens Settings with the app version and catalog size. Use the sliders button to switch layouts or sort by title. Open a show to search episodes, filter unplayed items, change the order, or pull to refresh.
 - **Library** holds followed shows, saved episodes, history, and Up Next. Tap the ellipsis on an episode to save it, mark it played, or choose **Play Next** or **Play Last**.
-- **Playlists** lets you create, rename, reorder, shuffle, and delete lists. On an episode, use **Add to Playlist** to select a list or make one. Playing a list replaces Up Next with the remaining episodes. Use **Edit** to change the order or remove entries.
-- **Downloads** shows transfers and offline episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file.
-- Tap the mini player for scrubbing, 15-second rewind, 30-second skip, playback speed, AirPlay, the sleep timer, and the queue. The app restores the last unfinished episode paused.
+- **Library → Playlists** lets you create, rename, reorder, shuffle, and delete lists. On an episode, use **Add to Playlist** to select a list or make one. Playing a list replaces Up Next with the remaining episodes. Use **Edit** to change the order or remove entries.
+- **Offline** shows transfers and downloaded episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file.
+- **Search** matches titles and creators in the local catalog. Switching tabs keeps your query and the screen you opened in each tab.
+- Start an episode to show the mini player. Play, pause or skip forward 30 seconds from any tab. Tap the episode title for scrubbing, 15-second rewind, 30-second skip, playback speed, AirPlay, the sleep timer, and the queue. The app restores the last unfinished episode paused.
 
 ## Data and storage
 
@@ -36,7 +39,7 @@ The catalog omits ambiguous titles, video-only channels and shows without a veri
 
 [LibraryStore.swift](BetterPodcasts/Model/LibraryStore.swift) uses the native Relate Swift package. The database lives in Application Support at `BetterPodcasts.rl`. A catalog hash controls upserts. Podcast nodes publish episode nodes, ordered playlist relationships reference those episodes, and a player node retains the current episode ID and speed. A reserved playlist stores the queue. The app commits edits transactionally and saves listening progress periodically, on seek, pause, episode changes and backgrounding.
 
-The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Browse. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
+The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Discover. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
 
 The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The library reconciles download state against those files on startup. The artwork cache is disposable. No app account, server, or database service is required.
 
@@ -53,7 +56,7 @@ Run the separate [manual publisher checks](Docs/CI.md#live-publishers) for The H
 of Rome and Acquired. They use muted audio and real network services. Verify lock-screen
 controls, interruptions and suspended transfers on hardware.
 
-For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Browse.
+For the [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) and [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) upgrade check, run [LibraryStoreTests](BetterPodcastsTests/LibraryStoreTests.swift) with `-only-testing:BetterPodcastsTests/LibraryStoreTests`. To repeat the check on screen, call `LegacyLibraryFixture.write(to:)` from a hosted test with a new `URL.temporaryDirectory` path named `<UUID>.rl`. Launch the debug app with that UUID in `BP_TEST_LIBRARY`. Check Saved for Second, History for First then Second, and Up Next for Third then Second. Open the mini player and confirm First is paused at 0:23 and 1.25× after relaunch. The test compares the exact 23.125-second value in storage. The fixture’s show stays in Following and the Road playlist, outside Discover.
 
 ## Contributing
 

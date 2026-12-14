@@ -10,18 +10,22 @@ struct LibraryView: View {
         let saved = app.library.records.values.filter(\.saved).map(\.episode)
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         List {
+            PostcardTitle(title: "Library").listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 NavigationLink { PlaylistView(id: app.library.queue.id) } label: {
                     LibraryLabel(title: "Up Next", symbol: "text.line.first.and.arrowtriangle.forward",
                                  count: app.library.queue.episodeIDs.count)
                 }
+                NavigationLink { PlaylistsView() } label: {
+                    LibraryLabel(title: "Playlists", symbol: "music.note.list", count: app.library.playlists.count)
+                }.accessibilityIdentifier("Playlists")
                 NavigationLink { CollectionView(saved: true) } label: {
                     LibraryLabel(title: "Saved", symbol: "bookmark.fill", count: saved.count)
                 }
                 NavigationLink { CollectionView(saved: false) } label: {
                     LibraryLabel(title: "History", symbol: "clock.arrow.circlepath", count: history.count)
                 }
-            }
+            }.listRowBackground(Color.foam)
             let unfinished = history.filter {
                 let record = app.library.records[$0.id]
                 return record?.finished != true && (record?.position ?? 0) > 0
@@ -29,11 +33,11 @@ struct LibraryView: View {
             if !unfinished.isEmpty {
                 Section("Continue listening") {
                     ForEach(unfinished.prefix(3)) { EpisodeRow(episode: $0).padding(.vertical, 6).rowButtons() }
-                }
+                }.listRowBackground(Color.foam)
             }
             Section("Following") {
                 if followed.isEmpty {
-                    Text("Follow a show in Browse to find it here.").foregroundStyle(.secondary)
+                    Text("Follow a show in Discover to find it here.").foregroundStyle(.secondary)
                 } else {
                     ForEach(followed) { show in
                         ShowLink(show: show).padding(.vertical, 4).rowButtons()
@@ -42,8 +46,10 @@ struct LibraryView: View {
                             }
                     }
                 }
-            }
-        }.navigationTitle("Library")
+            }.listRowBackground(Color.foam)
+        }
+        .scrollContentBackground(.hidden).background(Color.sand)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -53,7 +59,7 @@ private struct LibraryLabel: View {
     let count: Int
     var body: some View {
         HStack {
-            Label(title, systemImage: symbol)
+            Label(title, systemImage: symbol).foregroundStyle(Color.ink)
             Spacer()
             Text(count.formatted()).foregroundStyle(.secondary)
         }.padding(.vertical, 5)
@@ -88,6 +94,7 @@ struct DownloadsView: View {
         let local = records.filter { app.downloads.localURL(for: $0) != nil }
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         List {
+            PostcardTitle(title: "Offline").listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             if !active.isEmpty {
                 Section("Downloading") {
                     ForEach(active) { episode in
@@ -96,7 +103,7 @@ struct DownloadsView: View {
                             ProgressView(value: app.downloads.progress(for: episode) ?? 0)
                         }.padding(.vertical, 6).rowButtons()
                     }
-                }
+                }.listRowBackground(Color.foam)
             }
             if !local.isEmpty {
                 Section("On this device") {
@@ -106,16 +113,16 @@ struct DownloadsView: View {
                                 Button("Remove", role: .destructive) { app.downloads.remove(episode) }
                             }
                     }
-                }
+                }.listRowBackground(Color.foam)
             }
-        }
-        .overlay {
             if local.isEmpty && active.isEmpty {
                 ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
                     description: Text("Tap the download button on an episode to listen offline."))
+                    .listRowBackground(Color.clear)
             }
         }
-        .navigationTitle("Downloads")
+        .scrollContentBackground(.hidden).background(Color.sand)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -139,7 +146,7 @@ struct PlaylistsView: View {
                                 Cover(show: show, radius: 10).frame(width: 58)
                             } else {
                                 Image(systemName: "music.note.list").font(.title2)
-                                    .frame(width: 58, height: 58).background(Color.chip, in: RoundedRectangle(cornerRadius: 10))
+                                    .frame(width: 58, height: 58).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 10))
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(list.name).font(.headline)
