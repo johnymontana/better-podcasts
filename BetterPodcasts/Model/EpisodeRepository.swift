@@ -49,10 +49,11 @@ struct EpisodeRepository: Sendable {
     enum Scope: Equatable, Sendable {
         case show(String)
         case discover(category: String?)
+        case playlist(query: String)
     }
 
     struct Cursor: Sendable, Equatable {
-        let revision: String
+        let revision: String?
         let scope: Scope
         let catalog: String?
         let published: Date?
@@ -174,23 +175,24 @@ struct EpisodeRepository: Sendable {
         try await page(scope: .discover(category: category), after: after, limit: limit)
     }
 
+    func playlistPage(matching query: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return try await page(scope: .playlist(query: term), after: after, limit: limit)
+    }
+
     private func page(scope: Scope, after: Cursor?, limit: Int) async throws -> Page {
         try await store.db.read { tx in
             let version: Statement
-            let filter: Statement
-            switch scope {
-            case .show(let id):
+            if case .show(let id) = scope {
                 version = try """
                     MATCH (p:Podcast {id: \(id)})
                     RETURN p.feedRevision AS revision, coalesce(p.checked, p.listingDate) AS checked, null AS catalog
                     """
-                filter = try "p.id = \(id)"
-            case .discover(let category):
+            } else {
                 version = """
                     MATCH (s:Player)
                     RETURN s.feedRevision AS revision, s.listingDate AS checked, s.catalog AS catalog LIMIT 1
                     """
-                filter = try "p.catalog = s.catalog AND (\(category == nil) OR p.category = \(category ?? ""))"
             }
             let row = try tx.run(version).first
             let catalog = try row?.get("catalog", as: String?.self)
@@ -204,13 +206,27 @@ struct EpisodeRepository: Sendable {
             if let after, after.revision != revision?.id || after.scope != scope || after.catalog != catalog {
                 throw ExpiredCursor()
             }
-            guard let revision else { return Page(revision: nil, episodes: [], next: nil) }
+            let filter: Statement
+            var search: Statement = ""
+            switch scope {
+            case .show(let id):
+                filter = try "p.id = \(id) AND \(Self.isListed)"
+            case .discover(let category):
+                filter = try "p.catalog = s.catalog AND (\(category == nil) OR p.category = \(category ?? "")) AND \(Self.isListed)"
+            case .playlist(let query):
+                // Retained episodes are selectable even before a seed or feed is published.
+                filter = try "e.interacted = true OR (p.catalog = s.catalog AND \(Self.isListed))"
+                if !query.isEmpty {
+                    search = try "WHERE toLower(entry.title) CONTAINS \(query) OR toLower(p.title) CONTAINS \(query)"
+                }
+            }
             let size = min(100, max(1, limit))
             let date = after?.published ?? .distantPast
             let rows = try tx.run("""
                 MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
-                WHERE \(filter) AND \(Self.isListed)
-                WITH \(Self.metadata) AS entry
+                WHERE \(filter)
+                WITH \(Self.metadata) AS entry, p
+                \(search)
                 WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
                 WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
                 RETURN entry ORDER BY stamp DESC, entry.id ASC LIMIT \(size + 1)
@@ -218,7 +234,7 @@ struct EpisodeRepository: Sendable {
             let episodes = try rows.prefix(size).map { try $0.decode(Episode.self, column: "entry") }
             var next: Cursor?
             if rows.count > size, let last = episodes.last {
-                next = Cursor(revision: revision.id, scope: scope, catalog: catalog,
+                next = Cursor(revision: revision?.id, scope: scope, catalog: catalog,
                               published: last.published, id: last.id)
             }
             return Page(revision: revision, episodes: episodes, next: next)

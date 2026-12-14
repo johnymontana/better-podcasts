@@ -367,7 +367,10 @@ struct EpisodeMenu: View {
                 }
             } label: { Label("Add to Playlist", systemImage: "text.badge.plus") }
             if app.library.queue.episodeIDs.contains(episode.id) {
-                Button { app.library.queue.episodeIDs.removeAll { $0 == episode.id } } label: {
+                Button {
+                    let queue = app.library.queue
+                    app.replaceEpisodes(in: queue.id, with: queue.episodeIDs.filter { $0 != episode.id })
+                } label: {
                     Label("Remove from Queue", systemImage: "text.badge.minus")
                 }
             } else if app.player.episode?.id != episode.id {

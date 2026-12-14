@@ -23,6 +23,8 @@ final class AppModel {
 
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var saved = Library()
+    private var failedEdit: Library?
+    var saveFailed: Bool { failedEdit != nil }
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var latestRequest: Task<Void, Never>?
 
@@ -44,17 +46,11 @@ final class AppModel {
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
-            let repository = EpisodeRepository(store: database)
-            episodes = repository
-            snapshot = try await repository.publishedRevision()
+            snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             state.records = try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(true)
-            catalog = podcasts
-            shows = Dictionary(uniqueKeysWithValues: (podcasts + state.retainedShows).map { ($0.id, $0) })
-            saved = state
-            library = state
-            store = database
+            install(state, catalog: podcasts, store: database)
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {
                 player.start(record.episode, show: show, localURL: downloads.localURL(for: record.episode),
@@ -65,6 +61,15 @@ final class AppModel {
         } catch {
             startupError = error.localizedDescription
         }
+    }
+
+    func install(_ state: Library, catalog: [Podcast], store: LibraryStore) {
+        self.catalog = catalog
+        shows = Dictionary(uniqueKeysWithValues: (catalog + state.retainedShows).map { ($0.id, $0) })
+        episodes = EpisodeRepository(store: store)
+        saved = state
+        library = state
+        self.store = store
     }
 
     @concurrent
@@ -86,7 +91,7 @@ final class AppModel {
 
     // Coalesce edits made while Relate is writing. Only advance the baseline after a commit.
     private func scheduleSave() {
-        guard saving == nil, let store else { return }
+        guard saving == nil, !saveFailed, let store else { return }
         saving = Task {
             defer { saving = nil }
             do {
@@ -96,9 +101,29 @@ final class AppModel {
                     saved = snapshot
                 }
             } catch {
-                self.error = "Couldn’t save changes. \(error.localizedDescription)"
+                failedEdit = library
+                library = saved
             }
         }
+    }
+
+    func resolveSaveFailure(retry: Bool) {
+        guard var pending = failedEdit else { return }
+        failedEdit = nil
+        if retry {
+            // The player and transfers can keep reporting updates while the alert is open.
+            if library.queue != saved.queue { pending.queue = library.queue }
+            if library.currentID != saved.currentID { pending.currentID = library.currentID }
+            for (id, var record) in library.records where record != saved.records[id] {
+                if let edit = pending.records[id] {
+                    record.saved = edit.saved
+                    if record.downloaded == saved.records[id]?.downloaded { record.downloaded = edit.downloaded }
+                }
+                pending.records[id] = record
+            }
+            library = pending
+        }
+        scheduleSave()
     }
 
     func checkpoint() async {
@@ -235,10 +260,38 @@ final class AppModel {
     }
 
     func add(_ episode: Episode, to list: Playlist) {
-        guard let index = library.playlists.firstIndex(where: { $0.id == list.id }),
-              !library.playlists[index].episodeIDs.contains(episode.id) else { return }
-        library.remember(episode)
-        library.playlists[index].episodeIDs.append(episode.id)
+        add([episode], to: list.id)
+    }
+
+    func add(_ episodes: [Episode], to id: String) {
+        guard let index = library.playlists.firstIndex(where: { $0.id == id }) else { return }
+        var members = Set(library.playlists[index].episodeIDs)
+        for episode in episodes where members.insert(episode.id).inserted {
+            library.remember(episode)
+            library.playlists[index].episodeIDs.append(episode.id)
+        }
+    }
+
+    func renamePlaylist(_ id: String, to name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let index = library.playlists.firstIndex(where: { $0.id == id }) else { return }
+        library.playlists[index].name = title
+    }
+
+    func deletePlaylist(_ id: String) {
+        library.playlists.removeAll { $0.id == id }
+    }
+
+    // Reordering and removal may only use existing members, once each.
+    func replaceEpisodes(in id: String, with ids: [String]) {
+        let unique = Set(ids)
+        guard unique.count == ids.count else { return }
+        if id == library.queue.id, unique.isSubset(of: library.queue.episodeIDs) {
+            library.queue.episodeIDs = ids
+        } else if let index = library.playlists.firstIndex(where: { $0.id == id }),
+                  unique.isSubset(of: library.playlists[index].episodeIDs) {
+            library.playlists[index].episodeIDs = ids
+        }
     }
 
     func follow(_ show: Podcast) {
