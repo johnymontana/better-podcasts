@@ -938,9 +938,7 @@ final class TripJourneyTests: XCTestCase {
         checkProgress(2)
         capture("Trip ready")
         app.swipeDown()
-        let toggle = app.switches["Offline mode"].firstMatch
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Crossing the bay"], in: app)
         XCTAssertTrue(app.buttons["Pause Crossing the bay"].waitForExistence(timeout: 5))
         capture("Verified playback offline")
