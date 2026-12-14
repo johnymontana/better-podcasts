@@ -27,7 +27,7 @@ The project and shared scheme are included. If you change the target structure, 
 - **Discover** filters shows by topic. The gear opens Settings with the app version and catalog size. Use the sliders button to switch layouts or sort by title. Open a show to search episodes, filter unplayed items, change the order, or pull to refresh.
 - **Library** holds followed shows, saved episodes, history, and Up Next. Tap the ellipsis on an episode to save it, mark it played, or choose **Play Next** or **Play Last**.
 - **Library → Playlists** lets you create, rename, reorder, shuffle, and delete lists. On an episode, use **Add to Playlist** to select a list or make one. Playing a list replaces Up Next with the remaining episodes. Use **Edit** to change the order or remove entries.
-- **Offline** shows transfers and downloaded episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file.
+- **Offline** shows transfers and downloaded episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file. The checkmark appears after the audio passes verification. If a file is missing, tap the arrow to download it again.
 - **Search** matches titles and creators in the local catalog. Switching tabs keeps your query and the screen you opened in each tab.
 - Start an episode to show the mini player. Play, pause or skip forward 30 seconds from any tab. Tap the episode title for scrubbing, 15-second rewind, 30-second skip, playback speed, AirPlay, the sleep timer, and the queue. The app restores the last unfinished episode paused.
 
@@ -41,7 +41,7 @@ The catalog omits ambiguous titles, video-only channels and shows without a veri
 
 The first launch after upgrading marks existing entries as listener activity in small batches. A restart continues unfinished work. The app keeps saved episodes, playlists, queue order and resume positions, even when a show leaves Discover. Cached listings alone never enter History. If the library needs a newer app, update Better Podcasts and try again. The app leaves the library in place.
 
-The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The library reconciles download state against those files on startup. The artwork cache is disposable. No app account, server, or database service is required.
+The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The app checks local files on startup and before use. It preserves manual downloads on upgrade and keeps listening progress if a file goes missing. A local SHA-256 digest identifies the verified audio revision. The artwork cache is disposable. No app account, server, or database service is required.
 
 ## Cached episodes
 
@@ -53,7 +53,7 @@ Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](BetterP
 
 ## Tests
 
-See the [pull request checks](Docs/CI.md) for the default simulator run, pinned tools and local verification commands.
+See the [pull request checks](Docs/CI.md) for the default simulator run, pinned tools and local verification commands. The [download checks](Docs/MediaDownloads.md) cover file recovery, suspended transfers and relaunch.
 
 Use **⌘U** to run the parser, Relate persistence, service isolation and navigation tests.
 After SwiftPM resolves packages, default tests use local feeds, artwork and silent audio.

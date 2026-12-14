@@ -135,7 +135,8 @@ struct LibraryStore: Sendable {
                     MATCH (e:Episode {id: \(id)})
                     SET e.interacted = true, e.elapsed = \(state.position), e.length = \(state.duration),
                         e.playedAt = \(state.lastPlayed), e.finished = \(state.finished),
-                        e.saved = \(state.saved), e.downloaded = \(state.downloaded)
+                        e.saved = \(state.saved),
+                        e.downloaded = CASE WHEN e.media IS NULL THEN \(state.downloaded) ELSE e.downloaded END
                     """)
             }
             for list in previous.playlists where !library.playlists.contains(where: { $0.id == list.id }) {

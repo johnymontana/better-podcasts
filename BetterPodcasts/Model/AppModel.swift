@@ -24,8 +24,12 @@ final class AppModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var latestRequest: Task<Void, Never>?
 
+    @ObservationIgnored private var loading = false
+
     func load() async {
-        guard store == nil else { return }
+        guard store == nil, !loading else { return }
+        loading = true
+        defer { loading = false }
         startupError = nil
         do {
             let services = AppServices.current
@@ -37,19 +41,18 @@ final class AppModel {
             }
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
-            let (podcasts, state) = try await database.load(catalog: data)
+            let (podcasts, loaded) = try await database.load(catalog: data)
             let repository = EpisodeRepository(store: database)
             episodes = repository
             snapshot = try await repository.publishedRevision()
+            var state = loaded
+            state.records = try await downloads.restore(store: database, library: loaded)
+            downloads.setTransfersAllowed(true)
             catalog = podcasts
             shows = Dictionary(uniqueKeysWithValues: (podcasts + state.retainedShows).map { ($0.id, $0) })
             saved = state
             library = state
             store = database
-            for (id, record) in state.records {
-                let local = downloads.localURL(for: record.episode) != nil
-                if local != record.downloaded { library.records[id]?.downloaded = local }
-            }
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {
                 player.start(record.episode, show: show, localURL: downloads.localURL(for: record.episode),
@@ -101,6 +104,7 @@ final class AppModel {
             progress(episode, position: player.position, duration: player.duration)
         }
         scheduleSave()
+        await downloads.waitForIdle()
         await saving?.value
         do { try await store?.checkpoint() }
         catch { self.error = error.localizedDescription }

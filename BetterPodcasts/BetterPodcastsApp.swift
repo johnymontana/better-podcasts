@@ -4,7 +4,7 @@ import SwiftUI
 struct BetterPodcastsApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
-    @State private var app = AppModel()
+    @State private var app = DownloadAppDelegate.model
     #if DEBUG
     @Environment(\.openURL) private var systemOpenURL
     #endif
