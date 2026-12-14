@@ -554,6 +554,62 @@ final class TopicFilterTests: XCTestCase {
 }
 
 @MainActor
+final class QueueRecoveryTests: XCTestCase {
+    func testLocalQueueWithMissingMiddleItem() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["BP_TEST_MODE"] = "baseline"
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        app.buttons["show.1050462261"].tap()
+        let options = app.buttons.matching(identifier: "Episode options")
+        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
+        app.swipeUp()
+        for index in 0..<3 {
+            options.element(boundBy: index).tap()
+            app.buttons["Play Last"].tap()
+        }
+        let download = app.buttons.matching(identifier: "Download episode")
+        download.firstMatch.tap()
+        let downloaded = app.buttons.matching(identifier: "Remove download")
+        XCTAssertTrue(downloaded.firstMatch.waitForExistence(timeout: 5))
+        download.element(boundBy: 1).tap()
+        XCTAssertTrue(downloaded.element(boundBy: 1).waitForExistence(timeout: 5))
+
+        app.buttons["Offline"].firstMatch.tap()
+        app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
+        app.buttons["Play Local episode 1"].tap()
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        app.buttons["Mini player play or pause"].tap()
+        capture("Up Next before missing item")
+        app.buttons["Play Local episode 2"].tap()
+        let alert = app.alerts["Not downloaded"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        capture("Recovery choices")
+        alert.buttons["Retry"].tap()
+        XCTAssertTrue(alert.buttons["Skip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        XCTAssertTrue(app.buttons["Play Local episode 2"].exists)
+        alert.buttons["Skip"].tap()
+        XCTAssertTrue(app.staticTexts["Your queue is empty"].waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 3"))
+        XCTAssertEqual(app.buttons["Mini player play or pause"].label, "Pause")
+        capture("After explicit skip")
+    }
+}
+
+@MainActor
 final class OfflineSwitchTests: XCTestCase {
     private func check(_ app: XCUIApplication, offline: Bool) {
         let status = offline ? "Only downloads can play. Network activity is paused."

@@ -55,6 +55,7 @@ final class LiveMediaTests: XCTestCase {
         let asset = try XCTUnwrap(player.currentItem?.asset as? AVURLAsset)
         XCTAssertEqual(asset.url.standardizedFileURL, file.standardizedFileURL)
 
+        try await waitForPlayback(playback)
         let ready = ContinuousClock.now + .seconds(15)
         while playback.position < 0.4, playback.isPlaying, ContinuousClock.now < ready {
             try await Task.sleep(for: .milliseconds(100))

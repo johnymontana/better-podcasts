@@ -286,12 +286,13 @@ struct PlayButton: View {
 
     var body: some View {
         let current = app.player.episode?.id == episode.id
+        let starting = app.player.startingID == episode.id
         let playing = current && app.player.isPlaying
         let resume = (app.library.records[episode.id]?.resumeAt ?? 0) > 0
-        let action = playing ? "Pause" : resume ? "Resume" : "Play"
+        let action = starting ? "Cancel" : playing ? "Pause" : resume ? "Resume" : "Play"
         Button { app.toggle(episode) } label: {
             HStack(spacing: 7) {
-                if current && app.player.isBuffering {
+                if starting || (current && app.player.isBuffering && app.player.startingID == nil) {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: playing ? "pause.fill" : "play.fill").font(.subheadline.bold())

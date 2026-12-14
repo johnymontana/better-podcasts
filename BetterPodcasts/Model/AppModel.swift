@@ -27,9 +27,9 @@ final class AppModel {
     private(set) var selectableTopics: [Topic] = []
     private let feeds: FeedRefresh
 
-    init(services: AppServices = .current) {
+    init(services: AppServices = .current, playback: Playback? = nil) {
         self.services = services
-        player = Playback(services: services)
+        player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
         #if DEBUG
         feeds = FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
@@ -184,7 +184,7 @@ final class AppModel {
     }
 
     func checkpoint() async {
-        if let episode = player.episode, player.isPlaying {
+        if let episode = player.episode, player.isPlaying, pendingStart == nil {
             progress(episode, position: player.position, duration: player.duration)
         }
         scheduleSave()
@@ -195,24 +195,30 @@ final class AppModel {
     }
 
     private func connectServices() {
-        player.onError = { [weak self] message in self?.error = message }
-        player.onMissing = { [weak self] in self?.missingDownload = $0 }
-        player.resolveLocal = { [weak self] in self?.downloads.localURL(for: $0) }
-        downloads.onError = player.onError
+        player.onStart = { [weak self] in self?.handleStart($0, $1) }
+        player.onPlay = { [weak self] in self?.play($0) }
+        player.onError = { [weak self] message in
+            guard let self, let episode = player.episode else { return }
+            failedStart = PlaybackRequest(episode: episode, remaining: nil)
+            playbackError = message
+        }
+        downloads.onError = { [weak self] message in self?.error = message }
         downloads.onChange = { [weak self] episode, saved in
             guard let self else { return }
             library.remember(episode)
             library.records[episode.id]?.downloaded = saved
-            if saved, player.episode?.id == episode.id, !player.isPlaying, let show = shows[episode.showID] {
-                player.start(episode, show: show, localURL: downloads.localURL(for: episode),
-                             from: player.position, autoplay: false)
-            }
         }
         player.onProgress = { [weak self] episode, position, duration in
-            self?.progress(episode, position: position, duration: duration)
+            guard let self, library.currentID == episode.id, player.episode?.id == episode.id else { return }
+            if library.records[episode.id]?.lastPlayed == 0 {
+                // A restored position alone is not evidence of listening.
+                library.records[episode.id]?.position = position
+                return
+            }
+            progress(episode, position: position, duration: duration)
         }
         player.onFinished = { [weak self] episode in
-            guard let self else { return }
+            guard let self, library.currentID == episode.id, pendingStart == nil else { return }
             library.records[episode.id]?.finished = true
             library.records[episode.id]?.position = 0
             library.currentID = nil
@@ -230,19 +236,84 @@ final class AppModel {
         library.currentID = episode.id
     }
 
+    struct PlaybackRequest {
+        let id = UUID()
+        let episode: Episode
+        let remaining: [String]?
+    }
+
+    private(set) var pendingStart: PlaybackRequest?
+    private(set) var failedStart: PlaybackRequest?
+    private(set) var playbackError: String?
+
     @discardableResult
-    func play(_ episode: Episode) -> Bool {
+    func play(_ episode: Episode, remaining: [String]? = nil) -> Bool {
         guard let show = shows[episode.showID] else { return false }
         cancelLatest()
-        let start = library.records[episode.id]?.resumeAt ?? 0
-        guard player.start(episode, show: show, localURL: downloads.localURL(for: episode), from: start) else { return false }
-        library.queue.episodeIDs.removeAll { $0 == episode.id }
-        progress(episode, position: start, duration: episode.duration)
-        return true
+        dismissPlaybackFailure()
+        let request = PlaybackRequest(episode: episode, remaining: remaining)
+        pendingStart = request
+        let position = player.episode?.id == episode.id && library.currentID == episode.id
+            ? player.position : library.records[episode.id]?.resumeAt ?? 0
+        return player.start(episode, show: show, localURL: downloads.localURL(for: episode),
+                            from: position, id: request.id)
+    }
+
+    private func handleStart(_ id: UUID, _ result: Playback.StartResult) {
+        guard let request = pendingStart, request.id == id else { return }
+        pendingStart = nil
+        switch result {
+        case .started:
+            if let remaining = request.remaining {
+                library.queue.episodeIDs = remaining
+            } else {
+                library.queue.episodeIDs.removeAll { $0 == request.episode.id }
+            }
+            progress(request.episode, position: player.position, duration: player.duration)
+        case .cancelled:
+            break
+        case .missing:
+            failedStart = request
+            missingDownload = request.episode
+        case .failed(let message):
+            failedStart = request
+            playbackError = message
+        }
+    }
+
+    func dismissPlaybackFailure() {
+        failedStart = nil
+        playbackError = nil
+        missingDownload = nil
+    }
+
+    func retryPlayback() {
+        guard let request = failedStart else { return }
+        play(request.episode, remaining: request.remaining)
+    }
+
+    var canSkipFailure: Bool {
+        guard let failedStart else { return false }
+        if let remaining = failedStart.remaining { return !remaining.isEmpty }
+        return library.queue.episodeIDs.contains(failedStart.episode.id)
+    }
+
+    func skipFailedPlayback() {
+        guard let request = failedStart, canSkipFailure else { return }
+        dismissPlaybackFailure()
+        let remaining = request.remaining ?? library.queue.episodeIDs.filter { $0 != request.episode.id }
+        if remaining.isEmpty {
+            // Explicitly skipping the last queued episode has no successor to start.
+            library.queue.episodeIDs = []
+        } else {
+            playOrder(remaining)
+        }
     }
 
     func toggle(_ episode: Episode) {
-        if player.episode?.id == episode.id {
+        if player.startingID == episode.id {
+            player.cancelStart()
+        } else if player.episode?.id == episode.id {
             cancelLatest()
             player.toggle()
         } else {
@@ -271,6 +342,7 @@ final class AppModel {
     }
 
     func playLatest(_ show: Podcast) {
+        player.cancelStart()
         let isFetching = fetchingLatest == show.id
         cancelLatest()
         if isFetching { return }
@@ -279,10 +351,10 @@ final class AppModel {
             defer { if !Task.isCancelled { fetchingLatest = nil } }
             do {
                 let local = try await episodes?.latest(showID: show.id)
+                try Task.checkCancellation()
                 if let cached = local ?? library.records.values.map(\.episode)
                     .filter({ $0.showID == show.id })
                     .max(by: { ($0.published ?? .distantPast) < ($1.published ?? .distantPast) }) {
-                    try Task.checkCancellation()
                     play(cached)
                     return
                 }
@@ -303,6 +375,7 @@ final class AppModel {
     }
 
     func playNext() {
+        guard pendingStart == nil, failedStart == nil else { return }
         if let id = library.queue.episodeIDs.first, let episode = library.records[id]?.episode {
             play(episode)
         }
@@ -316,10 +389,12 @@ final class AppModel {
     }
 
     func playList(_ list: Playlist, shuffle: Bool = false) {
-        let items = shuffle ? list.episodeIDs.shuffled() : list.episodeIDs
+        playOrder(shuffle ? list.episodeIDs.shuffled() : list.episodeIDs)
+    }
+
+    private func playOrder(_ items: [String]) {
         guard let first = items.first, let episode = library.records[first]?.episode else { return }
-        guard play(episode) else { return }
-        library.queue.episodeIDs = Array(items.dropFirst())
+        play(episode, remaining: Array(items.dropFirst()))
     }
 
     func createPlaylist(_ name: String, episode: Episode? = nil) {
@@ -375,6 +450,7 @@ final class AppModel {
     }
 
     func markPlayed(_ episode: Episode) {
+        if player.startingID == episode.id { player.cancelStart() }
         let played = library.records[episode.id]?.finished ?? false
         if player.episode?.id == episode.id {
             showingPlayer = false
