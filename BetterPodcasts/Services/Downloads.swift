@@ -110,7 +110,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     func setTransfersAllowed(_ permitted: Bool) {
         if !permitted {
             enabled = false
-            for task in active.values where task.state == .running { task.suspend() }
+            suspendRunning(active.values)
             return
         }
         // A cancellation requested just before the toggle must commit before any resume.
@@ -118,6 +118,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             enabled = services.policy.allowsNetwork
             for (id, task) in active { resumeIfEligible(task, id: id) }
         }
+    }
+
+    private func suspendRunning(_ tasks: some Sequence<any DownloadTask>) {
+        for task in tasks where task.state == .running { task.suspend() }
     }
 
     private func resumeIfEligible(_ task: any DownloadTask, id: String) {
@@ -132,7 +136,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         while true {
             let outstanding = await tasks().filter { $0.state == .running || $0.state == .canceling }
             if outstanding.isEmpty { return }
-            for task in outstanding where task.state == .running { task.suspend() }
+            suspendRunning(outstanding)
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -320,7 +324,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func reconcile(tasks: [any DownloadTask]) async throws {
         if !allowed {
-            for task in tasks where task.state == .running { task.suspend() }
+            suspendRunning(tasks)
         }
         let paths: [URL]
         do {

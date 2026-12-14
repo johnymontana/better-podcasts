@@ -43,8 +43,7 @@ final class AppModel {
         policy.setOffline(offline)
         downloads.setTransfersAllowed(!offline)
         if offline {
-            latestRequest?.cancel()
-            fetchingLatest = nil
+            cancelLatest()
             player.stopRemoteWork()
             Task { await finishTransition() }
         }
@@ -234,8 +233,7 @@ final class AppModel {
     @discardableResult
     func play(_ episode: Episode) -> Bool {
         guard let show = shows[episode.showID] else { return false }
-        latestRequest?.cancel()
-        fetchingLatest = nil
+        cancelLatest()
         let start = library.records[episode.id]?.resumeAt ?? 0
         guard player.start(episode, show: show, localURL: downloads.localURL(for: episode), from: start) else { return false }
         library.queue.episodeIDs.removeAll { $0 == episode.id }
@@ -245,8 +243,7 @@ final class AppModel {
 
     func toggle(_ episode: Episode) {
         if player.episode?.id == episode.id {
-            latestRequest?.cancel()
-            fetchingLatest = nil
+            cancelLatest()
             player.toggle()
         } else {
             play(episode)
@@ -268,9 +265,15 @@ final class AppModel {
         return update
     }
 
-    func playLatest(_ show: Podcast) {
+    private func cancelLatest() {
         latestRequest?.cancel()
-        if fetchingLatest == show.id { fetchingLatest = nil; return }
+        fetchingLatest = nil
+    }
+
+    func playLatest(_ show: Podcast) {
+        let isFetching = fetchingLatest == show.id
+        cancelLatest()
+        if isFetching { return }
         fetchingLatest = show.id
         latestRequest = Task {
             defer { if !Task.isCancelled { fetchingLatest = nil } }

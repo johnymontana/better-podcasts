@@ -260,11 +260,16 @@ final class Playback {
         isBuffering = false
     }
 
+    private func currentItem(matching id: ObjectIdentifier) -> AVPlayerItem? {
+        guard let item = player.currentItem, ObjectIdentifier(item) == id else { return nil }
+        return item
+    }
+
     private func observe(_ item: AVPlayerItem) {
         let id = ObjectIdentifier(item)
         status = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
-                guard let self, let item = self.player.currentItem, ObjectIdentifier(item) == id else { return }
+                guard let self, let item = self.currentItem(matching: id) else { return }
                 if item.status == .failed {
                     self.fail(item.error?.localizedDescription)
                 } else if item.status == .readyToPlay {
@@ -279,7 +284,7 @@ final class Playback {
             center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
                                object: item, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let current = self.player.currentItem, ObjectIdentifier(current) == id else { return }
+                    guard let self, self.currentItem(matching: id) != nil else { return }
                     self.finish()
                 }
             },
@@ -287,7 +292,7 @@ final class Playback {
                                object: item, queue: .main) { [weak self] note in
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 MainActor.assumeIsolated {
-                    guard let self, let current = self.player.currentItem, ObjectIdentifier(current) == id else { return }
+                    guard let self, self.currentItem(matching: id) != nil else { return }
                     self.fail(error?.localizedDescription)
                 }
             }
