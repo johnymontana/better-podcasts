@@ -1353,3 +1353,54 @@ final class GuestJourneyTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Guest spotlight'")).firstMatch.exists)
     }
 }
+
+@MainActor
+final class IndexPreparationTests: XCTestCase {
+    func testStopDuringLocalPlaybackResumeAndFindSavedNotesOffline() {
+        let app = openDiscover(largeText: true, feed: "normal")
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Save Episode"].tap()
+        app.buttons["Episode options"].firstMatch.tap()
+        app.buttons["Play Last"].tap()
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        tap(app.buttons["Play Morning ferry"], in: app)
+        let toggle = app.buttons["Mini player play or pause"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertEqual(toggle.label, "Pause")
+        tap(app.buttons["Prepare notes now"], in: app)
+        XCTAssertTrue(app.staticTexts["Paused during playback."].waitForExistence(timeout: 5))
+        let progress = app.progressIndicators["Preparing notes"]
+        XCTAssertEqual(progress.firstMatch.value as? String, "0 of 1 notes")
+        capture("Notes paused for local audio")
+        tap(app.buttons["Stop preparing notes"], in: app)
+        XCTAssertTrue(app.staticTexts["Stopped. Resume when you’re ready."].waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Pause")
+        toggle.tap()
+        tap(app.buttons["Resume preparing notes"], in: app)
+        XCTAssertTrue(app.staticTexts["Prepared notes · 1"].waitForExistence(timeout: 6))
+        capture("Notes prepared separately from audio")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        XCTAssertTrue(app.staticTexts["Prepared notes · 1"].waitForExistence(timeout: 6))
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        tapSwitch(app.switches["On this device"].firstMatch)
+        field.tap()
+        field.typeText("lighthouse\n")
+        let hit = app.buttons[ferry].firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertTrue(hit.label.contains("lighthouse"))
+        XCTAssertTrue(hit.label.contains("Audio on this device"))
+        if hit.frame.maxY > app.frame.height - 150 { app.swipeUp() }
+        capture("Saved notes after offline launch")
+    }
+}

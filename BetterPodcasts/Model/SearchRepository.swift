@@ -4,17 +4,32 @@ import Relate
 struct SearchRepository: Sendable {
     let store: LibraryStore
 
-    // One document per episode, even when the phrase occurs in both fields
-    // or the publisher repeats the same passage several times.
-    static let indexEpisode: Statement = """
-        SET e.searchTitleV1 = substring(coalesce(e.title, ''), 0, 512),
-            e.searchNotesV1 = substring(coalesce(e.summary, ''), 0, 4096)
+    private static let isPublishedNote: Statement = """
+        d.kind = 'notes' AND d.revision = owner.notesRevision AND d.text = substring(e.summary, 0, 4096)
         """
+
+    private static var hasPublishedNote: Statement {
+        get throws {
+            try "EXISTS { MATCH (owner:Player), (e)-[:HAS_PASSAGE]->(d:Passage) WHERE \(isPublishedNote) }"
+        }
+    }
+
+    // Keep bounded fallback text until the published passage takes over.
+    static var indexEpisode: Statement {
+        get throws {
+            try """
+            SET e.searchTitleV1 = substring(coalesce(e.title, ''), 0, 512),
+                e.searchNotesV1 = CASE WHEN e.searchNotesV1 = '' AND \(hasPublishedNote)
+                    THEN '' ELSE substring(coalesce(e.summary, ''), 0, 4096) END
+            """
+        }
+    }
 
     func prepare() async throws {
         try await store.db.write([
             "CREATE FULLTEXT INDEX shows_v1 IF NOT EXISTS FOR (p:Podcast) ON EACH [p.title, p.author]",
             "CREATE FULLTEXT INDEX episodes_v1 IF NOT EXISTS FOR (e:Episode) ON EACH [e.searchTitleV1, e.searchNotesV1]",
+            "CREATE FULLTEXT INDEX notes_v1 IF NOT EXISTS FOR (d:Passage) ON EACH [d.text]",
             "CREATE FULLTEXT INDEX mentions_v1 IF NOT EXISTS FOR ()-[m:MENTIONS]-() ON EACH [m.context]"
         ])
         // Existing libraries may have stopped midway through the backfill.
@@ -22,6 +37,7 @@ struct SearchRepository: Sendable {
             try Task.checkCancellation()
             let rows = try await store.db.write("""
                 MATCH (e:Episode) WHERE e.searchTitleV1 IS NULL OR e.searchNotesV1 IS NULL
+                    OR (e.searchNotesV1 = '' AND e.summary <> '' AND NOT \(Self.hasPublishedNote))
                 WITH e LIMIT 128 \(Self.indexEpisode) RETURN e.id
                 """)
             if rows.count < 128 { break }
@@ -48,6 +64,7 @@ struct SearchRepository: Sendable {
         let seed: String?
         let feedRevision: String?
         let discussion: String?
+        let noteIndex: String?
     }
 
     struct Cursor: Sendable, Equatable {
@@ -62,6 +79,24 @@ struct SearchRepository: Sendable {
         var episodes: [EpisodeHit] = []
         var comments: [Comment] = []
         var next: Cursor?
+    }
+
+    // Collapse a hit on both the title and notes before applying any window.
+    // A correction is immediately searchable via the publisher's fallback,
+    // even if a job stopped between building and compacting this episode.
+    private static func episodeMatches(_ phrase: String) throws -> Statement {
+        try """
+        CALL {
+            CALL db.index.fulltext.queryNodes('episodes_v1', \(phrase)) YIELD node, score
+            RETURN node AS e, score
+            UNION ALL
+            CALL db.index.fulltext.queryNodes('notes_v1', \(phrase)) YIELD node AS d, score
+            MATCH (owner:Player), (e:Episode)-[:HAS_PASSAGE]->(d)
+            WHERE \(isPublishedNote)
+            RETURN e, score
+        }
+        WITH e, max(score) AS score
+        """
     }
 
     private static func literal(_ term: String) -> (Bool, String) {
@@ -109,11 +144,11 @@ struct SearchRepository: Sendable {
                 var episodeTopic: Statement = ""
                 if let topicID { episodeTopic = try "\(EpisodeRepository.effectiveTopics) WHERE topic.id = \(topicID)" }
                 let episodes = try tx.run("""
-                    CALL db.index.fulltext.queryNodes('episodes_v1', \(phrase)) YIELD node AS e, score
+                    \(Self.episodeMatches(phrase))
                     MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e)
                     WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
                     \(episodeTopic)
-                    RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, e.searchNotesV1 AS notes, score, e.id AS id
+                    RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes, score, e.id AS id
                     ORDER BY score DESC, id \(window)
                     """)
                 result.episodes = try episodes.prefix(size).map {
@@ -218,9 +253,7 @@ extension SearchRepository {
                 if !query.topicIDs.isEmpty {
                     filters = try "\(filters) \(EpisodeRepository.effectiveTopics) WHERE topic.id IN \(Array(query.topicIDs))"
                 }
-                let text: Statement = indexed ? try """
-                    CALL db.index.fulltext.queryNodes('episodes_v1', \(phrase)) YIELD node AS e, score
-                    """ : "WITH 0 AS score"
+                let text: Statement = indexed ? try Self.episodeMatches(phrase) : "WITH 0 AS score"
                 let votes = try CypherValue(encoding: evidence.mapValues(\.count))
                 let order: Statement = switch mode {
                 case .keyword: "score DESC, id"
@@ -237,7 +270,7 @@ extension SearchRepository {
                         MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
                         WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isReadable)
                         \(filters)
-                        RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, e.searchNotesV1 AS notes,
+                        RETURN DISTINCT \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
                                score, coalesce(\(votes)[p.id], 0) AS shared, e.id AS id
                         ORDER BY \(order) SKIP \(offset) LIMIT \(size)
                         """)

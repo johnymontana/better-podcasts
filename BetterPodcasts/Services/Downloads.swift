@@ -8,6 +8,12 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     static let model = AppModel()
     private static var completions: [() -> Void] = []
 
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AppModel.registerNotes()
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         handleEventsForBackgroundURLSession identifier: String,

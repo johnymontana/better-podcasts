@@ -33,6 +33,10 @@ final class AppModel {
     var discussionRevision: String? { discussion?.store.discussionPublication.revision }
     private(set) var search: SearchRepository?
     private(set) var searchFailed = false
+    var indexProgress: IndexProgress?
+    var indexMessage: String?
+    var indexWork: Task<Void, Never>?
+    var indexStopping = false
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
@@ -183,6 +187,11 @@ final class AppModel {
         do {
             try await repository.prepare()
             search = repository
+            do {
+                indexProgress = try await IndexJob(store: store).progress()
+            } catch {
+                indexMessage = "Couldn’t read the last preparation. Prepare again to rebuild it."
+            }
         } catch {
             searchFailed = true
         }
