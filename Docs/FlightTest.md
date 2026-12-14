@@ -37,8 +37,9 @@ three 30-second silent clips and disabled model readiness.
    and two minutes rounded up at 1×.
 2. Enable Offline mode, terminate and cold launch on the same library.
    Keep fixture responses available. Check Settings, search Acquired and
-   inspect the positive mention. Play from Offline, pause and seek to about
-   20 seconds. Release the manual pin while keeping the playlist copy.
+   inspect the positive mention. In Library → Flight, confirm both pins on
+   clip 1 and release the manual pin. Check that all three files remain
+   ready. Play from Offline, pause and seek to about 20 seconds.
 3. In Now Playing → Up Next, move 3 ahead of 2. In Library → Up Next,
    release 3's last pin. Try 3, stay offline and verify the order and elapsed
    time. Relaunch with disconnected feed responses.
@@ -57,14 +58,21 @@ count starts and held task resumes through policy transitions.
 
 ### Simulator evidence
 
-December 14, 2026 · `f10bed6` · BetterPodcasts Debug 1.0 (1) · Xcode 27.2
-(27B52) · iOS Simulator 26.5 (23F77). The flight journey passed once on
-iPhone 17 and once on iPad mini (A17 Pro). The iPad run also passed the
-forbidden transfer control. Zero failures or skips in both final bundles.
+December 14, 2026 · `cb15b21` · BetterPodcasts Debug 1.0 (1) · Xcode 27.2
+(27B52) · iOS Simulator 26.5 (23F77). The flight journey and forbidden
+transfer control each passed once on iPhone 17 Pro and once on iPad Pro
+11-inch (M5). Zero failures or skips in both final bundles.
 The strict guard observed no fixture dispatches. Both runs recovered the
 interrupted download, retained the reordered queue and saved position after
 a failed start, and restored completion in History. CI execution on hosted
 runners and all physical checks remain unverified.
+
+On earlier iPad Pro and iPhone 17 Pro simulator runs, XCTest sometimes
+could not tap **Remove download** in Now Playing. The iPad recording
+showed the checkmark. The flight test uses the playlist row to verify pins
+before playback. On each device, also open Now Playing, tap the checkmark
+and verify both pin choices with touch and VoiceOver before releasing either.
+Record any failure and retest after a fix.
 
 In a separate iPhone 17 simulator run on iOS 26.5, choosing **Stay offline**
 from the player sheet returned to Offline. The mini player still showed
