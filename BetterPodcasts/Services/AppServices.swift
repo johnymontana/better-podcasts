@@ -6,6 +6,7 @@ struct AppServices: Sendable {
 
     let policy: NetworkPolicy
     var localModel: any LocalModel
+    var embeddings: (any EmbeddingProvider)?
     let databaseURL: URL?
     let downloadsDirectory: URL
     let artworkDirectory: URL
@@ -25,6 +26,7 @@ struct AppServices: Sendable {
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         let base = (Bundle.main.bundleIdentifier ?? "BetterPodcasts") + ".downloads"
         #if DEBUG
+        if environment["BP_EVALUATE_EMBEDDINGS"] == "1" { embeddings = SentenceEmbeddings() }
         let host = environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
         if host || environment["BP_TEST_LIBRARY"] != nil || environment["BP_TEST_MODE"] != nil {
             let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()

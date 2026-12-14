@@ -13,6 +13,9 @@ struct IndexProgress: Decodable, Equatable, Sendable {
     var cursor: Int
     let total: Int
     var stopped: Bool
+    var vectorCursor: Int?
+    let vectorTotal: Int?
+    var space: String?
     var complete: Bool { stage == .ready }
 }
 
@@ -27,7 +30,11 @@ struct IndexJob: IndexStage {
     let cap: Int
     let batchSize: Int
 
-    init(store: LibraryStore, cap: Int = 10_000, batchSize: Int = 32) {
+    let embeddings: (any EmbeddingProvider)?
+
+    init(store: LibraryStore, cap: Int = 10_000, batchSize: Int = 32,
+         embeddings: (any EmbeddingProvider)? = nil) {
+        self.embeddings = embeddings
         self.store = store
         self.cap = min(10_000, max(1, cap))
         self.batchSize = min(128, max(1, batchSize))
@@ -49,7 +56,7 @@ struct IndexJob: IndexStage {
 
     // Project only the cursor, never all 10,000 source IDs on each batch.
     private static let fields: Statement = """
-        j{.revision, .stage, .attempts, .cursor, .total, .stopped} AS progress
+        j{.revision, .stage, .attempts, .cursor, .total, .stopped, .vectorCursor, .vectorTotal, .space} AS progress
         """
 
     private static func progress(in tx: Transaction) throws -> IndexProgress? {
@@ -80,11 +87,15 @@ struct IndexJob: IndexStage {
                 ORDER BY priority, stamp DESC, id LIMIT \(available)
                 """)
             let ids = try rows.map { try $0.get("id", as: String.self) }
+            let topics = embeddings == nil ? [] : store.taxonomy.topics.prefix(available - ids.count).map(\.id)
+            let vectorTotal: Int? = embeddings == nil ? nil : ids.count + topics.count
             return try tx.run("""
                 MATCH (s:Player) MERGE (j:IndexJob {kind:'notes'})
                 SET j.ids = \(ids), j.total = \(ids.count), j.revision = \(UUID().uuidString),
                     j.cursor = 0, j.stage = 'reclaim', j.attempts = 1, j.stopped = false,
-                    j.catalog = s.catalog, j.seed = s.seed, j.feed = s.feedRevision
+                    j.catalog = s.catalog, j.seed = s.seed, j.feed = s.feedRevision,
+                    j.taxonomy = s.taxonomy, j.topics = \(topics), j.space = null,
+                    j.vectorCursor = \(vectorTotal.map { _ in 0 }), j.vectorTotal = \(vectorTotal)
                 RETURN \(Self.fields)
                 """).single().decode(IndexProgress.self, column: "progress")
         }
@@ -133,6 +144,7 @@ struct IndexJob: IndexStage {
     func advance(_ progress: IndexProgress) async throws -> IndexProgress {
         try Task.checkCancellation()
         let batch = progress.stage == .notes ? try await notes(progress) : []
+        let vectors = progress.stage == .embeddings ? try await encode(progress) : nil
         try Task.checkCancellation()
         return try await store.db.write { tx in
             guard let current = try Self.progress(in: tx), current.revision == progress.revision else {
@@ -144,6 +156,8 @@ struct IndexJob: IndexStage {
                 MATCH (s:Player), (j:IndexJob {kind:'notes'})
                 WHERE s.catalog = j.catalog AND coalesce(s.seed, '') = coalesce(j.seed, '')
                     AND coalesce(s.feedRevision, '') = coalesce(j.feed, '')
+                    AND (j.taxonomy IS NULL OR s.taxonomy = j.taxonomy)
+                    AND (j.stage <> 'embeddings' OR j.revision = s.notesRevision)
                 RETURN j.total AS total
                 """)
             guard !valid.isEmpty, current.total <= cap else { throw ChangedSource() }
@@ -159,7 +173,14 @@ struct IndexJob: IndexStage {
                     SET e.searchNotesV1 = substring(coalesce(e.summary, ''), 0, 4096)
                     DETACH DELETE d RETURN 1 AS deleted
                     """)
-                if old.count < batchSize {
+                let removed = try tx.run("""
+                    MATCH (j:IndexJob {kind:'notes'}), (v:EnglishVector)
+                    WHERE j.vectorTotal IS NULL OR NOT (v.sourceID IN j.ids AND v.kind = 'notes'
+                        OR v.sourceID IN j.topics AND v.kind = 'topic')
+                    WITH v LIMIT \(batchSize) DELETE v RETURN 1 AS deleted
+                    """)
+                try tx.run("MATCH (s:Player) REMOVE s.embeddingRevision, s.embeddingSpace")
+                if old.count < batchSize && removed.count < batchSize {
                     try tx.run("MATCH (s:Player) REMOVE s.notesRevision")
                     next.stage = .notes
                 }
@@ -194,13 +215,24 @@ struct IndexJob: IndexStage {
                     WHERE e.searchNotesV1 <> '' AND d.text = e.searchNotesV1
                     WITH e LIMIT \(batchSize) SET e.searchNotesV1 = '' RETURN e.id
                     """)
-                if updated.count < batchSize { next.stage = .ready }
+                if updated.count < batchSize {
+                    next.stage = next.vectorTotal == nil ? .ready : .embeddings
+                }
+            case .embeddings:
+                if let vectors {
+                    try commit(vectors, to: &next, in: tx)
+                } else {
+                    // A missing, changed or failed encoder cannot unpublish text.
+                    next.stage = .ready
+                }
             default:
                 throw ChangedSource()
             }
             try tx.run("""
                 MATCH (j:IndexJob {kind:'notes'}), (s:Player)
-                SET j.stage = \(next.stage.rawValue), j.cursor = \(next.cursor), s.noteIndex = \(UUID().uuidString)
+                SET j.stage = \(next.stage.rawValue), j.cursor = \(next.cursor),
+                    j.vectorCursor = \(next.vectorCursor), j.space = \(next.space),
+                    s.noteIndex = CASE WHEN \(current.stage == .embeddings) THEN s.noteIndex ELSE \(UUID().uuidString) END
                 """)
             return next
         }

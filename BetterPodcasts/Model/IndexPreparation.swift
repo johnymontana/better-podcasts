@@ -43,14 +43,15 @@ extension AppModel {
     @discardableResult
     func prepareNotes(for selected: [Episode]? = nil) -> Task<Void, Never>? {
         guard let search, indexWork == nil else { return nil }
-        let job = IndexJob(store: search.store)
+        let job = IndexJob(store: search.store, embeddings: embeddings)
         indexMessage = nil
         let work = Task {
             defer { if !indexStopping { indexWork = nil } }
             do {
                 if let selected {
-                    let manual = downloads.manifest.compactMap { $0.value.pins.contains(.manual) ? $0.key : nil }
-                    let pinned = downloads.manifest.compactMap { !$0.value.pins.isEmpty ? $0.key : nil }
+                    let verified = verifiedEpisodes.map(\.id)
+                    let manual = verified.filter { downloads.manifest[$0]?.pins.contains(.manual) == true }
+                    let pinned = verified.filter { downloads.manifest[$0]?.pins.isEmpty == false }
                     indexProgress = try await job.start(selected: selected.map(\.id), manual: manual, pinned: pinned)
                 } else {
                     indexProgress = try await job.resume()
