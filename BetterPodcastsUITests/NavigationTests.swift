@@ -296,7 +296,8 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(offline.waitForExistence(timeout: 10))
         offline.tap()
         XCTAssertTrue(app.staticTexts["Offline"].firstMatch.isHittable)
-        stopNearTop(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 downloaded'")).firstMatch)
+        stopNearTop(app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'Offline audio' AND label CONTAINS '3 downloaded ·'")).firstMatch)
         let motion = UIAccessibility.isReduceMotionEnabled
         let transparency = UIAccessibility.isReduceTransparencyEnabled
         capture("Scrolled Offline · Reduce Motion \(motion) · Reduce Transparency \(transparency)")
