@@ -136,6 +136,34 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(fixtures.blocked, [:])
     }
 
+    func testTripPreviewAndCachedArtworkNeverDispatchBeforeExplicitDownloads() async throws {
+        let services = testServices()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let app = AppModel(services: services)
+        await app.load()
+        let show = try XCTUnwrap(app.shows["1050462261"])
+        let items = FixtureServices.tripEpisodes(count: 20, showID: show.id)
+        for episode in items { app.enqueue(episode, next: false) }
+        let cover = await app.artwork.cachedCover(show)
+        XCTAssertNil(cover)
+        XCTAssertEqual(app.tripSummary(items).missing, items)
+        XCTAssertEqual(fixtures.dispatched, [:])
+        XCTAssertTrue(fixtures.transfers.isEmpty)
+        XCTAssertTrue(app.downloads.manifest.isEmpty)
+        XCTAssertNil(app.pendingStart)
+        XCTAssertTrue(app.policy.allowsNetwork)
+
+        for (index, episode) in items.enumerated() {
+            app.download(episode)
+            await app.downloads.waitForIdle()
+            let summary = app.tripSummary(items)
+            XCTAssertEqual(summary.ready, Array(items.prefix(index + 1)))
+            XCTAssertEqual(summary.missing, Array(items.dropFirst(index + 1)))
+            XCTAssertEqual(fixtures.dispatched[.backgroundTransfer], index + 1)
+        }
+        await app.checkpoint()
+    }
+
     func testListingRecoveryRequiresCurrentConfirmationAtDispatch() async throws {
         let services = testServices()
         let fixtures = try XCTUnwrap(services.fixtures)

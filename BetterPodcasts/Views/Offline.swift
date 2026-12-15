@@ -18,11 +18,16 @@ struct DownloadsView: View {
                 VStack(spacing: 0) {
                     CoastArt().frame(height: width == .regular ? 208 : 107).clipped().accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 7) {
-                        Label("Ready to play", systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
-                        Text(totals.seconds.listeningTime).font(.beach(.largeTitle)).monospacedDigit()
-                        Text("\(totals.ready.count) downloaded · \(totals.bytes.fileSize) · \(app.library.rate.formatted())×")
-                        if totals.unknownDurations > 0 { Text("Unknown duration · \(totals.unknownDurations)") }
+                        readiness(totals)
+                        if totals.ready.isEmpty {
+                            NavigationLink {
+                                PlaylistView(id: app.library.queue.id)
+                                    .environment(\.cachedArtworkOnly, true)
+                            } label: {
+                                Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                    .font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                            }
+                        }
                         Divider().padding(.vertical, 4)
                         OfflineModeSection()
                     }
@@ -88,6 +93,29 @@ struct DownloadsView: View {
         }
     }
 
+    private func readiness(_ totals: TripSummary) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if totals.ready.isEmpty {
+                Label("No audio downloaded", systemImage: "tray")
+                    .font(.beach(.title2))
+                Text("Downloads need an internet connection and Offline mode turned off.")
+                    .foregroundStyle(Color.mutedInk)
+            } else {
+                Label(totals.allPlayed ? "All downloads played" : "Ready to play",
+                      systemImage: totals.allPlayed ? "arrow.counterclockwise" : "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                if totals.seconds > 0 {
+                    Text(totals.seconds.listeningTime).font(.beach(.largeTitle)).monospacedDigit()
+                }
+                Text("\(totals.ready.count) downloaded · \(totals.bytes.fileSize) · \(app.library.rate.formatted())×")
+                if totals.unknownDurations > 0 { Text("Unknown duration · \(totals.unknownDurations)") }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("Offline audio")
+    }
+
     private func heading(_ title: String) -> some View {
         Text(title).font(.beach(.title2)).accessibilityAddTraits(.isHeader)
     }
@@ -111,6 +139,7 @@ struct TripButton: View {
                     }.padding(20).frame(maxWidth: 700)
                 }
                 .background(Color.sand.ignoresSafeArea())
+                .catalogDestinations(app)
                 .navigationTitle("Prepare for a trip").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { showing = false } }
                 .errorAlert(app)
@@ -139,9 +168,9 @@ private struct NotesPreparation: View {
             }
             if let message = app.indexMessage { Text(message) }
             if !running && progress?.complete != false {
-                Text("Start with this selection, downloads and saved episodes. Search stays available.")
+                Text("Optional. Start with this selection, downloads and saved episodes. Search stays available.")
                     .foregroundStyle(Color.mutedInk)
-                Button("Prepare now") { app.prepareNotes(for: episodes) }
+                Button("Prepare notes") { app.prepareNotes(for: episodes) }
                     .accessibilityLabel("Prepare notes now")
                     .disabled(app.search == nil)
                     .frame(minHeight: 44)
@@ -160,7 +189,7 @@ private struct NotesPreparation: View {
             }
         }
         .disabled(app.transcribing)
-        .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.lagoon)
+        .buttonStyle(.borderless).tint(.lagoon)
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.foam, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -216,6 +245,9 @@ private struct TripPanel: View {
             } else {
                 progress(summary)
                 Text(space(summary)).foregroundStyle(Color.mutedInk)
+                if !summary.missing.isEmpty {
+                    MissingAudio(episodes: summary.missing).id(limit)
+                }
                 Text(app.policy.allowsNetwork ? "Wi-Fi or cellular as allowed by iOS." : "Offline mode is on. Transfers are paused.")
                 if summary.needsSpace(free) {
                     Label("Not enough space. Free storage and retry.", systemImage: "exclamationmark.triangle")
@@ -262,7 +294,8 @@ private struct TripPanel: View {
 
     private func progress(_ summary: TripSummary) -> some View {
         let ready = "\(summary.ready.count) of \(summary.count) ready"
-        let time = "\(summary.seconds.listeningTime) at \(app.library.rate.formatted())×"
+        let time = summary.allPlayed ? "All downloads played" :
+            (summary.seconds > 0 ? "\(summary.seconds.listeningTime) at \(app.library.rate.formatted())×" : "")
         return VStack(alignment: .leading, spacing: 10) {
             ViewThatFits {
                 HStack { Text(ready).bold().fixedSize(); Spacer(); Text(time).fixedSize() }
@@ -272,10 +305,6 @@ private struct TripPanel: View {
                 .accessibilityLabel("Available offline").accessibilityValue(ready)
                 .animation(reduceMotion ? nil : .easeInOut, value: summary.ready.count)
             if summary.unknownDurations > 0 { Text("Unknown duration · \(summary.unknownDurations)") }
-            if !summary.missing.isEmpty {
-                Text("Missing audio · \(summary.missing.map(\.title).joined(separator: ", "))")
-                    .foregroundStyle(Color.mutedInk).lineLimit(2)
-            }
         }
     }
 
@@ -348,6 +377,46 @@ private struct TripPanel: View {
         guard !Task.isCancelled else { return }
         preview = items ?? []
         loading = false
+    }
+}
+
+private struct MissingAudio: View {
+    @Environment(AppModel.self) private var app
+    let episodes: [Episode]
+    @State private var expanded: Bool?
+
+    var body: some View {
+        let showing = expanded ?? (episodes.count == 1)
+        Button { expanded = !showing } label: {
+            HStack {
+                Text("Missing audio · \(episodes.count)").font(.headline)
+                Spacer()
+                Image(systemName: showing ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.lagoon).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityValue(showing ? "Expanded" : "Collapsed")
+        if showing {
+            ForEach(episodes) { episode in
+                let show = app.shows[episode.showID]?.title ?? "Unknown show"
+                NavigationLink {
+                    EpisodeView(episode: episode).environment(\.cachedArtworkOnly, true)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                            Text(show).foregroundStyle(Color.mutedInk)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(Color.lagoon)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(episode.title), \(show)")
+            }
+        }
     }
 }
 
