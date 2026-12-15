@@ -2,7 +2,8 @@
 
 [Stage interfaces](STAGES.md) · [Resolver](hn_podcast_graph/resolve.py) · [Synthetic examples](tests/test_resolve.py)
 
-A candidate describes what an HN author might mean. A publisher check
+Under [ADR 0035](../Docs/adr/0035-hn-research-graph.md), a candidate
+describes what an HN author might mean. A publisher check
 establishes what the publisher lists. The original hypothesis, confidence,
 reason, alternatives and stance stay in the extraction.
 
@@ -20,9 +21,20 @@ metadata only. A publisher page with explicit PodcastSeries metadata and
 a same-site series URL can establish a show without a usable feed. Prefer
 an Apple collection ID corroborated by publisher metadata, then an RSS
 podcast:guid, then the final feed or canonical publisher page URL. Reconcile
-aliases sharing a feed before assigning fallback IDs. Keep competing shows
-provisional unless a supplied link identifies one. A second matching
-directory entry can indicate ambiguity even if its feed is missing.
+aliases sharing a final feed URL before assigning fallback IDs.
+
+An Apple link on a publisher page is a lookup hint. A page advertising
+another show keeps its own series URL as its identity when supported by
+same-site PodcastSeries metadata. Keep the conflicting RSS title as
+inconclusive evidence. Assign the Apple ID only through a checked directory
+feed. For a page lookup, its RSS title must match the advertised feed or
+series title after normalization. An explicit Apple link supplied by the
+HN author can identify a directory entry directly.
+
+Keep competing shows provisional unless a supplied link identifies one.
+A second matching directory entry can indicate ambiguity even if its feed
+is missing. Different publisher GUIDs for the same Apple ID disqualify that
+ID across mentions. Retain the conflicting checks on the provisional targets.
 
 Consider only installments with a matching RSS link or normalized title.
 A linked item takes priority over a title match. For short archives, use
@@ -36,12 +48,18 @@ never existed. Series mentions stay at show level outside both analyses.
 ## Which associations count
 
 Both sets require a single publisher-backed identity for the selected
-hypothesis. The cutoffs below are analysis choices. Scores have no
+hypothesis. Check each association against its own observed titles, links
+and publisher checks before combining evidence for display. A verified
+check on another mention cannot qualify this one. When aliases differ,
+use the lexicographically first observed name for display and order checks
+by URL so input order has no effect. The cutoffs below are analysis choices. Scores have no
 probability calibration.
 
 - **Headline** requires a sole hypothesis scoring at least 0.90, plus
-  either an identifying link on the span, the publisher title in the
-  quote, or an initialism whose expansion occurs in an attributed ancestor.
+  either an identifying link on the span, a whole normalized quote equal
+  to the publisher title, or an initialism whose expansion occurs in an
+  attributed ancestor. “Example” alone cannot establish a headline match
+  for “Example for Gardeners”.
 - **Broader** includes those matches and the unique highest-scored
   hypothesis when it scores at least 0.65 and leads any runner-up by
   at least 0.15. It can include an indirect description of a verified
@@ -80,3 +98,10 @@ matching evidence enters the graph. Missing, inconclusive and failed
 observations survive resume. With `replay=True` the resolver requires
 the frozen observations and checks their URLs and digests without DNS or
 network requests.
+
+For original or reviewed spans, `resolve_frozen(capture, extractions,
+run_dir, *, corrections=None)` applies the same matching rules to a
+validated set of extractions. It reads only frozen observations, fails
+on a missing observation and applies only the supplied corrections. It
+leaves the original revision and saved choices untouched. Use
+`resolve(..., replay=True)` to enforce the original revision binding.

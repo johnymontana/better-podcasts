@@ -376,12 +376,12 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
             checks.append(source.check("inconclusive", "No podcast RSS with audio metadata"))
             return
         # A site's lone Apple anchor may be a cross-promotion.
-        if not (supplied or _apple_id(link) or (listing.publisher_page and apple)
-                or _norm(listing.name) == _norm(name)):
+        if not (supplied or _apple_id(link) or _norm(listing.name) == _norm(name)):
             checks.append(source.check("inconclusive", f"Conflicting RSS title {listing.name}"))
             return
         listing.apple = identifier
-        listing.direct = supplied or bool(_apple_id(link) or (apple and listing.publisher_page))
+        reciprocal = apple and (listing.publisher_page or page.show)
+        listing.direct = supplied or bool(_apple_id(link) or reciprocal)
         result.listings.append(listing)
 
     if direct:
@@ -402,48 +402,80 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
                 check = result.page_check.model_copy(update={
                     "outcome": "verified", "reason": "Publisher PodcastSeries metadata",
                 })
-                result.listings.append(_Listing(page.show, check, apple=apple, direct=True))
+                result.listings.append(_Listing(page.show, check, direct=True))
         checks.append(result.page_check)
     return result
 
 
+@dataclass
+class _Publishers:
+    ids: dict[str, set[str]]  # final observation URL to possible stable show IDs
+    conflicts: dict[str, list[PublisherCheck]]  # show IDs with competing publisher GUIDs
+
+
+def _reconcile(observations: list[_Evidence]) -> _Publishers:
+    """Only publisher-backed listings can associate a feed with a directory ID."""
+    ids = defaultdict(set)
+    publishers = defaultdict(dict)
+    for found in observations:
+        for row in found.listings:
+            if row.apple:
+                show_id = stable_id("show", "apple", row.apple)
+                ids[row.check.url].add(show_id)
+                if row.guid:
+                    publishers[show_id][row.check.url] = row
+    conflicts = {
+        show_id: [row.check for row in rows.values()]
+        for show_id, rows in publishers.items() if len({r.guid for r in rows.values()}) > 1
+    }
+    for found in observations:
+        for row in found.listings:
+            url = row.check.url
+            if url in ids:
+                continue
+            if row.guid:
+                ids[url].add(stable_id("show", "podcast:guid", row.guid))
+            elif found.page_check and url == found.page_check.url:
+                ids[url].add(stable_id("show", "page", found.page.show_url))
+            else:
+                ids[url].add(stable_id("show", "feed", url))
+    return _Publishers(ids, conflicts)
+
+
 def _merge_checks(target: Target, checks: list[PublisherCheck]) -> None:
-    # One edge per source observation, even across repeated mentions and aliases.
+    # One deterministic edge per source observation, even across repeated mentions and aliases.
     merged = {c.url: c for c in target.checks}
     for check in checks:
-        if check.url not in merged or check.outcome == "verified":
+        old = merged.get(check.url)
+        if old is None or (check.outcome == "verified", check.reason) > (old.outcome == "verified", old.reason):
             merged[check.url] = check
-    target.checks = list(merged.values())
+    target.checks = [merged[url] for url in sorted(merged)]
 
 
-def _identify(evidence: _Evidence, directory_ids: dict[str, set[str]], targets: dict[str, Target],
+def _identify(evidence: _Evidence, publishers: _Publishers, targets: dict[str, Target],
               key: str, index: int, mention: Mention) -> tuple[Target, bool, bool]:
-    """Return the target, whether publisher identities compete, and a direct link match."""
+    """Build local targets from this hypothesis alone, retaining any competing observations."""
     hypothesis = mention.hypotheses[index]
     page = evidence.page
     checks = evidence.checks.copy()
     matches = defaultdict(list)
     for listing in evidence.listings:
-        url = listing.check.url
-        ids = {listing.apple} if listing.apple else directory_ids.get(url, set())
-        if ids:
-            keys = [stable_id("show", "apple", i) for i in sorted(ids)]
-        elif listing.guid:
-            keys = [stable_id("show", "podcast:guid", listing.guid)]
-        elif evidence.page_check and url == evidence.page_check.url:
-            keys = [stable_id("show", "page", page.show_url)]
-        else:
-            keys = [stable_id("show", "feed", url)]
-        for show_id in keys:
+        for show_id in publishers.ids[listing.check.url]:
             matches[show_id].append(listing)
     linked = {k for k, rows in matches.items() if any(r.direct or r.linked for r in rows)}
     choices = linked or matches.keys()
-    publisher_ids = {row.guid for k in choices for row in matches[k] if row.guid}
-    conflict = len(choices) > 1 or len(publisher_ids) > 1 or (evidence.competing and not linked)
+    conflict = len(choices) > 1 or (evidence.competing and not linked)
+    for show_id in choices:
+        if show_id in publishers.conflicts:
+            conflict = True
+            checks.extend(c.model_copy(update={
+                "outcome": "inconclusive", "reason": f"{c.reason}. Competing publisher matches",
+            }) for c in publishers.conflicts[show_id])
     if len(choices) == 1 and not conflict:
         show_id = next(iter(choices))
         rows = matches[show_id]
-        show = targets.setdefault(show_id, Target(id=show_id, kind="show", name=rows[0].name))
+        show = Target(id=show_id, kind="show", name=min(r.name for r in rows))
+        targets[show_id] = show
         for other in evidence.listings:
             if other not in rows:
                 checks.append(other.check.model_copy(update={
@@ -471,9 +503,8 @@ def _identify(evidence: _Evidence, directory_ids: dict[str, set[str]], targets: 
         if len(episodes) == 1:
             (scheme, value), title = next(iter(episodes.items()))
             episode_id = stable_id("episode", show_id, scheme, value)
-            episode = targets.setdefault(episode_id, Target(
-                id=episode_id, kind="episode", name=title, show_id=show_id,
-            ))
+            episode = Target(id=episode_id, kind="episode", name=title, show_id=show_id)
+            targets[episode_id] = episode
             _merge_checks(episode, checks + [
                 c.model_copy(update={"reason": f"{c.reason}. Episode {scheme} {value}"}) for c in sources
             ])
@@ -499,7 +530,7 @@ def _supported_name(mention: Mention, target: Target, context: list[str]) -> boo
     name, quote = _norm(target.name), _norm(mention.quote)
     if not name or not quote:
         return False
-    if f" {name} " in f" {quote} ":
+    if name == quote:
         return True
     initials = "".join(word[0] for word in name.split())
     return len(initials) >= 2 and quote == initials and any(
@@ -535,7 +566,6 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
             corrections: list[Correction] | None = None, replay: bool = False) -> Resolution:
     """Resolve every hypothesis. Frozen observations include negative results and failures."""
     mentions = validate_extractions(capture, extractions)
-    items = {i.hn_id: i for i in capture.items}
     folder = run_dir / "resolve"
     for change in corrections or []:
         if change.mention_id not in mentions or (
@@ -546,11 +576,21 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
     if len({c.mention_id for c in corrections or []}) != len(corrections or []):
         raise ValueError("Duplicate correction")
     corrections = _revision(folder, capture, extractions, corrections, replay)
+    return _match(capture, extractions, mentions, _Web(folder, replay), corrections)
+
+
+def resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+                   corrections: list[Correction] | None = None) -> Resolution:
+    """Match original or reviewed spans without reading or changing the saved review choices."""
+    mentions = validate_extractions(capture, extractions)
+    return _match(capture, extractions, mentions, _Web(run_dir / "resolve", replay=True), corrections or [])
+
+
+def _match(capture: Capture, extractions: list[Extraction], mentions: dict[str, Mention],
+           web: _Web, corrections: list[Correction]) -> Resolution:
+    items = {i.hn_id: i for i in capture.items}
     changes = {c.mention_id: c for c in corrections}
-    web = _Web(folder, replay)
     evidence = {}
-    directory_ids = defaultdict(set)
-    # Reconcile feed aliases across the whole run before assigning fallback IDs.
     for result in extractions:
         for mention in result.mentions:
             key = capture.mention_id(result.hn_id, mention)
@@ -567,10 +607,8 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
                     link = ""
                 found = _lookup(web, mention, hypothesis, link)
                 evidence[key, i] = found, bool(link and link in overlap)
-                for row in found.listings:
-                    if row.apple:
-                        directory_ids[row.check.url].add(row.apple)
 
+    publishers = _reconcile([found for found, _ in evidence.values()])
     targets = {}
     candidates = []
     for key, mention in mentions.items():
@@ -579,7 +617,8 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
         context = [items[hn_id].text for hn_id in mention.context_ids]
         for i, hypothesis in enumerate(mention.hypotheses):
             found, anchored = evidence[key, i]
-            target, conflict, linked = _identify(found, directory_ids, targets, key, i, mention)
+            local = {}
+            target, conflict, linked = _identify(found, publishers, local, key, i, mention)
             verified = any(c.outcome == "verified" for c in target.checks)
             selected = change and change.hypothesis_index == i
             supported = (linked and anchored) or _supported_name(mention, target, context)
@@ -598,6 +637,16 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
             candidates.append(Candidate(mention_id=key, hypothesis_index=i, target_id=target.id,
                                         status=status, headline=headline, broader=broader))
 
-    resolution = Resolution(targets=list(targets.values()), candidates=candidates, corrections=corrections)
+            # A target's combined evidence and display name must never decide a later mention.
+            for record in local.values():
+                if record.id not in targets:
+                    targets[record.id] = record
+                else:
+                    shared = targets[record.id]
+                    shared.name = min(shared.name, record.name)
+                    _merge_checks(shared, record.checks)
+
+    resolution = Resolution(targets=[targets[k] for k in sorted(targets)], candidates=candidates,
+                            corrections=corrections)
     resolution.validate_against(mentions)
     return resolution
