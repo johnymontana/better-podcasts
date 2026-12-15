@@ -955,6 +955,23 @@ private extension XCTestCase {
         tap(item, in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
     }
+
+    func saveSignalAndRelaunchOffline(_ app: XCUIApplication, largeText: Bool) {
+        tap(app.buttons["Download episode"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        tap(app.buttons["Save text for offline reading"], in: app)
+        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+    }
 }
 
 @MainActor
@@ -1071,19 +1088,7 @@ final class TranscriptSeekTests: XCTestCase {
         openSignalEpisode(app)
         tap(app.buttons["Episode options"], in: app)
         tap(app.buttons["Play Last"], in: app)
-        tap(app.buttons["Download episode"], in: app)
-        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        tap(app.buttons["Save text for offline reading"], in: app)
-        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
-        toggleOfflineMode(app, on: true)
-        app.terminate()
-        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
-        if largeText {
-            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        }
-        app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        saveSignalAndRelaunchOffline(app, largeText: largeText)
         app.buttons["Search"].firstMatch.tap()
         let field = app.textFields["Shows, episodes, comments"]
         tap(field, in: app)
@@ -2171,6 +2176,56 @@ final class IntentPreviewTests: XCTestCase {
 
 @MainActor
 final class SimilarityJourneyTests: XCTestCase {
+    func testUnrelatedTranscriptRequiresExplicitWholeLibrarySearch() {
+        let app = openDiscover(feed: "transcripts")
+        openSignalEpisode(app)
+        saveSignalAndRelaunchOffline(app, largeText: UIDevice.current.userInterfaceIdiom == .pad)
+        tap(app.buttons[ferry], in: app)
+        tap(app.buttons["More like this"], in: app)
+        let field = app.textFields["Filter similar episodes"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if app.switches["On this device"].firstMatch.exists {
+            tapSwitch(app.switches["On this device"].firstMatch)
+        } else {
+            tap(app.buttons["On this device"].firstMatch, in: app)
+        }
+        let phrase = "high harbor tone"
+        field.tap()
+        field.typeText(phrase + "\n")
+        let global = app.buttons["Search whole library"]
+        let widen = app.buttons["Search all results"]
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'passage.'")).firstMatch
+        XCTAssertTrue(global.waitForExistence(timeout: 6))
+        XCTAssertFalse(hit.exists)
+        capture("No related downloaded transcript")
+        tap(widen, in: app)
+        XCTAssertTrue(global.waitForExistence(timeout: 6))
+        XCTAssertFalse(widen.exists)
+        XCTAssertFalse(hit.exists)
+        XCTAssertEqual(field.value as? String, phrase)
+        tap(global, in: app)
+        XCTAssertTrue(hit.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, phrase)
+        XCTAssertTrue(hit.label.contains("Who Owns the Ocean?"))
+        XCTAssertTrue(hit.label.contains("High harbor tone"))
+        XCTAssertTrue(hit.label.contains("Audio on this device"))
+        capture("Whole-library transcript match")
+        tap(hit, in: app)
+        let high = app.buttons["transcript.play.1"]
+        XCTAssertTrue(high.waitForExistence(timeout: 6))
+        XCTAssertTrue(high.label.contains("Play from 0:13"))
+        XCTAssertTrue(high.label.contains("High harbor tone"))
+        XCTAssertTrue(high.isSelected)
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        capture("Highlighted cue · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(global.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, phrase)
+        XCTAssertFalse(hit.exists)
+    }
+
     private func disconnectedLibrary(largeText: Bool = false) -> XCUIApplication {
         let app = openDiscover(largeText: largeText, feed: "normal", discussion: "pair", model: "disabled")
         tap(app.buttons["show.173001861"], in: app)

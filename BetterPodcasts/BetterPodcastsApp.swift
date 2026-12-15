@@ -189,6 +189,9 @@ extension View {
         .navigationDestination(for: SimilarRoute.self) { route in
             SearchView(seed: route.episode)
         }
+        .navigationDestination(for: LibrarySearchRoute.self) { route in
+            SearchView(phrase: route.phrase)
+        }
         .navigationDestination(for: GuestRoute.self) { route in
             GuestsView(person: route.id, topicID: route.topicID)
         }
