@@ -106,12 +106,7 @@ struct MixView: View {
             DisclosureGroup("Keyword and recommendations") {
                 TextField("Episode keyword or phrase", text: $query.term)
                     .textFieldStyle(.roundedBorder).submitLabel(.done)
-                Picker("Seed show", selection: $query.seedShowID) {
-                    Text("None").tag(String?.none)
-                    ForEach(app.catalog) { Text($0.title).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.navigationLink)
-                .onChange(of: query.seedShowID) { if query.seedShowID == nil { query.requireShared = false } }
+                SeedShowButton(query: $query)
                 Text("Favor shows recommended by the same people on Hacker News.")
                     .font(.footnote).foregroundStyle(Color.mutedInk)
             }

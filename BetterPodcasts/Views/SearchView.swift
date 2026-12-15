@@ -197,6 +197,34 @@ struct AvailabilityPicker: View {
     }
 }
 
+struct SeedShowButton: View {
+    @Environment(AppModel.self) private var app
+    @Binding var query: SearchRepository.Query
+    @State private var choosing = false
+
+    var body: some View {
+        let title = query.seedShowID.flatMap { app.shows[$0]?.title } ?? "None"
+        Button { choosing = true } label: {
+            LabeledContent("Seed show") {
+                HStack {
+                    Text(title)
+                    Image(systemName: "chevron.right").font(.footnote.bold())
+                }.foregroundStyle(Color.lagoon)
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("seed.show")
+        .accessibilityLabel("Seed show")
+        .accessibilityValue(title)
+        .sheet(isPresented: $choosing) {
+            ShowPicker(selectedID: query.seedShowID, allowsNone: true) { id in
+                query.seedShowID = id
+                if id == nil { query.requireShared = false }
+            }
+        }
+    }
+}
+
 private struct EpisodeFilters: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -206,13 +234,7 @@ private struct EpisodeFilters: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Seed show", selection: $query.seedShowID) {
-                        Text("None").tag(String?.none)
-                        ForEach(app.catalog) { show in Text(show.title).tag(Optional(show.id)) }
-                    }
-                    .pickerStyle(.navigationLink)
-                    .accessibilityIdentifier("seed.show")
-                    .onChange(of: query.seedShowID) { if query.seedShowID == nil { query.requireShared = false } }
+                    SeedShowButton(query: $query)
                     Toggle("Require shared recommendation", isOn: $query.requireShared)
                         .disabled(query.seedShowID == nil)
                 } header: {
@@ -291,7 +313,7 @@ private struct SearchResults: View {
         // The small catalog is available even during first-run indexing.
         return app.catalog.filter {
             (topicID == nil || app.topic(for: $0)?.id == topicID)
-                && (term.isEmpty || $0.title.localizedStandardContains(term) || $0.author.localizedStandardContains(term))
+                && $0.matchesTitleOrCreator(term)
         }
     }
 

@@ -435,13 +435,17 @@ private extension XCTestCase {
         XCTAssertTrue((time.value as? String)?.hasSuffix("of \(minutes) minutes") == true)
     }
 
-    func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
+    func createPlaylist(_ app: XCUIApplication, named name: String) {
         app.buttons["Library"].firstMatch.tap()
-        app.buttons["Playlists"].tap()
+        tap(app.buttons["Playlists"], in: app)
         app.buttons["New Playlist"].tap()
         let alert = app.alerts.firstMatch
         alert.textFields.firstMatch.typeText(name)
         alert.buttons["Create"].tap()
+    }
+
+    func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
+        createPlaylist(app, named: name)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
         app.buttons["Add episodes"].tap()
     }
@@ -1046,7 +1050,7 @@ final class TopicFilterTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
+    func openBaselineCatalog(largeText: Bool, download: String = "normal") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
@@ -1054,11 +1058,42 @@ private extension XCTestCase {
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = download
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        return app
+    }
+
+    func openOfflineCatalog() -> XCUIApplication {
+        let app = openBaselineCatalog(largeText: false)
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    func stageShow(_ title: String, by phrase: String, in app: XCUIApplication) {
+        let field = app.textFields["Title or creator"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(phrase + "\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let row = app.buttons[title]
+        tap(row, in: app)
+        XCTAssertTrue(row.isSelected)
+        XCTAssertFalse((row.value as? String ?? "").isEmpty)
+        capture("\(title) selected · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+    }
+
+    func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
+        let app = openBaselineCatalog(largeText: UIDevice.current.userInterfaceIdiom == .pad, download: download)
         let show = app.buttons["show.1050462261"]
         show.tap()
         let options = app.buttons.matching(identifier: "Episode options")
@@ -2080,6 +2115,28 @@ final class TripJourneyTests: XCTestCase {
         capture("Missing file after relaunch")
     }
 
+    func testFindTripShowByPartialTitleOffline() {
+        let app = openOfflineCatalog()
+        createPlaylist(app, named: "Trip")
+        openPreparedPlaylist(app, named: "Trip")
+        let playlist = app.buttons["Prepare Trip"]
+        tap(playlist, in: app)
+        app.buttons["Shows"].tap()
+        stageShow("The Rest Is History", by: "rest is hist", in: app)
+        app.navigationBars["Shows"].buttons["Cancel"].tap()
+        tap(playlist, in: app)
+        app.buttons["Shows"].tap()
+        stageShow("The Rest Is History", by: "rest is hist", in: app)
+        app.navigationBars["Shows"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Prepare The Rest Is History"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.steppers.firstMatch.exists)
+        waitForOfflineProgress(app, ready: 0, total: 3)
+        if !app.steppers.firstMatch.isHittable { app.swipeUp() }
+        capture("Trip show preview")
+        XCTAssertTrue(app.staticTexts["No downloads"].exists)
+        checkOfflineMode(app, on: true)
+    }
+
     func testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch() throws {
         let app = queueLocalEpisodes(2)
         let prepare = app.buttons["Make available offline"]
@@ -2215,6 +2272,48 @@ final class TripJourneyTests: XCTestCase {
 
 @MainActor
 final class ManualFilterTests: XCTestCase {
+    func testFindSeedByCreatorAndClearSharedRequirementOffline() {
+        let app = openOfflineCatalog()
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Follow"], in: app)
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons["Filters"], in: app)
+        let seed = app.buttons["seed.show"]
+        tap(seed, in: app)
+        XCTAssertTrue(app.buttons["None"].isSelected)
+        XCTAssertLessThan(app.buttons["Acquired"].frame.minY, app.buttons["5-4"].frame.minY)
+        stageShow("Acquired", by: "gilbert", in: app)
+        app.navigationBars["Seed show"].buttons["Done"].tap()
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "Acquired")
+        let shared = app.switches["Require shared recommendation"].firstMatch
+        tapSwitch(shared)
+        XCTAssertEqual(shared.value as? String, "1")
+        tap(seed, in: app)
+        XCTAssertTrue(app.buttons["Acquired"].isSelected)
+        stageShow("The Rest Is History", by: "rest is", in: app)
+        let picker = app.navigationBars["Seed show"]
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        } else {
+            picker.swipeDown()
+        }
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "Acquired")
+        XCTAssertEqual(shared.value as? String, "1")
+        tap(seed, in: app)
+        app.buttons["None"].tap()
+        app.navigationBars["Seed show"].buttons["Done"].tap()
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "None")
+        XCTAssertFalse(shared.isEnabled)
+        XCTAssertEqual(shared.value as? String, "0")
+        capture("Cleared seed")
+        let counts = app.staticTexts["Fixture requests 0, blocked 0"]
+        if !counts.exists { app.swipeUp() }
+        XCTAssertTrue(counts.waitForExistence(timeout: 5))
+    }
+
     func testFilterAndRemoveWhileDisconnected() { exercise(strict: false) }
     func testFilterAndRemoveWhileConnectedWithOfflineMode() { exercise(strict: true) }
 
@@ -2258,6 +2357,7 @@ final class ManualFilterTests: XCTestCase {
         app.buttons["Filters"].tap()
         tap(app.buttons["seed.show"], in: app)
         tap(app.buttons["Acquired"], in: app)
+        app.navigationBars["Seed show"].buttons["Done"].tap()
         enable("Require shared recommendation")
         enable("Unfinished only")
         enable("Limit time per episode")
@@ -2457,6 +2557,34 @@ final class IndexPreparationTests: XCTestCase {
 
 @MainActor
 final class MixJourneyTests: XCTestCase {
+    func testMixSeedByCreatorOffline() {
+        let app = openOfflineCatalog()
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Build a mix"], in: app)
+        tap(app.buttons["Keyword and recommendations"], in: app)
+        let seed = app.buttons["seed.show"]
+        tap(seed, in: app)
+        stageShow("99% Invisible", by: "roman mars", in: app)
+        app.navigationBars["Seed show"].buttons["Done"].tap()
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "99% Invisible")
+        capture("Mix seed")
+        tap(seed, in: app)
+        app.buttons["None"].tap()
+        app.navigationBars["Seed show"].buttons["Cancel"].tap()
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "99% Invisible")
+        tap(seed, in: app)
+        app.buttons["None"].tap()
+        app.navigationBars["Seed show"].buttons["Done"].tap()
+        XCTAssertTrue(seed.waitForExistence(timeout: 5))
+        XCTAssertEqual(seed.value as? String, "None")
+        app.navigationBars.buttons["Cancel"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        XCTAssertTrue(app.staticTexts["No downloads"].exists)
+    }
+
     func testNoDownloadsOffersOfflineAndKeepsPreferencesOnReturn() {
         let app = openDiscover(largeText: UIDevice.current.userInterfaceIdiom == .phone)
         tap(app.buttons["show.1050462261"], in: app)
