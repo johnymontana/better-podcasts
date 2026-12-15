@@ -94,10 +94,15 @@ Comparison checks the digest of sorted logical source records including provenan
 
 ### Review missed mentions and corrections
 
-Keep the original `$RUN/hn-podcasts-2026.rl` in place. Plain replay must reproduce
-the original manifest. If publisher matching has changed, plain replay can fail
-that check. Use a review to derive a separate revision from the verified original,
-even for a resolver-only comparison with empty additions and corrections.
+The top-level `$RUN/manifest.json` seals the run. Keep the original
+`$RUN/hn-podcasts-2026.rl` and `$RUN/resolve/revision.json` in place. Direct
+resolver calls cannot update the saved choices. Use `replay --corrections`
+to publish changes under [ADR 0036](../Docs/adr/0036-hn-evidence-revisions.md).
+
+Plain replay must reproduce the original manifest. If publisher matching
+has changed, plain replay can fail that check. Use a review to derive a
+separate revision from the verified original, even for a resolver-only
+comparison with empty additions and corrections.
 
 To inspect alternatives locally, export `FILE` from the preceding example.
 
@@ -172,8 +177,10 @@ manifest, original extraction, cost and frozen publisher observations. It runs
 matching once. A new lead without cached support stays provisional. Missing
 required evidence stops publication. The revised file and normalized review
 live under `revisions/<revision_digest>/`. Repeat the command using that saved
-review to replace only that revision after verification. Even legacy arrays
-now produce separate exports. Plain replay continues to target the original.
+review to replace only that revision after verification. The pipeline converts
+a legacy array into the equivalent review. Include all desired overrides.
+An empty array `[]` publishes a separate result with no overrides and leaves
+the original choices intact. Plain replay continues to target the original.
 See [review rules](Resolution.md#reviewing-omissions) and [record keys](STAGES.md#review-provenance).
 
 ## What stays on disk

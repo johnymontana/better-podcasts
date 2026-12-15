@@ -14,7 +14,7 @@ import pytest
 import relate
 from pydantic import TypeAdapter
 
-from hn_podcast_graph import capture, gds, resolve
+from hn_podcast_graph import capture, gds, pipeline, resolve
 from hn_podcast_graph.__main__ import main
 from hn_podcast_graph.contracts import Addition, Correction, Extraction, GDSResult, GDSRun, Mention, Revision
 from hn_podcast_graph.pipeline import OUTPUT, compare, verify
@@ -207,6 +207,63 @@ def test_missing_metrics_corrupt_reference_and_frozen_inputs_preserve_prior(serv
     with pytest.raises(ValueError, match="missing frozen"):
         main(args)
     assert portable.read_bytes() == prior
+
+
+def test_sealed_choices_survive_direct_edits_and_replay(services, monkeypatch):
+    folder = services.folder
+    # Interrupt before resolution to create a historical binding with a saved choice.
+    interrupted = Mock(side_effect=asyncio.CancelledError())
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "resolve", interrupted)
+        with pytest.raises(asyncio.CancelledError):
+            main(["run", str(folder), *PAID])
+    thread, results, directory = interrupted.call_args.args
+    mention = next(e for e in results if e.hn_id == 2).mentions[0]
+    choice = Correction(mention_id=thread.mention_id(2, mention), hypothesis_index=0,
+                        reason="Original review", stance="neutral")
+    original = resolve.resolve(thread, results, directory, corrections=[choice])
+    main(["resume", str(folder), *PAID])
+    binding = folder / "resolve/revision.json"
+    export = folder / OUTPUT
+    frozen = {p: p.read_bytes() for p in (binding, folder / "manifest.json", export)}
+    baseline = verify(export)
+    assert baseline.resolution.corrections == [choice]
+    replacement = choice.model_copy(update={"hypothesis_index": None})
+    for changes in ([replacement], []):
+        with pytest.raises(ValueError, match="sealed"):
+            resolve.resolve(thread, results, directory, corrections=changes)
+        assert all(p.read_bytes() == data for p, data in frozen.items())
+    assert resolve.resolve(thread, results, directory) == original
+    main(["replay", str(folder)])
+    assert verify(export).evidence_digest == baseline.evidence_digest
+    assert binding.read_bytes() == frozen[binding]
+    binding.write_text(json.dumps(dict(json.loads(frozen[binding]), corrections=[])))
+    with pytest.raises(ValueError, match="manifest"):
+        resolve.resolve(thread, results, directory)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_legacy_corrections_match_verified_revision(services, portable, tmp_path, empty):
+    folder = services.folder
+    baseline = verify(portable)
+    frozen = {p: p.read_bytes() for p in (portable, folder / "manifest.json", folder / "resolve/revision.json")}
+    review = review_for(baseline, [])
+    if not empty:
+        mention = next(e for e in baseline.extractions if e.hn_id == 2).mentions[0]
+        review.corrections.append(Correction(mention_id=baseline.capture.mention_id(2, mention),
+                                             hypothesis_index=None, reason="Exclude original"))
+    path = tmp_path / "review.json"
+    args = ["replay", str(folder), "--corrections", str(path)]
+    path.write_text(json.dumps(review.model_dump()["corrections"]))
+    main(args)
+    export = folder / "revisions" / review.digest() / OUTPUT
+    assert export.with_name("review.json").read_bytes() == review.canonical()
+    legacy = export.rename(tmp_path / "legacy.rl")
+    path.write_bytes(review.canonical())
+    main(args)
+    compare(legacy, export)
+    assert verify(export).resolution.corrections == review.corrections
+    assert all(p.read_bytes() == data for p, data in frozen.items())
 
 
 def test_corrections_and_different_metrics(services, portable, tmp_path):

@@ -70,16 +70,19 @@ probability calibration.
   establish episode parentage or promote a series. A null selection
   excludes the mention.
 
-No correction is required. Pass a list of `Correction` records to
-`resolve`. Each needs a capture-specific `mention_id`, zero-based
+Each optional `Correction` needs a capture-specific `mention_id`, zero-based
 `hypothesis_index` or null, and a nonempty `reason`. The optional
 `stance` is an override for analysis. The original stance stays intact.
-Use the same run directory. Its `resolve/revision.json` binds the saved
-choices to the capture, normalization and complete ordered extraction.
-Changes to the extraction require a new run. Duplicate or foreign choices
-and out-of-range indexes fail validation. Omit corrections to restore
-saved choices, or pass an empty list to clear them. Explicit overrides
-during replay stay in memory.
+Duplicate or foreign choices and out-of-range indexes fail validation.
+
+Before sealing, `resolve` binds choices in `resolve/revision.json` to the
+capture, normalization and complete ordered extraction. Resume restores
+those choices. Once the run has a top-level `manifest.json`, even a direct
+`resolve` call with `replay=False` reads only frozen observations and checks
+the binding against the manifest's correction digest. Missing, invalid or
+stale bindings fail. The resolver rejects direct correction lists, including
+`[]`, on sealed runs. Use `resolve_frozen` for an in-memory preview or
+reviewed replay to publish a separate result.
 
 ## Reviewing omissions
 
