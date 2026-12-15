@@ -122,6 +122,25 @@ def test_resume_replay_and_move(services, monkeypatch, tmp_path):
     assert list(alone.parent.iterdir()) == [alone] and alone.read_bytes() == before
 
 
+@pytest.mark.parametrize("pattern,field,wrong", [
+    ("()-[r:CO_RECOMMENDED]->()", "weight", 2.0),
+    ("()-[r:CO_RECOMMENDED]->()", "jaccard", True),
+    ("(r:Show)", "betweenness", 0),
+])
+def test_reject_equal_value_wrong_type(portable, pattern, field, wrong):
+    link, = verify(portable).headline.links
+    assert link.weight == 2 and link.jaccard == 1.0
+    read = f"MATCH {pattern} RETURN r.{field} AS value"
+    before = query(portable, read)
+    assert before and all(row["value"] == wrong and type(row["value"]) is not type(wrong) for row in before)
+    with relate.connect(str(portable)) as db:
+        db.execute(f"MATCH {pattern} SET r.{field} = $value", {"value": wrong})
+    after = query(portable, read)
+    assert after == before and all(type(row["value"]) is type(wrong) for row in after)
+    with pytest.raises(ValueError, match="Unexpected graph property or type"):
+        verify(portable)
+
+
 @pytest.mark.parametrize("field", ["weight", "jaccard", "support_json"])
 def test_recommendation_readback(services, field):
     # Split Bea's posts between two people. Only Ada recommends both shows.

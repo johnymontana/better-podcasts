@@ -120,6 +120,14 @@ def read_graph(path: Path) -> Neo4jGraph:
         edges = db.execute(
             "MATCH (a)-[r]->(b) RETURN a.id AS src, type(r) AS kind, b.id AS dst, properties(r) AS props"
         ).data()
+    for node in nodes:
+        if node["label"] not in NODE_PROPERTIES or "id" not in node["props"]:
+            raise ValueError("Unexpected node label or ID type")
+        _check_properties(node["props"], {"id": "STRING", **NODE_PROPERTIES[node["label"]]})
+    for edge in edges:
+        if edge["kind"] not in EDGE_PROPERTIES:
+            raise ValueError("Unexpected relationship type")
+        _check_properties(edge["props"], EDGE_PROPERTIES[edge["kind"]])
     return Neo4jGraph(
         nodes=[Neo4jNode(id=n["props"].pop("id"), label=n["label"], properties=n["props"])
                for n in nodes],
@@ -135,11 +143,11 @@ def canonical(graph: Neo4jGraph) -> tuple[list, list]:
     return nodes, edges
 
 
-def _check_properties(record, schema):
+def _check_properties(properties, schema, embeddings=None):
     types = {str: "STRING", int: "INTEGER", float: "FLOAT", bool: "BOOLEAN"}
-    if record.embedding_properties or any(
+    if embeddings or any(
         key not in schema or types.get(type(value)) != schema[key]
-        for key, value in record.properties.items()
+        for key, value in properties.items()
     ):
         raise ValueError("Unexpected graph property or type")
 
@@ -179,13 +187,13 @@ class RelateWriter(KGWriter):
         for n in graph.nodes:
             if n.label not in NODE_PROPERTIES:
                 raise ValueError("Unexpected node label")
-            _check_properties(n, NODE_PROPERTIES[n.label])
+            _check_properties(n.properties, NODE_PROPERTIES[n.label], n.embedding_properties)
             nodes[n.label].append({"id": n.id, "props": n.properties})
         for r in graph.relationships:
             pattern = labels.get(r.start_node_id), r.type, labels.get(r.end_node_id)
             if pattern not in PATTERNS:
                 raise ValueError("Missing endpoint or unexpected relationship pattern")
-            _check_properties(r, EDGE_PROPERTIES[r.type])
+            _check_properties(r.properties, EDGE_PROPERTIES[r.type], r.embedding_properties)
             edges[pattern].append({"a": r.start_node_id, "b": r.end_node_id, "props": r.properties})
 
         # A failure in any batch leaves the previous stage intact. Only allowlisted
