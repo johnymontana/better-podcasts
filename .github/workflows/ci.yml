@@ -19,15 +19,19 @@ jobs:
   tests:
     name: ${{ matrix.check }}
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.job_minutes }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - scheme: BetterPodcasts
             check: BetterPodcasts (isolated)
+            job_minutes: 90
+            test_minutes: 80
           - scheme: BetterPodcastsDesign
             check: BetterPodcastsDesign walkthroughs
+            job_minutes: 30
+            test_minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +50,7 @@ jobs:
           path: ${{ runner.temp }}/tests/SourcePackages
           key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Run ${{ matrix.scheme }}
+        timeout-minutes: ${{ matrix.test_minutes }}
         run: bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests"
       - name: Require discovery regressions and report keyword timings
         if: matrix.scheme == 'BetterPodcasts'

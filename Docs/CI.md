@@ -9,6 +9,11 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
 | Projects and ADRs | XcodeGen regeneration of both projects and validation of the [decision graph](adr-vault.md). |
 
+The isolated suite runs serially and took over 40 minutes in a local simulator.
+Allow 80 minutes for the test step and 90 minutes for its job so a timeout
+still leaves time to report the failure. The design suite gets 25 minutes
+within a 30-minute job.
+
 The two schemes run independently, including on changes to the mock. The mock uses fixtures
 for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
 disconnected operation through the [production release checks](Delivery.md#phase-3).
