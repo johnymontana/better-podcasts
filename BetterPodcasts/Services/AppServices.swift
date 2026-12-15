@@ -42,6 +42,7 @@ struct AppServices: Sendable {
             if !live, environment["BP_TEST_SPEECH"] == "missing" { speech = FixtureSpeech(missing: true) }
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
+                openFailures: environment["BP_TEST_OPEN"],
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"

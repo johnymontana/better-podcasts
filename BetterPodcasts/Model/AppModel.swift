@@ -28,7 +28,7 @@ final class AppModel {
             if store != nil { scheduleSave() }
         }
     }
-    var startupError: String?
+    private(set) var startupError: (category: LibraryStore.OpenFailure, repeated: Bool)?
     var error: String?
     var showingPlayer = false
     var fetchingLatest: String?
@@ -114,12 +114,20 @@ final class AppModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var latestRequest: Task<Void, Never>?
 
-    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
 
     func load() async {
-        guard store == nil, !loading else { return }
-        loading = true
-        defer { loading = false }
+        guard store == nil else { return }
+        // A background delivery overlapping launch needs the same failure result.
+        if let loading { return await loading.value }
+        let task = Task { await openLibrary() }
+        loading = task
+        await task.value
+    }
+
+    private func openLibrary() async {
+        defer { loading = nil }
+        let retry = startupError != nil
         startupError = nil
         do {
             guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
@@ -127,6 +135,9 @@ final class AppModel {
             if let path = services.databaseURL {
                 try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
+                #if DEBUG
+                try await services.fixtures?.checkLibraryOpen()
+                #endif
             }
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
@@ -155,7 +166,7 @@ final class AppModel {
             await prepareDiscussion()
             await prepareSearch()
         } catch {
-            startupError = error.localizedDescription
+            startupError = (.init(error), retry)
         }
     }
 

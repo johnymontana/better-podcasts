@@ -15,6 +15,8 @@ final class FixtureServices: Sendable {
     }
 
     let isBaseline: Bool
+    private let openFailures: [Substring]
+    @MainActor private(set) var openAttempts = 0
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
     private let forbidRequests: Bool
@@ -25,14 +27,32 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, holdTransfers: Bool = false, failSecondTransfer: Bool = false,
+    init(isBaseline: Bool = false, openFailures: String? = nil,
+         holdTransfers: Bool = false, failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
+        self.openFailures = openFailures?.split(separator: ",") ?? []
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
+    }
+
+    @MainActor func checkLibraryOpen() async throws {
+        guard !openFailures.isEmpty else { return }
+        let index = openAttempts
+        openAttempts += 1
+        guard openFailures.indices.contains(index) else { return }
+        // Keep progress visible during the first retry for the UI test.
+        if index == 1 { try await Task.sleep(for: .seconds(2)) }
+        let details = [NSLocalizedDescriptionKey: "Relate mismatch in /private/SecretTrip.rl, delete schema"]
+        switch openFailures[index] {
+        case "mismatch": throw CocoaError(.fileReadCorruptFile, userInfo: details)
+        case "full": throw CocoaError(.fileWriteOutOfSpace, userInfo: details)
+        case "newer": throw LibraryStore.NewerLibrary()
+        default: throw NSError(domain: "Fixture", code: 1, userInfo: details)
+        }
     }
 
     private func record(_ service: Service) throws {
