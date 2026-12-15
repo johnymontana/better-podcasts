@@ -17,6 +17,18 @@ extension XCTestCase {
         return try (app, XCTUnwrap(episode))
     }
 
+    @discardableResult
+    func replaceAudioWithAd(at url: URL) throws -> Data {
+        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
+        XCTAssertEqual(try AVAudioFile(forReading: ad).length, try AVAudioFile(forReading: url).length)
+        // The original has a free M4A box so even the byte count is unchanged.
+        let original = try Data(contentsOf: url)
+        let replacement = try Data(contentsOf: ad)
+        XCTAssertEqual(replacement.count, original.count)
+        try replacement.write(to: url, options: .atomic)
+        return original
+    }
+
     func installTranscriptFixture(_ body: Data, file: PublisherFile, episode: Episode,
                                   repo: TranscriptRepository, search: SearchRepository) async throws -> Transcript.Source {
         let source = Transcript.Source(revision: UUID(), publisher: file, hash: body.sha256Hex)
@@ -249,9 +261,7 @@ final class PassageSearchTests: XCTestCase {
         let current = try await app.transcripts?.read(episode.id)
         let original = try XCTUnwrap(current)
         let file = try XCTUnwrap(app.downloads.verifiedMedia(for: episode))
-        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
-        XCTAssertEqual(try AVAudioFile(forReading: ad).length, try AVAudioFile(forReading: file.url).length)
-        try Data(contentsOf: ad).write(to: file.url, options: .atomic)
+        try replaceAudioWithAd(at: file.url)
         func reject() async {
             let started = await app.playPassage(hit.episode, source: original.source, cue: hit.match.cue)
             XCTAssertFalse(started)

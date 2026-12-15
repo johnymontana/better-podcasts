@@ -150,8 +150,7 @@ final class TranscriptRecoveryTests: XCTestCase {
 
         let position = app.player.position
         let media = try XCTUnwrap(app.downloads.verifiedMedia(for: timed))
-        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
-        try Data(contentsOf: ad).write(to: media.url, options: .atomic)
+        try replaceAudioWithAd(at: media.url)
         XCTAssertNil(app.downloads.verifiedMedia(for: timed))
         await app.downloads.waitForIdle()
         let changed = try XCTUnwrap(app.downloads.verifiedMedia(for: timed))

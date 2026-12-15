@@ -169,9 +169,7 @@ final class SpeechJobTests: XCTestCase {
         await fake.configure(.expire)
         await app.transcribe(episode)?.value
         let audio = try XCTUnwrap(app.downloads.verifiedMedia(for: episode))
-        let bytes = try Data(contentsOf: audio.url)
-        let other = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
-        try Data(contentsOf: other).write(to: audio.url, options: .atomic)
+        let bytes = try replaceAudioWithAd(at: audio.url)
         XCTAssertNil(app.transcribe(episode))
         await app.downloads.waitForIdle()
         let replacement = try XCTUnwrap(app.downloads.verifiedMedia(for: episode))
