@@ -1,19 +1,18 @@
 {
   "format": 1,
   "captured": "2026-12-14",
-  "catalogSHA256": "730bb38927c0440947402b88d516713274770bf625c78cd123f480c0ed344d4b",
-  "frozenSHA256": "b2f5ac4da9278a246d839c62b2874a33aeefb99d412f3833cf822985550ac28b",
-  "outputSHA256": "1ca185dc76c6b5b6cfc7e2dca3e81c93c8968dd0b87dc32402d57be258953703",
-  "bytes": 316221,
-  "listings": 916,
-  "shows": 324,
+  "catalogSHA256": "91c046eddd117ab9ca487cece2fe34299e96ca11cfd7991b27ffc59f0dad10ed",
+  "frozenSHA256": "a630a1eb90f55e9d27ea3258468c7189284f08e3bd430c3409c4210f6a9cc95f",
+  "outputSHA256": "dee49b85c6cd79cdefbe7dee790ab35c8c8bb8e6b093167a263436c3380efff1",
+  "bytes": 309786,
+  "listings": 897,
+  "shows": 318,
   "missing": [
     "1793783665",
     "1474001390",
     "1513817688",
     "1896666596",
     "1680094699",
-    "1042631089",
     "360084272",
     "1449631195",
     "6814871504",
@@ -23,6 +22,7 @@
     "1233834541",
     "6784807422",
     "1260742439",
+    "1480270157",
     "1616682405",
     "1335814741",
     "1502782720"
@@ -270,7 +270,7 @@
       "sha256": "bd70786137237056e45500e40e34900ef0f5dac03c6426ea9b5a6ba2f6dde2e8",
       "showID": "1516093381",
       "count": 3,
-      "commentID": 50876732
+      "commentID": 50883217
     },
     {
       "captured": "2026-12-14",
@@ -418,16 +418,6 @@
     },
     {
       "captured": "2026-12-14",
-      "feed": "https://access.acast.com/rss/c939f8d1-c4bc-478e-8bb9-e5343f9a7ab5",
-      "sha256": "719261223f52c2fe6578df7579a8a8caa87199de60570c9121a3a066808cd3cc",
-      "showID": "1042631089",
-      "withheldURLs": 1573,
-      "exception": "All URLs withheld",
-      "count": 0,
-      "commentID": 50883070
-    },
-    {
-      "captured": "2026-12-14",
       "feed": "https://feeds.megaphone.fm/empirepodcast",
       "sha256": "bd7ab0b1de42d6715b57874b0ce8fec3ce96dafdf30b931539ca2d71cdaef53a",
       "showID": "1639561921",
@@ -441,7 +431,7 @@
       "showID": "360084272",
       "exception": "The publisher's podcast feed couldn\u2019t be read.",
       "count": 0,
-      "commentID": 50879793
+      "commentID": 50884544
     },
     {
       "captured": "2026-12-14",
@@ -457,7 +447,7 @@
       "sha256": "025aab4ad291bf61e9eaf87c600b6a82718dc78c0117a78d910a6c0adfb6ca86",
       "showID": "354668519",
       "count": 3,
-      "commentID": 50876977
+      "commentID": 50881402
     },
     {
       "captured": "2026-12-14",
@@ -465,7 +455,7 @@
       "sha256": "106826d256300164ccfd057a15d2e016bfe6ef0ab3c986f2e9432db47ef67eb9",
       "showID": "1545953110",
       "count": 3,
-      "commentID": 50888791
+      "commentID": 50880470
     },
     {
       "captured": "2026-12-14",
@@ -496,14 +486,6 @@
       "feed": "https://feeds.megaphone.fm/GLT6907573392",
       "sha256": "ad8a9095342f3e049a9638878af3631a92903dc87aadae37a7e9233b7f6604c7",
       "showID": "1853007888",
-      "count": 3,
-      "commentID": 50876977
-    },
-    {
-      "captured": "2026-12-14",
-      "feed": "https://feeds.megaphone.fm/theezrakleinshow",
-      "sha256": "17982263b0790215b29b328f2187758990abceccbc3fd14bd62b8e97f64e7a3c",
-      "showID": "1081584611",
       "count": 3,
       "commentID": 50876977
     },
@@ -586,14 +568,6 @@
       "showID": "1641200259",
       "count": 3,
       "commentID": 50877183
-    },
-    {
-      "captured": "2026-12-14",
-      "feed": "https://feeds.simplecast.com/JGE3yC0V",
-      "sha256": "aca0bac5a51c7d024542fd3580e1f7584c4b05651a554fd29456350bac9c367b",
-      "showID": "842818711",
-      "count": 3,
-      "commentID": 50877239
     },
     {
       "captured": "2026-12-14",
@@ -753,7 +727,7 @@
       "sha256": "f905dcdb1453048da35721bc3e6d666a617df34b3ef5c8962a8ef38f4b237906",
       "showID": "430333725",
       "count": 3,
-      "commentID": 50880143
+      "commentID": 50883202
     },
     {
       "captured": "2026-12-14",
@@ -761,7 +735,7 @@
       "sha256": "a0d362bfed06719cc12efe874bf533c097a981af6c9e07650c3f3b590b12d1f1",
       "showID": "1011668648",
       "count": 3,
-      "commentID": 50880143
+      "commentID": 50883202
     },
     {
       "captured": "2026-12-14",
@@ -769,7 +743,7 @@
       "sha256": "c620c731dc7facf174599e00ac98bde72faabbf07ffe3f245ecd096663b22270",
       "showID": "1200361736",
       "count": 3,
-      "commentID": 50880143
+      "commentID": 50887799
     },
     {
       "captured": "2026-12-14",
@@ -1155,7 +1129,7 @@
       "sha256": "217308375c0a2186247ea87f7da552628f5660b415cd5a5dc7b326503525e79a",
       "showID": "1300577518",
       "count": 3,
-      "commentID": 50880241
+      "commentID": 50889346
     },
     {
       "captured": "2026-12-14",
@@ -1576,14 +1550,6 @@
       "showID": "1830375095",
       "count": 3,
       "commentID": 50882374
-    },
-    {
-      "captured": "2026-12-14",
-      "feed": "https://omr.podigee.io/feed/mp3",
-      "sha256": "be36a272ca4c2bf0c7c5234e05c304fd4936fe360dd0b9873c7bcf03efd074bb",
-      "showID": "1056312052",
-      "count": 3,
-      "commentID": 50882426
     },
     {
       "captured": "2026-12-14",
@@ -2335,14 +2301,6 @@
     },
     {
       "captured": "2026-12-14",
-      "feed": "https://feeds.megaphone.fm/jeffersonfisher",
-      "sha256": "054574ff79e867a660ef23a8819d37f5b333c9521ecf52830085bd2b6640a098",
-      "showID": "1754592060",
-      "count": 3,
-      "commentID": 50887799
-    },
-    {
-      "captured": "2026-12-14",
       "feed": "https://rss.libsyn.com/shows/86307/destinations/417698.xml",
       "sha256": "f339a901c901748e1247f975c2a3ff08697f14ebe4aef32e3a1ce983d9b7d639",
       "showID": "1158506284",
@@ -2380,14 +2338,6 @@
       "showID": "1449762156",
       "count": 3,
       "commentID": 50887925
-    },
-    {
-      "captured": "2026-12-14",
-      "feed": "https://feeds.megaphone.fm/david-senra",
-      "sha256": "302d34d4d7608ff2723d62e541bb130acd0fa454130623a43d00e2545fde7353",
-      "showID": "1836497887",
-      "count": 3,
-      "commentID": 50888069
     },
     {
       "captured": "2026-12-14",
@@ -2491,7 +2441,13 @@
       "sha256": "c892a52b488a17c363f656c64d802b901755f97ee2a620a27d312b486b242421",
       "showID": "1480270157",
       "withheldURLs": 5,
-      "count": 3,
+      "editorialExclusions": [
+        "3445f93ebb0eaef6710a538506d070b5afe9eb430faf82e7ee46c88f0a371aa5",
+        "7a37000d11322454361035b6de22b1776a874e4e9829b5349db0d42a8fd939c1",
+        "8356dfaa8a92026986ce0833069f291617eb654edab76ecd2aacf69fc329b6b8"
+      ],
+      "exception": "All three listings belong to season two of the shared feed. Hunting Warhead is season one.",
+      "count": 0,
       "commentID": 50888779
     },
     {
@@ -2649,7 +2605,11 @@
       "feed": "https://redbarradio.net/feed/rbr",
       "sha256": "9126a7b5a54553ac52f0795a81e61ca6356983d5eccc560b803ad8123ca0241f",
       "showID": "redbar",
-      "count": 3,
+      "editorialExclusions": [
+        "4a5de7df43f403280338dbcf3ad995e605fa0425dc95db08ac46993201cab92d"
+      ],
+      "exception": "The same 15-second audio clip appears on 28 distinct entries.",
+      "count": 2,
       "commentID": 50883971
     },
     {

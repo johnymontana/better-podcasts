@@ -35,15 +35,20 @@ any listener or publisher content out of reports.
 
 ### Fixtures and measurements
 
-- **empty-v1** opens a new Relate file with the 324-show catalog and no episodes or
+Both version 2 workloads use the 318 active shows with six additional
+`baseline-only-` IDs in the Debug fixture. All 324 use local test URLs.
+The six stand-ins preserve the benchmark size after the
+[catalog review](../Data/Discussion/README.md). They never enter the production catalog.
+
+- **empty-v2** opens a new Relate file with the 324-show fixture and no episodes or
   listening state. Time open through catalog and library load, then checkpoint and
   repeat after releasing the store.
 - **legacy-v0** uses [LegacyLibraryFixture](../BetterPodcastsTests/LibraryStoreTests.swift).
   Time the same open including schema migration. Check the retired follow, saved state,
   23.125-second position, player, playlist and queue order. Import the full seed,
   browse Discover and Acquired locally, checkpoint and reopen. Repeat the checks.
-- **full-v1-324x3** uses [BaselineFixture](../BetterPodcasts/Fixtures/BaselineFixture.swift).
-  The checked-in catalog fixes show IDs and titles. Each has three synthetic dated
+- **full-v2-324x3** uses [BaselineFixture](../BetterPodcasts/Fixtures/BaselineFixture.swift).
+  Each fixture show has three synthetic dated
   entries using the same 30-second silent clip. The [hosted tests](../BetterPodcastsTests/LaunchBaselineTests.swift)
   start muted AVPlayer playback before measuring the 972-entry import, including
   publication and checkpoint. Refresh Acquired with local XML to add one entry.
@@ -66,8 +71,11 @@ any listener or publisher content out of reports.
 
 December 14, 2026 · BetterPodcasts Debug 1.0 (1) · `b4b3e07c93b4d6cb8a2b1a85714ccaa24f10713d`
 · Xcode 27.2 (27B52) · iOS Simulator 26.5 (23F77). Local runs of the two selectors
-above, four passes per simulator, no failures or skips. Both used the same three
-corpora. Hosted Actions execution remains unverified.
+above, four passes per simulator, no failures or skips. The
+[published tree](https://github.com/johnymontana/better-podcasts/tree/c7d252b892d7a6a267c94a5769c760623345e0ee)
+matches that local revision. These results used the original 324 shows in
+`empty-v1` and `full-v1-324x3` alongside `legacy-v0`. Keep them separate
+from version 2 measurements.
 
 | Simulator | Fresh ms | Cold ms, n = 3 | Mean ms | Sample variance ms² | Warm ms, n = 3 |
 | --- | ---: | --- | ---: | ---: | --- |

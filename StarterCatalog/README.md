@@ -9,15 +9,21 @@ publication time when known and a duration. It makes no claim about local audio.
 In Debug, [episode pages](../BetterPodcasts/Model/EpisodeRepository.swift)
 import the candidate locally. A separate test seed keeps simulator fixtures isolated.
 
-**Pending independent review.** Only the generated catalog and manifest enter the
+**Pending distribution approval.** Only the generated catalog and manifest enter the
 Debug app. The Release configuration excludes both in [project.yml](../project.yml).
 See [the proposed decision](../Docs/adr/0005-starter-catalog.md) and
 [the catalog rule](../Docs/adr/0002-discussion-catalog.md).
 
 ## Review inventory
 
-The 2026-12-14 UTC capture of all 324 feeds yielded 916 listings across
-306 shows. The candidate is 316,221 bytes, below the 512 KiB seed budget.
+The 2026-12-14 UTC capture originally yielded 916 listings across 306 of
+324 shows. The [source review](../Data/Discussion/2026-12-14/Review.md)
+removed six ambiguous shows and their 15 listings, improved eight source
+links and corrected 15 BBC HTTPS routes without changing IDs. The generator
+also withholds three unrelated season listings and a repeated clip. These
+four holds apply to exact dates, XML hashes, shows and episode IDs.
+The new candidate has 897 listings for 300 of 318 active shows and uses
+309,786 bytes, below the 512 KiB seed budget.
 
 | Review material | Contents and disposition |
 |---|---|
@@ -31,11 +37,13 @@ Use only the generated labels. No permission is assumed for publisher titles,
 summaries, transcripts, thumbnails or audio. None are included. Use the app's
 existing cover placeholders. Retain neither raw feed XML nor private links in a
 distribution. The public URLs may redirect through publisher analytics services.
-The capture requests only feeds and does not test playback.
+The capture requests only feeds. The separate source review checked headers on upgraded URLs. Neither checks playback.
 
 The manifest's `missing` lists every zero-coverage show. Match those IDs to
-`sources` for the reason. One feed failed XML parsing and 17 had only withheld
-enclosures. Two shows yielded two entries each. For every source,
+`sources` for the reason. One feed failed XML parsing in the frozen capture, 16 had
+only withheld enclosures and one had only second-season listings.
+Three shows yield two entries each. See `editorialExclusions` for the IDs
+withheld from Hunting Warhead and Redbar. For every source,
 `withheldURLs` counts URLs rejected before finding three candidates or reaching
 the end of the feed. Exclude URL user information, opaque path tokens, fragments,
 overlong links and query parameters outside the reviewed routing list. Keep

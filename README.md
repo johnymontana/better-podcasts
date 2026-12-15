@@ -1,6 +1,6 @@
 # Better Podcasts
 
-A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse 324 shows from the original post and its replies, then open a show to trace its source or play its current public feed.
+A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse [318 shows](Data/Discussion/2026-12-14/Review.md) from the original post and its replies, then open a show to trace its source or play its current public feed.
 
 These screenshots show the earlier Browse navigation. See [Listen](#listen) for current tab names.
 
@@ -97,9 +97,9 @@ A name in the notes or a show-level credit can’t establish a guest appearance.
 
 ## Cached episodes
 
-Debug builds include a [dated starter candidate](StarterCatalog/README.md). The first offline page becomes available when the final local import batch publishes the snapshot. Discover and existing Library entries remain available during preparation. An upgrade keeps the last complete snapshot visible while its replacement loads. An interruption resumes at the last committed offset. A show missing from the snapshot can still show episodes from your library. Otherwise the app explains how to check the feed.
+Debug builds include a [dated starter candidate](StarterCatalog/README.md) with 897 listings for 300 of the 318 shows. The first offline page becomes available when the final local import batch publishes the snapshot. Discover and existing Library entries remain available during preparation. An upgrade keeps the last complete snapshot visible while its replacement loads. An interruption resumes at the last committed offset. A show missing from the snapshot can still show episodes from your library. Otherwise the app explains how to check the feed.
 
-**Release builds exclude the candidate pending independent review.** On a fresh Release install, checking a publisher is still required for initial episode listings.
+**Release builds exclude the candidate pending distribution approval.** On a fresh Release install, checking a publisher is still required for initial episode listings.
 
 Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](BetterPodcasts/Model/EpisodeRepository.swift) sharing the library database. Call `page(showID:after:limit:)` for a show or `discover(topicID:after:limit:)` for active shows with the previous page’s `next` cursor. The latter checks the current catalog and topic before paging. Both order ties by ID and place undated entries last. Restart from page one on `ExpiredCursor`. Use `latest(showID:)` for Play latest and `episode(id:)` for details.
 

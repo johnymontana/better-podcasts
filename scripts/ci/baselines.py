@@ -39,7 +39,7 @@ if sys.argv[2:] == ["--discovery"]:
         if results("test-details", "--test-id", test)["testResult"] != "Passed":
             sys.exit(f"Expected a pass for {test}")
     runs = results("activities", "--test-id", timed)["testRuns"]
-    report = {**metadata, "corpora": ["starter-2026-12-14-916", "discussion-2026-12-14-455"]}
+    report = {**metadata, "corpora": ["starter-2026-12-14-897", "discussion-2026-12-14-455-v2"]}
     for phase in ("cold", "warm"):
         values = [v / 1000 for v in samples(runs, f"keyword_{phase}_us", 20)]
         report[phase] = {
@@ -99,7 +99,7 @@ for test, names in {
 cold = metrics["cold_discover"]
 print(json.dumps({
     **metadata,
-    "corpora": ["empty-v1", "legacy-v0", "full-v1-324x3"],
+    "corpora": ["empty-v2", "legacy-v0", "full-v2-324x3"],
     "stalls": metrics.pop("stall_count")[0],
     "samples_ms": metrics,
     "cold_discover": {

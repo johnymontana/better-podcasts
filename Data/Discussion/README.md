@@ -19,19 +19,16 @@ There was no second capture. All 455 items had authors and text at capture.
 
 | Maintainer handoff | Result |
 |---|---|
-| [Review table](2026-12-14/review.csv) | 528 distinct post/show pairs across 288 items, including all 324 shows at their 183 original source IDs. Multiple spans can refer to the same pair. |
-| Candidates | 536 spans with preliminary stances. 279 positive, 76 neutral, 45 critical and 136 unclear. Four original context drafts await approval. |
-| [Exceptions](2026-12-14/exceptions.json) | 57 quarantined spans. 28 unresolved or outside the catalog, 14 episode or series references without independent evidence, 15 tentative show links. |
+| [Provenance ledger](2026-12-14/provenance.csv) | 324 original shows. 310 kept their source, eight moved to better evidence and six were withdrawn. |
+| [Review table](2026-12-14/review.csv) | 529 post/show pairs across 293 items including held spans. All 318 active shows have candidates at their 182 source IDs. |
+| Candidates | 546 spans across 518 pairs. 271 positive, 91 neutral, 42 critical and 142 unclear. Four original context drafts await approval. |
+| [Exceptions](2026-12-14/exceptions.json) | 60 quarantined spans. 28 unresolved or outside the catalog, 14 episode references without independent evidence and 18 other ambiguous or unrelated references. |
 | [Manifest](2026-12-14/manifest.json) and [seed](2026-12-14/seed.json) | All raw text and usernames withheld. Positions and revision-local author numbers only. No approved mentions, episodes or recommendations. |
 
-**Catalog review required.** Of the 324 original links, 314 have a candidate
-at that item and 10 are held in `catalogReview`. Check the interview reference
-for Popcast, the network name for a16z, OMR's abbreviation, the self-promotion
-for Technically Qualified, and whether the host references identify Dan Snow’s
-History Hit, Huberman Lab, Inner Cosmos, The Jefferson Fisher Podcast, David
-Senra and Patrick Boyle On Finance. See `exclusions` for item IDs and reasons.
-This review confers no permission to add shows, change the catalog, distribute
-text or count supporters.
+The [source review](2026-12-14/Review.md) explains the maintainer-approved
+withdrawals and corrections for draft PR #43. The original archive is pinned.
+The active catalog and review have new digests. A candidate identifies a show
+for review. It grants no endorsement or distribution permission.
 
 **D2 checks.** [50876509](https://news.ycombinator.com/item?id=50876509)
 suggests both Acquired (`1050462261`) and Hardcore History (`173001861`).
@@ -41,7 +38,7 @@ The seven literal Acquired mentions and two spelling variants include listening
 counts and subscription lists. In
 [50887799](https://news.ycombinator.com/item?id=50887799), compare a neutral
 DOAC mention, mixed views on Lex Fridman and criticism of The Daily and
-Vergecast. The Jefferson reference is held despite its favorable context.
+Vergecast. The Jefferson reference remains ambiguous.
 These stances are proposals for review.
 
 ## Rebuild without networking

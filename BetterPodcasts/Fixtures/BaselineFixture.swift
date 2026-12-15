@@ -7,13 +7,22 @@ enum BaselineFixture {
         guard let url = Bundle.main.url(forResource: "Catalog", withExtension: "json")
         else { throw CocoaError(.fileNoSuchFile) }
         let catalog = try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
-        return catalog.map { show in
+        var shows = catalog.map { show in
             let feed = show.id == "1050462261" ? "rss.xml" : "\(show.id).xml"
             return Podcast(id: show.id, title: show.title, author: show.author,
                            artwork: URL(string: "https://fixtures.invalid/cover.png")!,
                            feed: URL(string: "https://fixtures.invalid/\(feed)")!,
                            category: show.category, commentID: show.commentID)
         }
+        // Keep the 324-show benchmark fixed without restoring withdrawn catalog entries.
+        for index in 1...6 {
+            let id = "baseline-only-\(index)"
+            shows.append(Podcast(id: id, title: "Local fixture \(index)", author: "Test",
+                                 artwork: URL(string: "https://fixtures.invalid/cover.png")!,
+                                 feed: URL(string: "https://fixtures.invalid/\(id).xml")!,
+                                 category: "Technology", commentID: 0))
+        }
+        return shows
     }
 
     static func catalog() throws -> Data {

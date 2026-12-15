@@ -1,46 +1,5 @@
 {
-  "catalogReview": [
-    {
-      "post": 50881146,
-      "show": "120315823"
-    },
-    {
-      "post": 50883070,
-      "show": "1042631089"
-    },
-    {
-      "post": 50888791,
-      "show": "1545953110"
-    },
-    {
-      "post": 50877239,
-      "show": "842818711"
-    },
-    {
-      "post": 50882426,
-      "show": "1056312052"
-    },
-    {
-      "post": 50885102,
-      "show": "6831799358"
-    },
-    {
-      "post": 50887601,
-      "show": "1677842672"
-    },
-    {
-      "post": 50887799,
-      "show": "1754592060"
-    },
-    {
-      "post": 50888069,
-      "show": "1836497887"
-    },
-    {
-      "post": 50888196,
-      "show": "1547740313"
-    }
-  ],
+  "catalogReview": [],
   "exclusions": [
     {
       "post": 50876124,
@@ -61,6 +20,12 @@
       "start": 38
     },
     {
+      "post": 50876977,
+      "reason": "ambiguous-title",
+      "show": null,
+      "start": 37
+    },
+    {
       "post": 50877028,
       "reason": "unresolved-or-outside-catalog",
       "show": null,
@@ -75,7 +40,7 @@
     {
       "post": 50877239,
       "reason": "network-or-show",
-      "show": "842818711",
+      "show": null,
       "start": 18
     },
     {
@@ -95,6 +60,12 @@
       "reason": "unresolved-or-outside-catalog",
       "show": null,
       "start": 0
+    },
+    {
+      "post": 50879593,
+      "reason": "network-or-show",
+      "show": null,
+      "start": 7
     },
     {
       "post": 50879774,
@@ -139,16 +110,16 @@
       "start": 0
     },
     {
-      "post": 50881146,
-      "reason": "interview-only",
-      "show": "120315823",
-      "start": 302
-    },
-    {
       "post": 50881310,
       "reason": "unresolved-or-outside-catalog",
       "show": null,
       "start": 76
+    },
+    {
+      "post": 50881315,
+      "reason": "host-only",
+      "show": "1434243584",
+      "start": 10
     },
     {
       "post": 50881968,
@@ -182,8 +153,8 @@
     },
     {
       "post": 50882426,
-      "reason": "short-name",
-      "show": "1056312052",
+      "reason": "network-or-show",
+      "show": null,
       "start": 8
     },
     {
@@ -191,6 +162,12 @@
       "reason": "unresolved-or-outside-catalog",
       "show": null,
       "start": 0
+    },
+    {
+      "post": 50882590,
+      "reason": "host-only",
+      "show": "1434243584",
+      "start": 14
     },
     {
       "post": 50882726,
@@ -217,6 +194,12 @@
       "start": 352
     },
     {
+      "post": 50882743,
+      "reason": "host-only",
+      "show": "1434243584",
+      "start": 16
+    },
+    {
       "post": 50883046,
       "reason": "host-only",
       "show": "173001861",
@@ -237,7 +220,7 @@
     {
       "post": 50883070,
       "reason": "host-only",
-      "show": "1042631089",
+      "show": null,
       "start": 153
     },
     {
@@ -245,6 +228,12 @@
       "reason": "unresolved-or-outside-catalog",
       "show": null,
       "start": 372
+    },
+    {
+      "post": 50883917,
+      "reason": "host-only",
+      "show": "1434243584",
+      "start": 0
     },
     {
       "post": 50884112,
@@ -283,12 +272,6 @@
       "start": 1
     },
     {
-      "post": 50885102,
-      "reason": "self-promotion",
-      "show": "6831799358",
-      "start": 239
-    },
-    {
       "post": 50885918,
       "reason": "unresolved-or-outside-catalog",
       "show": null,
@@ -307,12 +290,6 @@
       "start": 7
     },
     {
-      "post": 50887601,
-      "reason": "host-only",
-      "show": "1677842672",
-      "start": 312
-    },
-    {
       "post": 50887799,
       "reason": "unresolved-or-outside-catalog",
       "show": null,
@@ -321,7 +298,7 @@
     {
       "post": 50887799,
       "reason": "host-spelling",
-      "show": "1754592060",
+      "show": null,
       "start": 485
     },
     {
@@ -351,14 +328,8 @@
     {
       "post": 50888069,
       "reason": "host-or-title",
-      "show": "1836497887",
+      "show": null,
       "start": 0
-    },
-    {
-      "post": 50888196,
-      "reason": "host-or-title",
-      "show": "1547740313",
-      "start": 50
     },
     {
       "post": 50888370,
@@ -383,6 +354,12 @@
       "reason": "host-only",
       "show": "1545953110",
       "start": 15
+    },
+    {
+      "post": 50888904,
+      "reason": "publication-only",
+      "show": "1769051199",
+      "start": 70
     }
   ]
 }

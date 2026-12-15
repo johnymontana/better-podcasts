@@ -1,7 +1,7 @@
 """Offline tests. The tiny tree is original test prose, not an HN export."""
+from collections import Counter
 import csv
 from hashlib import sha256
-import io
 import json
 from pathlib import Path
 import unittest
@@ -10,8 +10,10 @@ from build import build, parse
 from capture import changes
 
 FIXTURE = Path(__file__).with_name("fixture")
-AUDIT = Path(__file__).resolve().parents[2] / "Data/Discussion/2026-12-14"
-CATALOG = Path(__file__).resolve().parents[2] / "BetterPodcasts/Resources/Catalog.json"
+ROOT = Path(__file__).resolve().parents[2]
+AUDIT = ROOT / "Data/Discussion/2026-12-14"
+CATALOG = ROOT / "BetterPodcasts/Resources/Catalog.json"
+STARTER = ROOT / "StarterCatalog"
 
 
 class SnapshotTests(unittest.TestCase):
@@ -112,6 +114,14 @@ class SnapshotTests(unittest.TestCase):
                 build(self.source, self.catalog, review,
                       {**self.revision, "reviewSHA256": sha256(review).hexdigest()})
 
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.catalog = json.loads(CATALOG.read_bytes())
+        self.seed = json.loads((AUDIT / "seed.json").read_bytes())
+        with (AUDIT / "review.csv").open(encoding="utf-8", newline="") as file:
+            self.rows = list(csv.DictReader(file))
+
     def test_audited_metadata_without_private_archive(self):
         revision = json.loads((AUDIT / "revision.json").read_bytes())
         manifest = json.loads((AUDIT / "manifest.json").read_bytes())
@@ -123,22 +133,86 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(manifest[key], value)
         for file, digest in manifest["outputs"].items():
             self.assertEqual(digest, sha256((AUDIT / file).read_bytes()).hexdigest())
-        seed = json.loads((AUDIT / "seed.json").read_bytes())
+        seed = self.seed
         self.assertEqual(seed["revision"], manifest["revision"])
         self.assertEqual((455, 357, []), (len(seed["posts"]), seed["authorCount"], seed["mentions"]))
         self.assertEqual(455, len({p["id"] for p in seed["posts"]}))
         self.assertEqual(set(range(1, 358)), {p["author"] for p in seed["posts"]})
-        self.assertTrue(all("text" not in post for post in seed["posts"]))
-        rows = list(csv.DictReader(io.StringIO((AUDIT / "review.csv").read_text(encoding="utf-8"))))
-        pairs = {(row["show"], int(row["post"])) for row in rows if row["show"]}
-        catalog = json.loads(CATALOG.read_bytes())
-        self.assertEqual(324, len(catalog))
-        self.assertTrue(all((s["id"], s["commentID"]) in pairs for s in catalog))
-        self.assertTrue(all(row["status"] != "approved" for row in rows))
+        self.assertEqual({"story", "revision", "authorCount", "posts", "mentions"}, set(seed))
+        for post in seed["posts"]:
+            self.assertEqual({"id", "parent", "ordinal", "created", "author", "state"}, set(post))
+        self.assertEqual((0, 0), (manifest["rawTextsReleased"], manifest["releasedMentions"]))
+        self.assertEqual({"candidate": 546, "quarantine": 60}, Counter(r["status"] for r in self.rows))
+
+    def test_stance_and_quarantine(self):
+        rows = self.rows
         self.assertEqual({"positive", "neutral", "critical", "unclear"},
+                         {r["stance"] for r in rows if r["status"] == "candidate"})
+        self.assertEqual({"neutral", "critical", "unclear"},
                          {r["stance"] for r in rows if r["post"] == "50887799"})
-        self.assertEqual({"1050462261", "173001861"},
-                         {r["show"] for r in rows if r["post"] == "50877348" and r["show"]})
+        self.assertEqual([("", "unclear", "quarantine", "host-spelling")],
+                         [(r["show"], r["stance"], r["status"], r["reason"]) for r in rows
+                          if r["post"] == "50887799" and r["start"] == "485"])
+        self.assertEqual({("1050462261", "positive"), ("173001861", "positive")},
+                         {(r["show"], r["stance"]) for r in rows if r["post"] == "50877348" and r["show"]})
+        self.assertEqual({("1625932222", "neutral"), ("6831799358", "neutral")},
+                         {(r["show"], r["stance"]) for r in rows if r["reason"] == "self-promotion"})
+        self.assertEqual({("", "quarantine")},
+                         {(r["show"], r["status"]) for r in rows if r["method"] == "episode"})
+
+    def test_catalog_provenance(self):
+        with (AUDIT / "provenance.csv").open(encoding="utf-8", newline="") as file:
+            ledger = list(csv.DictReader(file))
+        self.assertEqual(324, len(ledger))
+        self.assertEqual(324, len({r["show"] for r in ledger}))
+        active = {r["show"]: r for r in ledger if r["activePost"]}
+        self.assertEqual({"1042631089", "842818711", "1056312052", "1754592060", "1836497887", "1081584611"},
+                         {r["show"] for r in ledger if not r["activePost"]})
+        self.assertEqual(318, len(self.catalog))
+        self.assertEqual(set(active), {s["id"] for s in self.catalog})
+        self.assertEqual(8, sum(r["reason"] == "stronger-source" for r in ledger))
+        self.assertEqual("50880470", active["1545953110"]["activePost"])
+        self.assertEqual([], json.loads((AUDIT / "exceptions.json").read_bytes())["catalogReview"])
+        parents = {str(p["id"]): str(p["parent"]) for p in self.seed["posts"]}
+        candidates = {(r["show"], r["post"], r["method"], r["stance"])
+                      for r in self.rows if r["status"] == "candidate"}
+        pairs = {(show, post) for show, post, _, _ in candidates}
+        for show, post, method, _ in candidates:
+            self.assertIn(show, active)
+            self.assertIn(post, parents)
+            if method == "reply":
+                self.assertIn((show, parents[post]), pairs)
+        for r in ledger:
+            self.assertIn(r["originalPost"], parents)
+            self.assertRegex(r["feedSHA256"], r"^[0-9a-f]{64}$")
+            if not r["activePost"]:
+                self.assertTrue(any(m["post"] == r["originalPost"] and m["status"] == "quarantine"
+                                    and not m["show"] and m["reason"] == r["reason"] for m in self.rows))
+        for show in self.catalog:
+            r = active[show["id"]]
+            self.assertEqual((show["title"], show["commentID"]), (r["title"], int(r["activePost"])))
+            self.assertEqual("retained" if r["originalPost"] == r["activePost"] else "stronger-source", r["reason"])
+            self.assertIn((r["show"], r["activePost"], r["method"], r["stance"]), candidates)
+
+    def test_starter_omits_withdrawn_shows_and_disputed_recordings(self):
+        manifest = json.loads((STARTER / "StarterManifest.json").read_bytes())
+        data = (STARTER / "StarterCatalog.json").read_bytes()
+        self.assertEqual(sha256(CATALOG.read_bytes()).hexdigest(), manifest["catalogSHA256"])
+        self.assertEqual(sha256(data).hexdigest(), manifest["outputSHA256"])
+        self.assertEqual([(s["id"], s["feed"], s["commentID"]) for s in self.catalog],
+                         [(s["showID"], s["feed"], s["commentID"]) for s in manifest["sources"]])
+        episodes = json.loads(data)["episodes"]
+        self.assertEqual(897, len(episodes))
+        self.assertEqual(Counter(e["showID"] for e in episodes),
+                         {s["showID"]: s["count"] for s in manifest["sources"] if s["count"]})
+        held = {s["showID"]: s["editorialExclusions"] for s in manifest["sources"] if "editorialExclusions" in s}
+        self.assertEqual({"1480270157": 3, "redbar": 1}, {key: len(ids) for key, ids in held.items()})
+        excluded = {episode for ids in held.values() for episode in ids}
+        self.assertEqual(4, len(excluded))
+        with (STARTER / "Frozen.jsonl").open(encoding="utf-8") as file:
+            frozen = {fact["id"] for row in map(json.loads, file) for fact in row["facts"]}
+        self.assertEqual(901, len(frozen))
+        self.assertEqual(frozen - excluded, {e["id"] for e in episodes})
 
 
 if __name__ == "__main__":

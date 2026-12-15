@@ -16,6 +16,22 @@ CATALOG = Path("BetterPodcasts/Resources/Catalog.json").read_bytes()
 SHOWS = json.loads(CATALOG)
 BY_ID = {s["id"]: s for s in SHOWS}
 CATALOG_HASH = sha256(CATALOG).hexdigest()
+# Preserve the parser's original facts. These decisions apply only to these
+# dated XML captures and episode IDs. Review a new capture independently.
+EDITORIAL_HOLDS = {
+    ("1480270157", "2026-12-14", "c892a52b488a17c363f656c64d802b901755f97ee2a620a27d312b486b242421"): (
+        {
+            "3445f93ebb0eaef6710a538506d070b5afe9eb430faf82e7ee46c88f0a371aa5",
+            "8356dfaa8a92026986ce0833069f291617eb654edab76ecd2aacf69fc329b6b8",
+            "7a37000d11322454361035b6de22b1776a874e4e9829b5349db0d42a8fd939c1",
+        },
+        "All three listings belong to season two of the shared feed. Hunting Warhead is season one.",
+    ),
+    ("redbar", "2026-12-14", "9126a7b5a54553ac52f0795a81e61ca6356983d5eccc560b803ad8123ca0241f"): (
+        {"4a5de7df43f403280338dbcf3ad995e605fa0425dc95db08ac46993201cab92d"},
+        "The same 15-second audio clip appears on 28 distinct entries.",
+    ),
+}
 # Only observed public routing parameters. Keep the entire URL or omit the
 # entry. Stripping parameters could break playback and change URL-based IDs.
 PUBLIC_KEYS = set("""aid awCollectionId awEpisodeId feed dest-id in_playlist utm_source
@@ -106,8 +122,8 @@ def generate(frozen, sample=False):
         if len(facts) < 3:
             require(facts or row.get("failure") or row.get("withheldURLs"), "Missing exclusion reason")
             row["exception"] = row.pop("failure", "Too few eligible enclosures" if facts else "All URLs withheld")
-        row.update(count=len(facts), commentID=show["commentID"])
-        inventory.append(row)
+        capture = (show_id, row["captured"], row.get("sha256"))
+        held, reason = EDITORIAL_HOLDS.get(capture, (set(), None))
         for i, fact in enumerate(facts, start=1):
             require(set(fact) <= {"id", "audioURL", "published", "duration"}, "Unexpected episode field")
             key = fact["id"]
@@ -121,9 +137,16 @@ def generate(frozen, sample=False):
                 require(type(fact["published"]) in (float, int), "Invalid publication date")
                 stamp = datetime.fromtimestamp(fact["published"], timezone.utc)
                 title = f"Episode from {stamp:%Y-%m-%d at %H:%M} UTC"
-            episodes.append(dict(fact, showID=show_id, title=title, summary=""))
+            # A withheld fact must still pass all validation, including ID uniqueness.
+            if key not in held:
+                episodes.append(dict(fact, showID=show_id, title=title, summary=""))
+        if held:
+            require(held <= {f["id"] for f in facts}, "Missing reviewed episode in pinned capture")
+            row.update(editorialExclusions=sorted(held), exception=reason)
+        row.update(count=len(facts) - len(held), commentID=show["commentID"])
+        inventory.append(row)
     require(sample or list(BY_ID) == [s["showID"] for s in inventory], "Incomplete or reordered capture")
-    require(0 < len(episodes) <= 972, "Empty or oversized candidate")
+    require(0 < len(episodes) <= 3 * len(SHOWS), "Empty or oversized candidate")
     captured = max(s["captured"] for s in inventory)
     seed = encode(dict(format=1, captured=captured, episodes=episodes))
     require(len(seed) <= 512 * 1024, "Seed exceeds 512 KiB")
@@ -154,6 +177,44 @@ def write(directory, files):
         path.write_bytes(data)
 
 
+def verify_editorial_holds():
+    # Exercise both full and partial exclusions without depending on a live feed.
+    rows = []
+    for (show_id, day, digest), (held, _) in EDITORIAL_HOLDS.items():
+        keys = sorted(held)
+        if show_id == "redbar":
+            keys = ["a" * 64, *keys, "b" * 64]
+        facts = [dict(id=key, audioURL=f"https://example.org/{i}.mp3", duration=15)
+                 for i, key in enumerate(keys)]
+        rows.append(dict(showID=show_id, feed=BY_ID[show_id]["feed"], captured=day, sha256=digest, facts=facts))
+
+    def build(sources):
+        return generate(b"".join(map(encode, sources)), sample=True)
+
+    files = build(rows)
+    manifest = json.loads(files["StarterManifest.json"])
+    require(manifest["missing"] == ["1480270157"] and
+            {r["showID"]: r["count"] for r in manifest["sources"]} == {"1480270157": 0, "redbar": 2} and
+            all(r["exception"] and len(r["editorialExclusions"]) == 3 - r["count"] for r in manifest["sources"]),
+            "Editorial exclusions missing from coverage")
+    require([e["id"] for e in json.loads(files["StarterCatalog.json"])["episodes"]] == ["a" * 64, "b" * 64],
+            "Wrong listings withheld")
+    for changed in [dict(captured="2026-12-15"), dict(sha256="0" * 64)]:
+        other = build([dict(row, **changed) for row in rows])
+        require(len(json.loads(other["StarterCatalog.json"])["episodes"]) == 6, "Exclusions leaked into a new capture")
+    # Corrupt only withheld facts. The two included entries remain valid.
+    target = next(row for row in rows if row["showID"] == "1480270157")
+    first, second, _ = target["facts"]
+    for invalid in [dict(first, audioURL="https://example.org/unsafe.mp3?token=abc"),
+                    dict(first, id=second["id"]), dict(first, id="c" * 64)]:
+        target["facts"][0] = invalid
+        try:
+            build(rows)
+        except ValueError:
+            continue
+        raise ValueError("Accepted invalid or missing reviewed fact")
+
+
 def verify(frozen, files):
     for name, data in files.items():
         require(data == (SOURCE / name).read_bytes(), f"Regenerate or investigate {name}")
@@ -178,7 +239,8 @@ def verify(frozen, files):
         except ValueError:
             continue
         raise ValueError("Accepted invalid source or listing")
-    print("Verified fixture parity, rejection cases and byte-identical starter candidate.")
+    verify_editorial_holds()
+    print("Verified fixture parity, editorial exclusions, rejection cases and byte-identical starter candidate.")
 
 
 def main():
@@ -186,7 +248,7 @@ def main():
     args.add_argument("command", choices=["freeze", "generate", "verify"])
     args.add_argument("output", type=Path, nargs="?", default=BUILD / "generated")
     options = args.parse_args()
-    require(len(SHOWS) == len(BY_ID) == len({s["feed"] for s in SHOWS}) == 324, "Invalid catalog")
+    require(len(SHOWS) == len(BY_ID) == len({s["feed"] for s in SHOWS}) == 318, "Invalid catalog")
     require(all(urlsplit(s["feed"]).scheme == "https" and urlsplit(s["feed"]).hostname
                 and urlsplit(s["feed"]).username is None and s["commentID"] > 0 for s in SHOWS),
             "Missing source or unsafe feed")

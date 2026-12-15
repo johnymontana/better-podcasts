@@ -80,12 +80,21 @@ are needed.
 
 ## Measured keyword search
 
+The current Debug timing test uses 318 catalog shows and the
+[897-listing starter candidate](../StarterCatalog/StarterManifest.json).
+The [discussion snapshot](../Data/Discussion/2026-12-14/manifest.json)
+still has 455 positions and no approved mentions. CI records this pair as
+`starter-2026-12-14-897` and `discussion-2026-12-14-455-v2`.
+
+### Before the catalog review
+
 December 14, 2026 · BetterPodcasts Debug 1.0 (1) ·
 `10d1bb825d50c34d40309f2dfe6468918224f5bb` · Xcode 27.2 (27B52) · iOS
 Simulator 26.5 (23F77). Three passes per simulator, zero failures or skips.
-Both runs use 324 shows, the [916-listing starter candidate](../StarterCatalog/StarterManifest.json)
-and the [full permitted snapshot](../Data/Discussion/2026-12-14/manifest.json)
-of 455 positions with zero approved excerpts. The release data review remains open.
+The [published tree](https://github.com/johnymontana/better-podcasts/tree/c5483b2ffbec91d68209a4f527c68987a4ad96cc)
+matches that local revision. Both runs used the original 324 shows, 916
+listings and 455 discussion positions with zero approved excerpts. The
+release data review remains open.
 
 | Simulator | Cold n | Cold p95 ms | Cold variance ms² | Warm n | Warm p95 ms | Warm variance ms² |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

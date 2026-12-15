@@ -102,8 +102,9 @@ final class DiscoveryRegressionTests: EpisodeFixtureTests {
         do {
             let store = try await LibraryStore.open(at: url)
             let (shows, _) = try await store.load(catalog: catalog("Catalog"))
-            XCTAssertEqual(shows.count, 324)
-            XCTAssertEqual(starter?.episodes.count, 916)
+            XCTAssertEqual(shows.count, 318)
+            XCTAssertFalse(shows.contains { $0.id.hasPrefix("baseline-only-") })
+            XCTAssertEqual(starter?.episodes.count, 897)
             XCTAssertEqual(snapshot.posts.count, 455)
             XCTAssertTrue(snapshot.mentions.isEmpty)
             try await EpisodeRepository(store: store).importSeed(XCTUnwrap(starter))

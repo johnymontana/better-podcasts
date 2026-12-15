@@ -321,10 +321,22 @@ private final class FeedReader: NSObject, XMLParserDelegate {
         if !item.people.isEmpty { credits.episodes[id] = item.people }
         episodes.append(Episode(
             id: id, showID: show.id, title: item.title, summary: item.summary,
-            audioURL: audio, published: item.published, duration: item.duration,
+            audioURL: Self.playbackURL(audio), published: item.published, duration: item.duration,
             publisherTags: item.tags.isEmpty ? nil : item.tags.sorted(),
             publisherFiles: PublisherFiles(item.files)
         ))
+    }
+
+    // BBC's selector chooses the redirect scheme separately from the request scheme.
+    // Apply that transport correction only after deriving the existing episode ID.
+    private static func playbackURL(_ url: URL) -> URL {
+        guard url.host?.lowercased() == "open.live.bbc.co.uk", url.port == nil,
+              url.user == nil, url.password == nil,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        let selector = #/(/mediaselector/6/redir/version/2\.0/mediaset/audio-nondrm-download-rss(?:-low)?/proto/)http(/vpid/[a-z0-9]+\.mp3)/#
+        guard let match = parts.percentEncodedPath.wholeMatch(of: selector) else { return url }
+        parts.percentEncodedPath = "\(match.1)https\(match.2)"
+        return parts.url ?? url
     }
 
     private func publisherFile(_ attributes: [String: String]) -> PublisherFile? {

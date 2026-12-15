@@ -38,8 +38,8 @@ for show in shows:
     if (url.scheme != "https" or not url.hostname or url.username is not None or
             not re.fullmatch(r"[a-z0-9-]+", show["id"])):
         raise ValueError("Invalid show or feed")
-if len({s["id"] for s in shows}) != 324 or len({s["feed"] for s in shows}) != 324 or len(shows) != 324:
-    raise ValueError("Expected 324 distinct shows and feeds")
+if not (len(shows) == len({s["id"] for s in shows}) == len({s["feed"] for s in shows}) == 318):
+    raise ValueError("Expected 318 distinct shows and feeds")
 
 with ThreadPoolExecutor(max_workers=6) as pool:
     rows = list(pool.map(capture, shows))

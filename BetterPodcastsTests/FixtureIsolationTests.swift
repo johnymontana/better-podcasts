@@ -54,6 +54,10 @@ final class FixtureIsolationTests: XCTestCase {
         let fixtures = try XCTUnwrap(services.fixtures)
         let shows = try BaselineFixture.shows()
         XCTAssertEqual(Set(shows.map(\.feed)).count, 324)
+        XCTAssertEqual(Set(shows.map(\.id)).count, 324)
+        let standIns = shows.filter { $0.id.hasPrefix("baseline-only-") }
+        XCTAssertEqual(standIns.count, 6)
+        XCTAssertTrue(shows.allSatisfy { $0.feed.host == "fixtures.invalid" && $0.artwork.host == "fixtures.invalid" })
         let show = try XCTUnwrap(shows.first { $0.id != "1050462261" })
         let results = try await FeedClient(fixtures: fixtures).episodes(for: show)
         XCTAssertEqual(results.map(\.showID), [show.id])
