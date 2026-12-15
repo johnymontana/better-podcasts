@@ -15,6 +15,57 @@ final class GroundedAnswerTests: XCTestCase {
         XCTAssertEqual(app.answers.state, result)
     }
 
+    func testAcquiredPositionsRequireCurrentEvidenceAndNeverGenerate() async throws {
+        var services = offlineServices()
+        services.localModel = probe
+        services.reviewedDiscussion = true
+        let app = AppModel(services: services)
+        await app.load()
+        let repo = try XCTUnwrap(app.discussion)
+        let show = try XCTUnwrap(app.shows["1050462261"])
+        let page = try await XCTUnwrap(app.search).search(show.title)
+        let source = try await repo.source(show: show)
+        XCTAssertTrue(source.positionsOnly)
+        let open = app.authorizedLinks(using: try XCTUnwrap(services.fixtures).openURL)
+        for offline in [false, true] {
+            if offline {
+                app.setOffline(true)
+                try await waitUntilOffline(app)
+                open(Podcast.discussionURL(show.commentID))
+                XCTAssertTrue(app.error?.contains("Offline mode") == true)
+            }
+            for readiness in [nil, ModelReadiness.modelNotReady, .ready] {
+                probe.current = readiness ?? .ready
+                app.answers.setEnabled(readiness != nil)
+                let excerpts = await app.answerSources(page: page, passages: [], term: show.title)
+                XCTAssertTrue(excerpts.isEmpty)
+                app.answers.ask(LocalAnswers.question(for: show), sources: excerpts, summaryFor: show) { _ in true }
+                XCTAssertEqual(app.answers.state, .idle)
+                XCTAssertEqual(probe.calls, 0)
+            }
+        }
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+        XCTAssertEqual(services.fixtures?.blocked, [:])
+
+        var seed = try await DiscussionRepository.Seed.bundled(services: services)
+        seed.revision += "-missing"
+        seed.mentions.removeAll { $0.post == show.commentID }
+        try await repo.importSeed(seed)
+        let missing = try await repo.source(show: show)
+        XCTAssertFalse(missing.positionsOnly)
+        seed.revision += "-reply"
+        seed.mentions.append(.init(post: show.commentID, show: show.id, method: "title", start: 0, end: 8,
+                                   stance: "positive", context: nil))
+        seed.mentions.removeAll { $0.post == 50877348 }
+        seed.mentions.append(.init(post: 50877348, show: show.id, method: "reply", start: 0, end: 8,
+                                   stance: "neutral", context: "An eligible reply."))
+        try await repo.importSeed(seed)
+        let reply = try await repo.source(show: show)
+        XCTAssertFalse(reply.positionsOnly)
+        let excerpts = await app.answerSources(page: page, passages: [], term: show.title)
+        XCTAssertEqual(excerpts.map(\.text), ["An eligible reply."])
+    }
+
     func testContradictionsInjectionAndFalseClaimsKeepOriginalThread() async throws {
         var services = offlineServices()
         services.policy.setOffline(true)

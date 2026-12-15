@@ -296,7 +296,8 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(offline.waitForExistence(timeout: 10))
         offline.tap()
         XCTAssertTrue(app.staticTexts["Offline"].firstMatch.isHittable)
-        stopNearTop(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 downloaded'")).firstMatch)
+        stopNearTop(app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'Offline audio' AND label CONTAINS '3 downloaded ·'")).firstMatch)
         let motion = UIAccessibility.isReduceMotionEnabled
         let transparency = UIAccessibility.isReduceTransparencyEnabled
         capture("Scrolled Offline · Reduce Motion \(motion) · Reduce Transparency \(transparency)")
@@ -624,6 +625,84 @@ final class AnswerSettingsTests: XCTestCase {
 
 @MainActor
 final class SearchNavigationTests: XCTestCase {
+    func testCachedKeywordShowsTwoCompleteMatchesAndWrapsAtLargeText() {
+        let app = openDiscover(feed: "keyword")
+        app.buttons["show.1050462261"].tap()
+        let refreshed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
+        XCTAssertTrue(refreshed.waitForExistence(timeout: 12))
+        let field = app.textFields["Shows, episodes, comments"]
+        let matches = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Nvidia'"))
+        func search() {
+            app.buttons["Search"].firstMatch.tap()
+            tap(field, in: app)
+            field.typeText("Nvidia\n")
+            XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Why do people like Acquired?"].exists)
+            XCTAssertFalse(app.staticTexts["Turn on to check this device. You can always search and read sources."].exists)
+        }
+        search()
+        let first = matches.element(boundBy: 0)
+        let second = matches.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        let filters = app.buttons["Filters"]
+        XCTAssertLessThan(field.frame.maxY, filters.frame.minY)
+        XCTAssertLessThan(filters.frame.maxY, first.frame.minY)
+        XCTAssertLessThan(first.frame.maxY, second.frame.minY)
+        let bar = app.tabBars.firstMatch
+        let bottom = bar.exists && bar.frame.minY > app.frame.midY ? bar.frame.minY : app.frame.maxY
+        XCTAssertLessThanOrEqual(second.frame.maxY, bottom)
+        for match in [first, second] {
+            XCTAssertTrue(match.isHittable)
+            XCTAssertTrue(match.label.contains("How did Nvidia take graphics chips beyond games?"))
+            XCTAssertTrue(match.label.contains("data centers, in part"))
+            XCTAssertTrue(match.label.hasSuffix("Listing only"))
+        }
+        let height = first.frame.height
+        capture("Nvidia · \(first.frame) · \(second.frame) · bottom \(bottom)")
+        filters.tap()
+        XCTAssertTrue(app.buttons["seed.show"].exists)
+        app.buttons["topic.arts"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        tap(app.buttons["Clear filters"], in: app)
+        XCTAssertEqual(field.value as? String, "Nvidia")
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        search()
+        XCTAssertGreaterThan(first.frame.height, height)
+        XCTAssertTrue(first.label.contains("data centers, in part"))
+        app.swipeUp()
+        capture("Nvidia at accessibility large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+    }
+
+    func testEligibleAcquiredQuestionNeedsAskAndEditsClearSelection() {
+        let app = openDiscover(model: "extract")
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons["Why do people like Acquired?"], in: app)
+        let ask = app.buttons["Ask on this device"]
+        XCTAssertTrue(app.buttons["source.post.50877348"].waitForExistence(timeout: 8))
+        XCTAssertFalse(ask.exists)
+        tapSwitch(app.switches["On-device answers"].firstMatch)
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["source.post.50877348"].label.contains("On-device selection"))
+        tap(ask, in: app)
+        XCTAssertTrue(app.staticTexts["Selected one local excerpt. Open it to check the context."].waitForExistence(timeout: 5))
+        tap(app.buttons["Clear search"], in: app)
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Unmatchedquasar?\n")
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Try a show name or a shorter phrase."].exists)
+        XCTAssertFalse(app.buttons["Read discussion"].exists)
+        XCTAssertFalse(ask.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'On-device selection'")).firstMatch.exists)
+    }
+
     func testRapidEditsFilterRecoveryAndComment() {
         let app = openDiscover()
         app.buttons["Search"].firstMatch.tap()
@@ -638,7 +717,9 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertTrue(comment.label.contains("A reply mentions the ferry episode."))
         capture("Episode and comment matches")
 
+        app.buttons["Filters"].tap()
         app.buttons["topic.arts"].tap()
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
         XCTAssertFalse(comment.exists)
         capture("Topic with no matches")
@@ -2353,8 +2434,8 @@ final class ManualFilterTests: XCTestCase {
         field.tap()
         field.typeText("crossing\n")
         tap(local, in: app)
-        app.buttons["topic.history"].tap()
         app.buttons["Filters"].tap()
+        app.buttons["topic.history"].tap()
         tap(app.buttons["seed.show"], in: app)
         tap(app.buttons["Acquired"], in: app)
         app.navigationBars["Seed show"].buttons["Done"].tap()
@@ -2904,8 +2985,8 @@ final class SimilarityJourneyTests: XCTestCase {
         field.tap()
         field.typeText("crossing\n")
         app.buttons["On this device"].firstMatch.tap()
-        app.buttons["topic.history"].tap()
         app.buttons["Filters"].tap()
+        app.buttons["topic.history"].tap()
         XCTAssertTrue(app.buttons["seed.show"].exists)
         tapSwitch(app.switches["Require shared recommendation"].firstMatch)
         tapSwitch(app.switches["Unfinished only"].firstMatch)
@@ -3057,6 +3138,59 @@ final class CitationJourneyTests: XCTestCase {
 
 @MainActor
 final class AnswerFallbackTests: XCTestCase {
+    func testReviewedAcquiredQuestionOnline() { checkAcquiredQuestion(offline: false) }
+
+    func testReviewedAcquiredQuestionStrictOffline() { checkAcquiredQuestion(offline: true) }
+
+    private func checkAcquiredQuestion(offline: Bool) {
+        let app = openDiscover(discussion: "reviewed", model: "missing")
+        if offline {
+            app.buttons["Offline"].firstMatch.tap()
+            toggleOfflineMode(app, on: true)
+            app.terminate()
+            app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+            app.launch()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        }
+        let question = "Why do people like Acquired?"
+        let evidence = app.buttons.matching(NSPredicate(format: "identifier == 'Read discussion' AND label CONTAINS 'no comment text to quote'")).firstMatch
+        func inspectThread(_ status: String) {
+            XCTAssertTrue(evidence.waitForExistence(timeout: 10))
+            XCTAssertTrue(evidence.label.contains("recommendation links and contributor counts"))
+            XCTAssertTrue(app.staticTexts[status].exists)
+            XCTAssertFalse(app.buttons["Ask on this device"].exists)
+            XCTAssertFalse(app.buttons["Cancel answer"].exists)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'shorter phrase'")).firstMatch.exists)
+            capture("Question · \(status) · offline \(offline)")
+            tap(evidence, in: app)
+            XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
+            let link = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Open item on Hacker News'")).firstMatch
+            XCTAssertEqual(link.exists, !offline)
+            capture("Local discussion · offline \(offline) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons[question], in: app)
+        inspectThread("Turn on to check this device. You can always search and read sources.")
+        tapSwitch(app.switches["On-device answers"].firstMatch)
+        inspectThread("The local model isn’t ready. Check Apple Intelligence in Settings and try again later.")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_MODEL"] = "extract"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons[question], in: app)
+        inspectThread("Model ready. Answers run here only when you ask.")
+        app.buttons["On this device"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
+        XCTAssertFalse(evidence.exists)
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        tap(app.buttons["Clear filters"], in: app)
+        XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, question)
+        XCTAssertTrue(evidence.waitForExistence(timeout: 8))
+    }
+
     func testStrictFlightWithAnswersOffAndMissingAssets() {
         let app = localQueue(downloadAll: true)
         app.terminate()

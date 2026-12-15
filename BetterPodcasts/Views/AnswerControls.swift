@@ -3,21 +3,31 @@ import SwiftUI
 struct AnswerPreference: View {
     @Environment(AppModel.self) private var app
 
+    var searchTerm: String?
+    @State private var checking = false
+
     var body: some View {
         let answers = app.answers
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { answers.enabled }, set: { answers.setEnabled($0) })) {
-                Label("On-device answers", systemImage: "sparkles").font(.headline)
+            Toggle(isOn: Binding(get: { answers.enabled }, set: {
+                answers.setEnabled($0)
+                checking = $0
+            })) {
+                Label("On-device answers", systemImage: "sparkles")
+                    .font(searchTerm == nil ? .headline : .subheadline.bold())
             }
             .tint(Color.lagoon)
-            Text(message)
-                .font(.subheadline).foregroundStyle(Color.mutedInk)
-                .fixedSize(horizontal: false, vertical: true)
-            if answers.enabled, answers.readiness != .ready {
-                Button("Check again") { answers.refresh() }
-                    .buttonStyle(.borderless).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+            if searchTerm == nil || searchTerm?.hasSuffix("?") == true || checking {
+                Text(message)
+                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                if answers.enabled, answers.readiness != .ready {
+                    Button("Check again") { answers.refresh() }
+                        .buttonStyle(.borderless).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                }
             }
         }
+        .onChange(of: searchTerm) { checking = false }
         .onAppear { answers.refresh() }
         .onChange(of: answers.readiness) { AccessibilityNotification.Announcement(message).post() }
     }
@@ -47,9 +57,6 @@ struct AnswerPrompt: View {
         if answers.readiness == .ready {
             if !SearchIntent.fits(question) {
                 Text("Shorten the question to ask on this device.")
-            } else if sources.isEmpty {
-                Text("No matching excerpts for an answer. Try a shorter phrase or change the filters.")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Button {

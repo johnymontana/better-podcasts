@@ -11,7 +11,7 @@ final class FixtureServices: Sendable {
     }
 
     enum Response: Sendable {
-        case normal, pages, topics, guests, transcripts, malformed, slow(Duration), offline
+        case normal, pages, keyword, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
@@ -118,6 +118,16 @@ final class FixtureServices: Sendable {
         }
         try Task.checkCancellation()
         switch response {
+        case .keyword:
+            let items = (1...2).map { index in
+                """
+                <item><guid>chips-\(index)</guid><title>Nvidia and the rise of parallel computing, part \(index)</title>
+                <description>How did Nvidia take graphics chips beyond games? We trace a decade of decisions, from the first experiments to today's data centers, in part \(index).</description>
+                <pubDate>Sun, 13 Dec 2026 12:00:00 GMT</pubDate>
+                <enclosure url="https://fixtures.invalid/clip.m4a" type="audio/mp4" duration="30"/></item>
+                """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
         case .pages:
             let corrected = dispatched[.feed] == 2
             let items = (1...63).map { index in
