@@ -35,7 +35,7 @@ Use [Neo4j GraphRAG for Python](https://neo4j.com/docs/neo4j-graphrag-python/cur
 
 ### Start from a fresh, independent capture
 
-Fetch the entire tree rooted at HN item `50876124`. Freeze this revision with its retrieval time, source and digest. Preserve each item’s HN ID, parent, sibling position, availability and time when known. Track unavailable or deleted positions explicitly. Retain children even when a parent is missing. Account for retrieval failures separately from items with no mentions.
+Follow the [Hacker News API](https://github.com/HackerNews/API) from item `50876124` through each item’s ordered children. Record the start and end of the crawl, source, item hashes and a digest for the frozen capture. A live crawl spans an interval. Compare observed IDs with the advertised comment count and report differences. Preserve each item’s HN ID, parent, sibling position, availability and time when known. Track unavailable or deleted positions explicitly. Retain children even when a parent is missing. Account for retrieval failures separately from items with no mentions.
 
 No catalog, show IDs, review labels, episode leads, starter feeds, seed files or app code serve as inputs, benchmarks or fallbacks. Seeding extraction from an existing list would bias discovery toward shows the app can play. Replaying a frozen capture should distinguish changes in extraction from later changes on HN.
 
@@ -61,6 +61,14 @@ Use a single analysis notebook with executed findings, supporting tables or char
 | Discussion | Which shows and specific episodes prompted the most conversation? Where do contributors agree or disagree? | Separate mention volume, distinct contributors, replies and expressed stance. A reply alone provides no evidence of agreement. |
 
 Show coverage and uncertainty alongside the findings. Interpret the analysis as evidence about this one conversation. Its participants do not represent all listeners.
+
+### Worked example for review
+
+In a synthetic thread, Ada recommends shows A and B twice. Bea recommends A in one post and B in another. Cal criticizes B and recommends C. One reply praises an interview that could be either of two episodes of B.
+
+- The A–B link has weight **2**. Ada contributes once, and Bea’s separate posts still count together.
+- Cal adds a critical mention of B and one supporter of C. There is no B–C recommendation link. C remains visible as an isolate.
+- The reply adds one episode mention with two scored alternatives. It never creates two confirmed episode mentions or another endorsement of B.
 
 ## Open decisions
 
