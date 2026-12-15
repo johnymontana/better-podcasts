@@ -3247,3 +3247,77 @@ final class AnswerFallbackTests: XCTestCase {
         XCTAssertEqual(app.buttons["Mini player play or pause"].label, "Pause")
     }
 }
+
+@MainActor
+final class LibraryReopenTests: XCTestCase {
+    func testColdAndWarmOfflineLaunches() {
+        exerciseLaunches(start: "current")
+    }
+
+    func testColdAndWarmOfflineUpgrade() {
+        exerciseLaunches(start: "legacy")
+    }
+
+    private func exerciseLaunches(start: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline",
+            "BP_TEST_FEED": "offline", "BP_TEST_FORBID_REQUESTS": "1",
+            "BP_TEST_RETURNING_LISTENER": start, "BP_TEST_HOLD_UNTIL_FOLLOW": "1"
+        ]
+        let show = app.buttons["show.1050462261"]
+        let published = app.staticTexts["Episode snapshot · 2026-12-14"]
+
+        func checkPlayer() {
+            let mini = waitForMiniPlayer(app)
+            XCTAssertTrue(mini.label.contains("First, Legacy"))
+            XCTAssertEqual(mini.value as? String, "0:23")
+            XCTAssertEqual(app.buttons["Mini player play or pause"].label, "Play")
+        }
+
+        func checkList(_ title: String, _ names: [String]) {
+            tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch, in: app)
+            let rows = names.map { app.buttons["Play " + $0] }
+            for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 5)) }
+            for (first, second) in zip(rows, rows.dropFirst()) {
+                XCTAssertLessThan(first.frame.minY, second.frame.minY)
+            }
+            if names.contains("First") { XCTAssertTrue(app.buttons["Remove download"].exists) }
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+
+        // Stop after launch and migration but before any listings are imported.
+        app.launch()
+        XCTAssertTrue(show.waitForExistence(timeout: 15))
+        checkPlayer()
+        XCTAssertFalse(published.exists)
+        app.launchEnvironment["BP_TEST_RETURNING_LISTENER"] = nil
+        app.launchEnvironment["BP_TEST_HOLD_UNTIL_FOLLOW"] = nil
+
+        for _ in 0..<3 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(show.waitForExistence(timeout: 15))
+            XCTAssertTrue(show.isHittable)
+            XCTAssertTrue(published.waitForExistence(timeout: 30))
+            checkPlayer()
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+            app.activate()
+            XCTAssertTrue(show.waitForExistence(timeout: 10))
+            XCTAssertTrue(published.exists)
+            checkPlayer()
+            app.buttons["Library"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["show.legacy"].waitForExistence(timeout: 5))
+            checkList("Saved episodes", ["Second"])
+            checkList("Up Next", ["Third", "Second"])
+            checkList("Road", ["Second", "First", "Third"])
+            app.buttons["Offline"].firstMatch.tap()
+            checkOfflineMode(app, on: true)
+            let audio = app.descendants(matching: .any)["Offline audio"]
+            XCTAssertTrue(audio.label.contains("1 downloaded ·"))
+            XCTAssertTrue(audio.label.contains("1.25×"))
+        }
+    }
+}

@@ -43,7 +43,7 @@ The six stand-ins preserve the benchmark size after the
 - **empty-v2** opens a new Relate file with the 324-show fixture and no episodes or
   listening state. Time open through catalog and library load, then checkpoint and
   repeat after releasing the store.
-- **legacy-v0** uses [LegacyLibraryFixture](../BetterPodcastsTests/LibraryStoreTests.swift).
+- **legacy-v0** uses [LegacyLibraryFixture](../BetterPodcasts/Fixtures/BaselineFixture.swift).
   Time the same open including schema migration. Check the retired follow, saved state,
   23.125-second position, player, playlist and queue order. Import the full seed,
   browse Discover and Acquired locally, checkpoint and reopen. Repeat the checks.
