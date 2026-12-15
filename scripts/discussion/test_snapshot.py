@@ -135,19 +135,54 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(digest, sha256((AUDIT / file).read_bytes()).hexdigest())
         seed = self.seed
         self.assertEqual(seed["revision"], manifest["revision"])
-        self.assertEqual((455, 357, []), (len(seed["posts"]), seed["authorCount"], seed["mentions"]))
+        self.assertEqual((455, 357), (len(seed["posts"]), seed["authorCount"]))
         self.assertEqual(455, len({p["id"] for p in seed["posts"]}))
         self.assertEqual(set(range(1, 358)), {p["author"] for p in seed["posts"]})
         self.assertEqual({"story", "revision", "authorCount", "posts", "mentions"}, set(seed))
         for post in seed["posts"]:
             self.assertEqual({"id", "parent", "ordinal", "created", "author", "state"}, set(post))
-        self.assertEqual((0, 0), (manifest["rawTextsReleased"], manifest["releasedMentions"]))
-        self.assertEqual({"candidate": 546, "quarantine": 60}, Counter(r["status"] for r in self.rows))
+        self.assertEqual((0, 518), (manifest["rawTextsReleased"], manifest["releasedMentions"]))
+        self.assertEqual({"approved": 546, "quarantine": 60}, manifest["reviewSpans"])
+        self.assertEqual(manifest["reviewSpans"], Counter(r["status"] for r in self.rows))
+
+    def test_only_reviewed_pairs_are_in_the_release(self):
+        pairs = {}
+        held = set()
+        for row in self.rows:
+            key = (int(row["post"]), row["show"])
+            if row["status"] == "approved":
+                pairs.setdefault(key, []).append(row)
+            else:
+                held.add(key)
+        self.assertEqual(14, sum(r["method"] == "episode" for r in self.rows))
+        mentions = self.seed["mentions"]
+        self.assertEqual(518, len(mentions))
+        self.assertEqual(set(pairs) - held, {(m["post"], m["show"]) for m in mentions})
+        self.assertEqual({"positive": 261, "neutral": 85, "critical": 30, "unclear": 142},
+                         Counter(m["stance"] for m in mentions))
+        for m in mentions:
+            rows = pairs[m["post"], m["show"]]
+            first = rows[0]
+            stances = {r["stance"] for r in rows}
+            self.assertEqual({"post": int(first["post"]), "show": first["show"], "method": first["method"],
+                              "start": int(first["start"]), "end": int(first["end"]),
+                              "stance": first["stance"] if len(stances) == 1 else "unclear"}, m)
+        self.assertTrue({(show["commentID"], show["id"]) for show in self.catalog}
+                        <= {(m["post"], m["show"]) for m in mentions})
+
+    def test_release_pins_match_both_manifests_and_bundled_bytes(self):
+        pins = (ROOT / "Data/CatalogRelease.sha256").read_text().splitlines()
+        files = [CATALOG, STARTER / "StarterCatalog.json", STARTER / "StarterManifest.json",
+                 AUDIT / "seed.json", AUDIT / "manifest.json"]
+        self.assertEqual([f"{sha256(f.read_bytes()).hexdigest()}  {f.relative_to(ROOT)}" for f in files], pins)
+        manifest = json.loads((STARTER / "StarterManifest.json").read_bytes())
+        self.assertTrue(manifest["distribution"].startswith("Approved 2026-12-15."))
+        self.assertEqual(sha256((STARTER / "Frozen.jsonl").read_bytes()).hexdigest(), manifest["frozenSHA256"])
 
     def test_stance_and_quarantine(self):
         rows = self.rows
         self.assertEqual({"positive", "neutral", "critical", "unclear"},
-                         {r["stance"] for r in rows if r["status"] == "candidate"})
+                         {r["stance"] for r in rows if r["status"] == "approved"})
         self.assertEqual({"neutral", "critical", "unclear"},
                          {r["stance"] for r in rows if r["post"] == "50887799"})
         self.assertEqual([("", "unclear", "quarantine", "host-spelling")],
@@ -174,10 +209,10 @@ class AuditTests(unittest.TestCase):
         self.assertEqual("50880470", active["1545953110"]["activePost"])
         self.assertEqual([], json.loads((AUDIT / "exceptions.json").read_bytes())["catalogReview"])
         parents = {str(p["id"]): str(p["parent"]) for p in self.seed["posts"]}
-        candidates = {(r["show"], r["post"], r["method"], r["stance"])
-                      for r in self.rows if r["status"] == "candidate"}
-        pairs = {(show, post) for show, post, _, _ in candidates}
-        for show, post, method, _ in candidates:
+        approved = {(r["show"], r["post"], r["method"], r["stance"])
+                      for r in self.rows if r["status"] == "approved"}
+        pairs = {(show, post) for show, post, _, _ in approved}
+        for show, post, method, _ in approved:
             self.assertIn(show, active)
             self.assertIn(post, parents)
             if method == "reply":
@@ -192,7 +227,7 @@ class AuditTests(unittest.TestCase):
             r = active[show["id"]]
             self.assertEqual((show["title"], show["commentID"]), (r["title"], int(r["activePost"])))
             self.assertEqual("retained" if r["originalPost"] == r["activePost"] else "stronger-source", r["reason"])
-            self.assertIn((r["show"], r["activePost"], r["method"], r["stance"]), candidates)
+            self.assertIn((r["show"], r["activePost"], r["method"], r["stance"]), approved)
 
     def test_starter_omits_withdrawn_shows_and_disputed_recordings(self):
         manifest = json.loads((STARTER / "StarterManifest.json").read_bytes())

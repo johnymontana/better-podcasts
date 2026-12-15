@@ -1,4 +1,4 @@
-# Starter catalog for review
+# Starter catalog
 
 [Issue #4, work item 1D](https://github.com/johnymontana/better-podcasts/issues/4)
 supports [D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog).
@@ -6,11 +6,13 @@ On the [Discover](../DesignSpike/Previews/home.png) → See all →
 [show](../DesignSpike/Previews/show.png) → All episodes route, the title,
 category and cover placeholder belong to the show. A listing supplies a label,
 publication time when known and a duration. It makes no claim about local audio.
-In Debug, [episode pages](../BetterPodcasts/Model/EpisodeRepository.swift)
-import the candidate locally. A separate test seed keeps simulator fixtures isolated.
+[Episode pages](../BetterPodcasts/Model/EpisodeRepository.swift) import the
+listings locally. A separate test seed keeps simulator fixtures isolated.
 
-**Pending distribution approval.** Only the generated catalog and manifest enter the
-Debug app. The Release configuration excludes both in [project.yml](../project.yml).
+**Approved December 15, 2026.** The [maintainer review](../Data/Discussion/2026-12-14/Review.md)
+covers the exact starter catalog and manifest in both Debug and Release.
+[Release builds](../project.yml) check the [approved digests](../Data/CatalogRelease.sha256)
+and exclude test resources.
 See [the proposed decision](../Docs/adr/0005-starter-catalog.md) and
 [the catalog rule](../Docs/adr/0002-discussion-catalog.md).
 
@@ -22,16 +24,16 @@ removed six ambiguous shows and their 15 listings, improved eight source
 links and corrected 15 BBC HTTPS routes without changing IDs. The generator
 also withholds three unrelated season listings and a repeated clip. These
 four holds apply to exact dates, XML hashes, shows and episode IDs.
-The new candidate has 897 listings for 300 of 318 active shows and uses
+The approved catalog has 897 listings for 300 of 318 active shows and uses
 309,786 bytes, below the 512 KiB seed budget.
 
 | Review material | Contents and disposition |
 |---|---|
 | [Catalog.json](../BetterPodcasts/Resources/Catalog.json) | Existing membership, feed URL and HN source. No new shows or endorsement claims. |
 | [Frozen.jsonl](Frozen.jsonl) | One reduced factual extract per show in catalog order. Each records the feed URL, UTC capture date and SHA-256 of the raw response. Keep this build input outside the bundle. |
-| [StarterCatalog.json](StarterCatalog.json) | Candidate IDs, public HTTPS enclosure references, dates, durations, generated UTC labels and blank summaries. Verify the public URLs and redistribution of these facts before packaging. |
+| [StarterCatalog.json](StarterCatalog.json) | Episode IDs, public HTTPS enclosure references, dates, durations, generated UTC labels and blank summaries. Review public URLs and distribution scope again on refresh. |
 | [StarterManifest.json](StarterManifest.json) | SHA-256 of the catalog, frozen extract and exact seed bytes, size, coverage and per-show inventory. Check each feed and its `commentID` against the [discussion](https://news.ycombinator.com/item?id=50876124). |
-| [Sample](Sample/) | Project-authored parser and importer fixture for tests only. Its two catalog IDs and example.org URLs exercise the same format while review is pending. |
+| [Sample](Sample/) | Project-authored parser and importer fixture for tests only. Its two catalog IDs and example.org URLs exercise the same format independently of the release. |
 
 Use only the generated labels. No permission is assumed for publisher titles,
 summaries, transcripts, thumbnails or audio. None are included. Use the app's
@@ -51,14 +53,13 @@ eligible URLs intact. Removing a parameter can change playback or identity.
 The production parser already drops untitled items, invalid enclosures and
 later repeats of the same show-scoped identity.
 
-For the independent gate, review the captured hashes, source mappings, excluded
-shows, URL parameters and distribution choices above. Record the reviewer, date,
-approved seed hash and exceptions in the change review. Withhold any disputed
-entry and regenerate before approval. Keep this candidate out of release resources
-until the gate passes. After approval, remove just the two Starter exclusions
-from the Release setting in [project.yml](../project.yml), run `xcodegen generate`
-and verify the Release bundle against the reviewed digest. Keep the Fixture
-exclusions.
+For each refresh, review the captured hashes, source mappings, exclusions,
+URL parameters and distribution scope. Withhold disputed entries, regenerate
+and record the reviewer, date, approved digests and exceptions. Only after
+approval, pin the reviewed pending manifest in [the generator](../scripts/starter-catalog),
+regenerate and update the Release checksums. Keep the fixture exclusions.
+Compare the packaged files to the approved bytes. A changed capture does
+not inherit approval.
 
 ## Format 1
 
@@ -75,9 +76,9 @@ exact bytes including the final newline. There is no user state in this format.
 
 Run from the repository root with Xcode 26 and Python 3.9 or later.
 The verifier compiles the production parser locally, processes only the two
-sample XML files and rebuilds the full candidate from the frozen extract. It
-checks the committed bytes, identity and enclosure cases, invalid dates, duplicate
-IDs, unknown shows, unsafe URLs and unwanted fields. CI needs only the first
+sample XML files and rebuilds the full catalog from the frozen extract. It
+checks the committed bytes, approval scope, identity and enclosure cases, invalid
+dates, duplicate IDs, unknown shows, unsafe URLs and unwanted fields. CI needs only the first
 command. To compare two independent builds, run the remaining commands too.
 
 ```sh

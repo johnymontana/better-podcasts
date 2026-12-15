@@ -118,8 +118,8 @@ date,owner,model,os_build,assets,app_build,revision,corpus,condition,first_unloc
    configuration and fixtures. Capture the numeric activities. For an uninstrumented
    release candidate, repeat the route with a clean install and an upgrade of an
    isolated previous build. Record actual catalog and seed revisions and counts.
-   Release currently omits the starter candidate. Keep that coverage pending until
-   reviewed content is available.
+   Verify the [approved catalog](../Data/Discussion/2026-12-14/Review.md)
+   and its 897 listings on a fresh Release install before refreshing any feeds.
 2. Reboot, unlock once, enter Airplane Mode and measure the first launch separately.
    Verify the saved state and cached listing. Repeat the three cold and warm pairs.
    Use a screen recording or Instruments App Launch to time launch through usable

@@ -39,7 +39,7 @@ if sys.argv[2:] == ["--discovery"]:
         if results("test-details", "--test-id", test)["testResult"] != "Passed":
             sys.exit(f"Expected a pass for {test}")
     runs = results("activities", "--test-id", timed)["testRuns"]
-    report = {**metadata, "corpora": ["starter-2026-12-14-897", "discussion-2026-12-14-455-v2"]}
+    report = {**metadata, "corpora": ["starter-2026-12-14-897", "discussion-2026-12-14-455-518-v3"]}
     for phase in ("cold", "warm"):
         values = [v / 1000 for v in samples(runs, f"keyword_{phase}_us", 20)]
         report[phase] = {

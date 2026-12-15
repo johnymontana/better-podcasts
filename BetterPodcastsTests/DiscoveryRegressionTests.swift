@@ -106,7 +106,7 @@ final class DiscoveryRegressionTests: EpisodeFixtureTests {
             XCTAssertFalse(shows.contains { $0.id.hasPrefix("baseline-only-") })
             XCTAssertEqual(starter?.episodes.count, 897)
             XCTAssertEqual(snapshot.posts.count, 455)
-            XCTAssertTrue(snapshot.mentions.isEmpty)
+            XCTAssertEqual(snapshot.mentions.count, 518)
             try await EpisodeRepository(store: store).importSeed(XCTUnwrap(starter))
             try await DiscussionRepository(store: store).importSeed(snapshot)
             try await SearchRepository(store: store).prepare()

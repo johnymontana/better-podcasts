@@ -7,7 +7,7 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | --- | --- |
 | BetterPodcasts (isolated) | The iOS 17+ Swift 6 player, parser, persistence and navigation tests with [local fixtures](#isolated-player-tests). |
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
-| Projects and ADRs | XcodeGen regeneration of both projects and validation of the [decision graph](adr-vault.md). |
+| Projects and ADRs | XcodeGen regeneration of both projects, [offline starter verification](../StarterCatalog/README.md#offline-verification) and validation of the [decision graph](adr-vault.md). |
 
 The [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
 took 72 minutes 54 seconds. Allow 100 minutes for the test step to accommodate
@@ -165,7 +165,7 @@ and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
 3. **L2** — On the episode detail check Not downloaded, download the fixture, then
    check Downloaded and remove the file. The listing stays available. Repeat on a
    disconnected device with previously downloaded audio under [#18](https://github.com/johnymontana/better-podcasts/issues/18).
-4. On a Debug install with the dated starter candidate in Airplane Mode, compare
+4. On a Release install with the approved starter catalog in Airplane Mode, compare
    See all with the active catalog count in Settings. Page across several shows,
    check that dates descend, and find a listing with Duration unknown. With VoiceOver
    and Reduce Motion, verify that titles, controls and statuses remain reachable
@@ -227,8 +227,9 @@ duplicate posts and ties at the ten-show limit.
 4. Check larger text, dark appearance, spoken contributor and item labels
    and Reduce Motion. Repeat in Airplane Mode for
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
-   With the [December release data](../Data/Discussion/README.md) expect
-   no shared recommendations until review approves positive mentions.
+   With the [December release data](../Data/Discussion/README.md), Acquired
+   and Hardcore History have two shared contributors. Expect items 50876509
+   and 50877348, no text and no episode-specific links.
 
 ## Reviewed topics
 

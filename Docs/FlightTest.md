@@ -5,8 +5,8 @@
 [L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) together with
 [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) and
 [D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn).
-**Release review is open.** Independent device testing, content approval and a
-maintainer decision are pending. A simulator pass covers the production player
+**Release review is open.** Independent device testing and a maintainer
+decision on the app release are pending. A simulator pass covers the production player
 with isolated services. It cannot establish actual network silence or audible playback.
 
 ## Pull request smoke test
@@ -187,8 +187,9 @@ For every failed assertion file a linked defect with owner, affected build,
 sanitized reproduction, expected and observed counts and rerun requirement.
 Repeat failed runs after each fix. Any strict violation requires fresh connected
 and disconnected traces. Keep #18 open while evidence, defects or reviews are
-outstanding. Release excludes the [starter candidate](../StarterCatalog/README.md)
-and the [discussion snapshot](../Data/Discussion/README.md) withholds text and
-endorsements. Track content decisions in #4 and #8. Require independent review
-of the device sheets, content and traces plus a dated maintainer go/no-go
-before claiming readiness.
+outstanding. Use the [December 15 approval](../Data/Discussion/2026-12-14/Review.md)
+and [checksums](../Data/CatalogRelease.sha256) for #4 and #8. Check the 897
+listings and two shared contributors for Acquired and Hardcore History offline.
+Comment text and unverified episode references are withheld. Require independent
+review of the device sheets, content and traces plus a dated maintainer
+go/no-go before claiming readiness.

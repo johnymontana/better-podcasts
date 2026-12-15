@@ -17,7 +17,9 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
         let seed = try await DiscussionRepository.Seed.bundled(services: live)
         let release = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
         XCTAssertEqual(seed.revision, release.revision)
-        XCTAssertTrue(seed.mentions.isEmpty)
+        XCTAssertEqual(seed.mentions.count, 518)
+        XCTAssertEqual(seed.mentions.map(\.post), release.mentions.map(\.post))
+        XCTAssertFalse(seed.mentions.contains { $0.post == 11 || $0.post == 12 })
     }
 
     func testSingleCommentAndRepeatBySameContributor() async throws {

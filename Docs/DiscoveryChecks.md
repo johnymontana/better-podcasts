@@ -81,10 +81,10 @@ are needed.
 ## Measured keyword search
 
 The current Debug timing test uses 318 catalog shows and the
-[897-listing starter candidate](../StarterCatalog/StarterManifest.json).
+[897-listing starter catalog](../StarterCatalog/StarterManifest.json).
 The [discussion snapshot](../Data/Discussion/2026-12-14/manifest.json)
-still has 455 positions and no approved mentions. CI records this pair as
-`starter-2026-12-14-897` and `discussion-2026-12-14-455-v2`.
+has 455 positions and 518 approved mentions without excerpts. CI records
+this pair as `starter-2026-12-14-897` and `discussion-2026-12-14-455-518-v3`.
 
 ### Before the catalog review
 
@@ -93,8 +93,7 @@ December 14, 2026 · BetterPodcasts Debug 1.0 (1) ·
 Simulator 26.5 (23F77). Three passes per simulator, zero failures or skips.
 The [published tree](https://github.com/johnymontana/better-podcasts/tree/c5483b2ffbec91d68209a4f527c68987a4ad96cc)
 matches that local revision. Both runs used the original 324 shows, 916
-listings and 455 discussion positions with zero approved excerpts. The
-release data review remains open.
+listings and 455 discussion positions with zero approved excerpts. These measurements predate the [catalog approval](../Data/Discussion/2026-12-14/Review.md).
 
 | Simulator | Cold n | Cold p95 ms | Cold variance ms² | Warm n | Warm p95 ms | Warm variance ms² |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

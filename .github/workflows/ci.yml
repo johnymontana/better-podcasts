@@ -101,6 +101,8 @@ jobs:
           echo "$tools" >> "$GITHUB_PATH"
       - name: Compare regenerated projects
         run: bash scripts/ci/check-projects.sh
+      - name: Verify frozen starter catalog
+        run: scripts/starter-catalog verify
       - name: Check ADR vault
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: python3 scripts/check_adrs.py

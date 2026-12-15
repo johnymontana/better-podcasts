@@ -159,7 +159,14 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let seed = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
         try await repo.importSeed(seed)
         let edges = try await counts(store)
-        XCTAssertEqual(edges, ["PART_OF": 455, "REPLY_TO": 454, "WROTE": 455])
+        XCTAssertEqual(edges, ["PART_OF": 455, "REPLY_TO": 454, "WROTE": 455, "MENTIONS": 518])
+        XCTAssertTrue(seed.mentions.allSatisfy { $0.context == nil })
+        let ranked = try await repo.recommendations(for: show)
+        XCTAssertEqual(ranked.first?.id, "173001861")
+        XCTAssertEqual(ranked.first?.supporters, [
+            .init(id: 2, seedPosts: [50876509], candidatePosts: [50876509]),
+            .init(id: 7, seedPosts: [50877348], candidatePosts: [50877348])
+        ])
         let authors = try await store.db.read("MATCH (u:HNUser) RETURN count(u) AS total")
         XCTAssertEqual(try authors.first?.get("total", as: Int.self), 357)
         let acquired = try XCTUnwrap(shows.first { $0.id == show })

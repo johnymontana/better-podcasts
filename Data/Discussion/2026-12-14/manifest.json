@@ -5,17 +5,17 @@
   "distinctAuthors": 357,
   "outputs": {
     "exceptions.json": "8b811273a8581a4c7ab7e94afc7ffbde2f653604a1d88f64a0419b00d614b328",
-    "seed.json": "11b903e1125088da1dbcd0cfe79f8c233aa78c5da784986990e5596fbf9bd0e5"
+    "seed.json": "cd277dba80aece91acb430ad8c8bbbc321475ad941b47138286785743931d86c"
   },
   "parserVersion": 1,
   "rawTextsReleased": 0,
-  "releasedMentions": 0,
-  "reviewSHA256": "27a5f67d9f49f0bcc736d831421c37184d6e161095efebc3df188f328b936448",
+  "releasedMentions": 518,
+  "reviewSHA256": "58e387ef2422d5114a79c60b1ecfe1db3bc71a3b43518252304fafa65d6c9c52",
   "reviewSpans": {
-    "candidate": 546,
+    "approved": 546,
     "quarantine": 60
   },
-  "revision": "ed7e871361bc30f5575fb30af379d5608e380b9fc30e38777419696a50a6b360",
+  "revision": "719241274e7a50344ab86598d782f2317c9dae2e9a7f5f7de0c84fb4e6141e85",
   "snapshotDate": "2026-12-14",
   "sourceSHA256": "b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09",
   "states": {

@@ -54,6 +54,10 @@ Leave starter import and page reads to [#5](https://github.com/johnymontana/bett
   versioned outputs and manifests safe to distribute. A maintainer reviews eligibility,
   stance, exceptions and distribution. A fixture can unblock development of an importer
   but cannot qualify as reviewed release data.
+  The [December 15 maintainer approval](../Data/Discussion/2026-12-14/Review.md)
+  and [Release checksums](../Data/CatalogRelease.sha256) cover the 318 shows,
+  897 listings and 518 reviewed post/show links for #4 and #8. Keep the 60
+  exceptions and all comment text out of the bundle.
 
 ## Phase 3
 

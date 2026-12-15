@@ -20,15 +20,14 @@ There was no second capture. All 455 items had authors and text at capture.
 | Maintainer handoff | Result |
 |---|---|
 | [Provenance ledger](2026-12-14/provenance.csv) | 324 original shows. 310 kept their source, eight moved to better evidence and six were withdrawn. |
-| [Review table](2026-12-14/review.csv) | 529 post/show pairs across 293 items including held spans. All 318 active shows have candidates at their 182 source IDs. |
-| Candidates | 546 spans across 518 pairs. 271 positive, 91 neutral, 42 critical and 142 unclear. Four original context drafts await approval. |
+| [Review table](2026-12-14/review.csv) | 529 post/show pairs across 293 items including held spans. All 318 active shows have approved links at their 182 source IDs. |
+| Approved classifications | 546 spans across 518 pairs. 271 positive, 91 neutral, 42 critical and 142 unclear. Four draft summaries withheld. |
 | [Exceptions](2026-12-14/exceptions.json) | 60 quarantined spans. 28 unresolved or outside the catalog, 14 episode references without independent evidence and 18 other ambiguous or unrelated references. |
-| [Manifest](2026-12-14/manifest.json) and [seed](2026-12-14/seed.json) | All raw text and usernames withheld. Positions and revision-local author numbers only. No approved mentions, episodes or recommendations. |
+| [Manifest](2026-12-14/manifest.json) and [seed](2026-12-14/seed.json) | 518 links across 284 posts. 261 positive, 85 neutral, 30 critical and 142 unclear after grouping. No usernames, excerpts or episode references. |
 
-The [source review](2026-12-14/Review.md) explains the maintainer-approved
-withdrawals and corrections for draft PR #43. The original archive is pinned.
-The active catalog and review have new digests. A candidate identifies a show
-for review. It grants no endorsement or distribution permission.
+The [December 15 approval](2026-12-14/Review.md#catalog-approval--december-15-2026)
+covers this revision. The original archive is pinned. Only positive links by
+distinct contributors qualify for shared recommendations.
 
 **D2 checks.** [50876509](https://news.ycombinator.com/item?id=50876509)
 suggests both Acquired (`1050462261`) and Hardcore History (`173001861`).
@@ -39,7 +38,7 @@ counts and subscription lists. In
 [50887799](https://news.ycombinator.com/item?id=50887799), compare a neutral
 DOAC mention, mixed views on Lex Fridman and criticism of The Daily and
 Vergecast. The Jefferson reference remains ambiguous.
-These stances are proposals for review.
+The two distinct supporters of Acquired and Hardcore History are contributors 2 and 7.
 
 ## Rebuild without networking
 

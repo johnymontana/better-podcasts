@@ -16,6 +16,8 @@ CATALOG = Path("BetterPodcasts/Resources/Catalog.json").read_bytes()
 SHOWS = json.loads(CATALOG)
 BY_ID = {s["id"]: s for s in SHOWS}
 CATALOG_HASH = sha256(CATALOG).hexdigest()
+# December 15 approval covers the exact pending manifest in d1328a7.
+REVIEWED_MANIFEST = "4b06fc5492dd902d64afc876116d83642e5a0170b8c96e5696d0e99757617daf"
 # Preserve the parser's original facts. These decisions apply only to these
 # dated XML captures and episode IDs. Review a new capture independently.
 EDITORIAL_HOLDS = {
@@ -156,7 +158,15 @@ def generate(frozen, sample=False):
                     missing=[s["showID"] for s in inventory if not s["count"]],
                     distribution="Review pending. Generated labels only. No publisher text, images or audio.",
                     sources=inventory)
-    return {"StarterCatalog.json": seed, "StarterManifest.json": (json.dumps(manifest, indent=2) + "\n").encode()}
+
+    def manifest_bytes():
+        return (json.dumps(manifest, indent=2) + "\n").encode()
+
+    # The reviewed manifest binds the exact catalog, frozen input, exclusions and seed.
+    if not sample and sha256(manifest_bytes()).hexdigest() == REVIEWED_MANIFEST:
+        manifest["distribution"] = ("Approved 2026-12-15. Generated labels and public listing metadata only. "
+                                    "No publisher text, images or audio.")
+    return {"StarterCatalog.json": seed, "StarterManifest.json": manifest_bytes()}
 
 
 def sample_files():
@@ -240,7 +250,12 @@ def verify(frozen, files):
             continue
         raise ValueError("Accepted invalid source or listing")
     verify_editorial_holds()
-    print("Verified fixture parity, editorial exclusions, rejection cases and byte-identical starter candidate.")
+    # Even if the listings are unchanged, a different frozen input needs fresh review.
+    changed = generate(b" " + frozen)
+    require(changed["StarterCatalog.json"] == files["StarterCatalog.json"], "Unexpected listing change")
+    for manifest in (changed["StarterManifest.json"], files["Sample/StarterManifest.json"]):
+        require(json.loads(manifest)["distribution"].startswith("Review pending."), "Approval leaked to other inputs")
+    print("Verified fixture parity, exclusions, approval scope and byte-identical starter catalog.")
 
 
 def main():
