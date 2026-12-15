@@ -1,5 +1,6 @@
 """Build the research graph, stage a closed Relate file and read it offline."""
 
+import hashlib
 import json
 from collections import defaultdict
 from itertools import batched
@@ -14,7 +15,7 @@ from neo4j_graphrag.components.types import (
 from pydantic import JsonValue, validate_call
 
 from .contracts import (
-    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Projection,
+    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Hypothesis, Item, Mention, Projection,
     Resolution, RunProvenance, stable_id, validate_extractions,
 )
 
@@ -47,7 +48,9 @@ def build_graph(
     node("Capture", capture.digest,
          **capture.model_dump(mode="json", exclude={"digest", "items", "end_kids"}),
          end_kids_json=_json(capture.end_kids) if capture.end_kids is not None else None,
-         **provenance.model_dump(exclude={"capture_digest", "budget", "dependencies"}),
+         **provenance.model_dump(exclude={"capture_digest", "budget", "dependencies", "cost", "counts"}),
+         counts_json=_json(provenance.counts),
+         cost_json=_json(provenance.cost.model_dump(mode="json")) if provenance.cost else None,
          budget_json=_json(provenance.budget.model_dump(mode="json")) if provenance.budget else None,
          dependencies_json=_json(provenance.dependencies))
 
@@ -93,7 +96,11 @@ def build_graph(
         edges.append(_edge(candidate.mention_id, "CANDIDATE", candidate.target_id,
                            **original.model_dump(exclude_none=True),
                            **candidate.model_dump(exclude={"mention_id", "target_id"})))
-    return Neo4jGraph(nodes=list(nodes.values()), relationships=edges)
+    graph = Neo4jGraph(nodes=list(nodes.values()), relationships=edges)
+    # Seal the source records independently of storage order and GDS labels.
+    records = [[row.model_dump() for row in rows] for rows in canonical(graph)]
+    nodes[capture.digest].properties["evidence_digest"] = hashlib.sha256(_json(records).encode()).hexdigest()
+    return graph
 
 
 def query(path: Path, statement: str, parameters: dict | None = None) -> list[dict]:
@@ -116,7 +123,7 @@ def read_graph(path: Path) -> Neo4jGraph:
     )
 
 
-def _canonical(graph: Neo4jGraph) -> tuple[list, list]:
+def canonical(graph: Neo4jGraph) -> tuple[list, list]:
     nodes = sorted(graph.nodes, key=lambda n: n.id)
     edges = sorted(graph.relationships, key=lambda r: (
         r.start_node_id, r.type, r.end_node_id, r.properties.get("hypothesis_index", -1),
@@ -194,7 +201,7 @@ class RelateWriter(KGWriter):
                                        f"(b:{dst} {{id:row.b}}) MERGE (a)-[r:{kind}{key}]->(b) "
                                        "SET r += row.props RETURN count(r) AS n", rows)
 
-            if _canonical(read_graph(stage)) != _canonical(graph):
+            if canonical(read_graph(stage)) != canonical(graph):
                 raise ValueError("Closed Relate file differs from the input graph")
             stage.replace(self.path)
 
@@ -203,32 +210,106 @@ class RelateWriter(KGWriter):
         support: dict[tuple[str, str], JsonValue],
     ) -> None:
         """Add the headline projection, pair audit paths and streamed scores by show ID."""
-        gds_run.validate_against(projection)
-        if supporters.keys() != set(projection.show_ids) or support.keys() != {
-            (p.left, p.right) for p in projection.pairs
-        }:
-            raise ValueError("Support coverage differs from the projection")
         graph = read_graph(self.path)
-        shows = {n.id: n for n in graph.nodes if n.label == "Show"}
-        capture, = (n for n in graph.nodes if n.label == "Capture")
-        if "projection_digest" in capture.properties:
-            raise ValueError("Start from fresh evidence for a new analysis")
-        capture.properties.update(
-            projection_digest=gds_run.projection_digest, neo4j_version=gds_run.neo4j_version,
-            gds_version=gds_run.gds_version, settings_json=_json(gds_run.settings),
-        )
-        for row in gds_run.rows:
-            if row.show_id not in shows or supporters[row.show_id] < 0:
-                raise ValueError("Unknown show or negative support")
-            shows[row.show_id].properties.update(
-                supporters=supporters[row.show_id], **row.model_dump(exclude={"show_id"}),
-            )
-        for pair in projection.pairs:
-            a, b = pair.left, pair.right
-            if pair.weight > min(supporters[a], supporters[b]):
-                raise ValueError("Pair weight exceeds show support")
-            union = supporters[a] + supporters[b] - pair.weight
-            graph.relationships.append(_edge(a, "CO_RECOMMENDED", b, weight=pair.weight,
-                                             jaccard=pair.weight / union,
-                                             support_json=_json(support[a, b])))
+        add_analysis(graph, projection, gds_run, supporters=supporters, support=support)
         self._stage(graph)
+
+
+def add_analysis(
+    graph: Neo4jGraph, projection: Projection, gds_run: GDSRun, *, supporters: dict[str, int],
+    support: dict[tuple[str, str], JsonValue],
+) -> None:
+    """Attach the same derived records during writing and independent read-back."""
+    gds_run.validate_against(projection)
+    if supporters.keys() != set(projection.show_ids) or support.keys() != {
+        (p.left, p.right) for p in projection.pairs
+    }:
+        raise ValueError("Support coverage differs from the projection")
+    shows = {n.id: n for n in graph.nodes if n.label == "Show"}
+    capture, = (n for n in graph.nodes if n.label == "Capture")
+    if "projection_digest" in capture.properties:
+        raise ValueError("Start from fresh evidence for a new analysis")
+    capture.properties.update(
+        projection_digest=gds_run.projection_digest, neo4j_version=gds_run.neo4j_version,
+        gds_version=gds_run.gds_version, settings_json=_json(gds_run.settings),
+    )
+    for row in gds_run.rows:
+        if row.show_id not in shows or supporters[row.show_id] < 0:
+            raise ValueError("Unknown show or negative support")
+        shows[row.show_id].properties.update(
+            supporters=supporters[row.show_id], **row.model_dump(exclude={"show_id"}),
+        )
+    for pair in projection.pairs:
+        a, b = pair.left, pair.right
+        if pair.weight > min(supporters[a], supporters[b]):
+            raise ValueError("Pair weight exceeds show support")
+        union = supporters[a] + supporters[b] - pair.weight
+        graph.relationships.append(_edge(a, "CO_RECOMMENDED", b, weight=pair.weight,
+                                         jaccard=pair.weight / union,
+                                         support_json=_json(support[a, b])))
+
+
+def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, RunProvenance]:
+    """Recover the inputs to measure() from the portable graph, without a run directory."""
+    nodes = {n.id: n for n in graph.nodes}
+    outgoing = defaultdict(list)
+    authors, parents = {}, {}
+    for edge in graph.relationships:
+        src, dst = edge.start_node_id, edge.end_node_id
+        outgoing[src, edge.type].append(edge)
+        if edge.type == "WROTE":
+            authors[dst] = nodes[src].properties["handle"]
+        if edge.type == "PUBLISHED":
+            parents[dst] = src
+
+    def fields(props, model):
+        return {k: v for k, v in props.items() if k in model.model_fields}
+
+    def references(post):
+        mentions = []
+        for edge in outgoing[post, "HAS_MENTION"]:
+            key = edge.end_node_id
+            props = nodes[key].properties
+            if "correction_json" in props:
+                corrections.append(json.loads(props["correction_json"]))
+            hypotheses = []
+            for choice in sorted(outgoing[key, "CANDIDATE"],
+                                 key=lambda c: c.properties["hypothesis_index"]):
+                hypotheses.append(fields(choice.properties, Hypothesis))
+                candidates.append(dict(
+                    mention_id=key, target_id=choice.end_node_id,
+                    **{k: choice.properties[k] for k in ("hypothesis_index", "status", "headline", "broader")},
+                ))
+            context = [nodes[r.end_node_id].properties["hn_id"] for r in outgoing[key, "USES_CONTEXT"]]
+            mentions.append(Mention(**fields(props, Mention), context_ids=sorted(context),
+                                    hypotheses=hypotheses))
+        return sorted(mentions, key=lambda m: (m.start, m.end, m.kind))
+
+    items, results, targets, candidates, corrections = [], [], [], [], []
+    for node in sorted(nodes.values(), key=lambda n: n.id):
+        props = node.properties
+        if node.label == "Post":
+            item = fields(props, Item)
+            item.setdefault("parent_id", None)
+            item.update(author=authors.get(node.id), links=json.loads(props.get("links_json", "[]")))
+            items.append(item)
+            results.append(Extraction(hn_id=item["hn_id"], status=props["extraction_status"],
+                                      mentions=references(node.id)))
+        elif node.label in ("Show", "Episode"):
+            checks = []
+            for edge in outgoing[node.id, "EVIDENCED_BY"]:
+                source = nodes[edge.end_node_id].properties
+                checks.append({"digest": None, **source, **edge.properties})
+            targets.append(dict(id=node.id, kind=node.label.lower(), name=props["name"],
+                                show_id=parents.get(node.id), checks=sorted(checks, key=lambda c: c["url"])))
+
+    root, = (n for n in graph.nodes if n.label == "Capture")
+    props = root.properties
+    capture = {"start_descendants": None, "end_descendants": None, **fields(props, Capture),
+               "digest": root.id, "items": items, "end_kids": json.loads(props["end_kids_json"])}
+    provenance = dict(fields(props, RunProvenance), capture_digest=root.id)
+    for name in ("budget", "cost", "counts", "dependencies"):
+        provenance[name] = json.loads(props[name + "_json"])
+    resolution = dict(targets=targets, candidates=candidates, corrections=corrections)
+    return (Capture.model_validate_json(_json(capture)), results,
+            Resolution.model_validate_json(_json(resolution)), RunProvenance.model_validate_json(_json(provenance)))
