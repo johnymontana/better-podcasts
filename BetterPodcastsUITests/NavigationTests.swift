@@ -2002,6 +2002,8 @@ final class MixJourneyTests: XCTestCase {
             .waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Open Offline"].exists)
         tapSwitch(app.switches["Unfinished only"].firstMatch)
+        checkMixDuration(app, minutes: 90)
+        app.swipeUp()
         let exclude = app.buttons["Exclude Morning ferry from this mix"]
         tap(exclude, in: app)
         let undo = app.buttons["Undo exclusion of Morning ferry"]
