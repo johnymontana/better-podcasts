@@ -41,7 +41,7 @@ No catalog, show IDs, review labels, episode leads, starter feeds, seed files or
 
 ### Retain uncertainty and check publisher evidence
 
-Use a hosted language model through GraphRAG to extract show and episode mentions from the public text. Provide enough parent context to interpret replies. Attribute each mention and stance to the post that expresses it. Keep evidence for every candidate, including alternatives, unresolved names, indirect descriptions, links, and references to shows without a public feed. A graph containing only verified entities would erase difficult cases.
+Use a hosted OpenAI model through GraphRAG to extract show and episode mentions from the public text. Provide enough parent context to interpret replies. Attribute each mention and stance to the post that expresses it. Keep evidence for every candidate, including alternatives, unresolved names, indirect descriptions, links, and references to shows without a public feed. A graph containing only verified entities would erase difficult cases.
 
 Separate three questions for each mention.
 
@@ -53,7 +53,7 @@ Keep the capture and model responses needed for reproducibility outside version 
 
 ### Answer two sets of questions in the notebook
 
-Use a single analysis notebook with executed findings, supporting tables or charts, source links and caveats. It should open the finished file and explain results without rerunning extraction. A separate generated report is outside scope.
+Use `Analysis.ipynb` with executed findings, supporting tables or charts, source links and caveats. It should open the finished file and explain results without rerunning extraction. A separate generated report is outside scope.
 
 | Lens | Questions | Interpretation |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Use a single analysis notebook with executed findings, supporting tables or char
 
 Show coverage and uncertainty alongside the findings. Interpret the analysis as evidence about this one conversation. Its participants do not represent all listeners.
 
-## Design for review
+## Graph and analysis
 
 ### Evidence model
 
@@ -100,7 +100,7 @@ In a synthetic thread, Ada recommends shows A and B twice. Bea recommends A in o
 
 | Check | Expected result |
 | --- | --- |
-| Project independence | Run from the proposed `HNPodcastGraph/` directory with only its own environment, configuration and inputs. No access to the iOS project, the reviewed catalog or the original review files is needed. |
+| Project independence | Run from `HNPodcastGraph/` with only its own environment, configuration and inputs. No access to the iOS project, the reviewed catalog or the original review files is needed. |
 | Coverage | Account for every discovered ID and every extraction response. A failed call, a missing post and a successful extraction with zero mentions have distinct outcomes. Surface unresolved references and publisher lookup failures in the notebook. |
 | Source accuracy | Every candidate has a source item, supporting span or link, score and reasoning. Test repeated titles across shows, abbreviations resolved by a parent, a series without an installment, and two plausible matches for one mention. |
 | Replay | Resume interrupted work from recorded results. With identical frozen inputs, compare canonical IDs, relationships, counts and analysis results. Record model, prompt, schema, dependency and algorithm versions. Compare graph content independent of database file layout. |
@@ -109,22 +109,22 @@ In a synthetic thread, Ada recommends shows A and B twice. Bea recommends A in o
 
 Before implementation, record the durable dependencies, hosting and data handling choices under the [repository’s decision process](../../../Docs/adr-vault.md). This design leaves the app’s accepted decisions intact.
 
-## Open decisions
+## Approved implementation choices
 
-These are proposals for review. The source scope, use of a hosted model, scored alternatives and both notebook questions above are settled.
+The maintainer approved this design on December 15, 2026. Technical checks below remain part of the work.
 
-| Question | Proposal | Reason |
+| Question | Decision | Reason |
 | --- | --- | --- |
 | Where does the project live? | Use `HNPodcastGraph/` with a locked Python environment, its own README, pipeline, tests and `Analysis.ipynb`. Generate `hn-podcasts-2026.rl` locally. | A top-level project can be copied and run independently. |
 | Which system owns the graph? | Use the [GraphRAG pipeline](https://neo4j.com/docs/neo4j-graphrag-python/current/user_guide_pipeline.html) and a custom `KGWriter` over [embedded Relate](https://pypi.org/project/relate-db/). Run [Neo4j with GDS in Docker](https://neo4j.com/docs/graph-data-science/current/installation/installation-docker/) temporarily. | The standard Neo4j writer followed by a full export would duplicate all source content. With a dedicated writer only the analytical projection crosses databases. |
-| What source data travels with the file? | Keep public text and handles in the local research file, use source links and aggregate results in the notebook and exclude the file from Git. | Context helps readers audit classifications offline. A smaller export with pseudonymous contributors and links would reduce the material retained. |
+| What source data travels with the file? | Keep public text and handles in the local research file, use source links and aggregate results in the notebook and exclude the file from Git. | Context helps readers audit classifications offline. Replacing handles with pseudonyms would make source attribution harder to check offline. |
 | Which hosted service? | Start with the GraphRAG OpenAI integration. Configure the model and run budget. Send only public text and necessary context, omitting author fields. | One provider keeps replay and cost accounting manageable. |
 | Which claims drive results? | Use only unambiguous, publisher-verified matches for headline results. Compare against a broader scored set. | This exposes the sensitivity of findings to uncertain matches without interpreting a model score as a calibrated probability. |
 | What needs review during a run? | Complete automatically, permitting optional recorded corrections. | Required manual review of every case would prevent unattended runs. Corrections preserve the original hypotheses and can be replayed. |
 
-Under this proposal the analysis sends only stable show IDs and weighted pairs to a dedicated Neo4j instance. Stream metrics back by show ID. Reconcile the complete ID set, make the analysis settings and projection digest queryable, then validate the closed file before replacing a prior export. Neither the notebook nor the final file depends on a live Neo4j service.
+The analysis sends only stable show IDs and weighted pairs to a dedicated Neo4j instance. Stream metrics back by show ID. Reconcile the complete ID set, make the analysis settings and projection digest queryable, then validate the closed file before replacing a prior export. Neither the notebook nor the final file depends on a live Neo4j service.
 
-## Research for planning
+## Research and verification
 
 - Check the chosen versions of the [GraphRAG components](https://neo4j.com/docs/neo4j-graphrag-python/current/api.html) and Relate with a small fixture covering multiple candidate targets and repeated mentions. Confirm that IDs survive close and reopen.
 - Check that a [Neo4j GDS installation](https://neo4j.com/docs/graph-data-science/current/installation/) can analyze the intended projection and return scores keyed to the correct shows, including isolates. Establish which results repeat exactly on identical inputs.
