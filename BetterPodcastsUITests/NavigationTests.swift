@@ -31,6 +31,13 @@ private extension XCTestCase {
         return app
     }
 
+    // Hold before lifting so screenshots capture a stopped offset, without a fling.
+    func dragContent(in app: XCUIApplication, by distance: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8))
+        let end = start.withOffset(CGVector(dx: 0, dy: -distance))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+    }
+
     func capture(_ title: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = title
@@ -261,6 +268,61 @@ final class PostcardShellTests: XCTestCase {
         app.buttons["Offline"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Open player"].exists)
+    }
+
+    func testScrolledSearchAndOffline() {
+        let app = localQueue(downloadAll: true)
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launch()
+
+        func stopNearTop(_ row: XCUIElement) {
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            let viewport = app.scrollViews.firstMatch.frame
+            XCTAssertGreaterThan(viewport.minY, app.frame.minY)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                XCTAssertGreaterThanOrEqual(viewport.minY, app.buttons["Discover"].firstMatch.frame.maxY)
+            }
+            for _ in 0..<3 where row.frame.minY > viewport.minY {
+                let distance = row.frame.minY - viewport.minY + 30
+                dragContent(in: app, by: min(distance, app.frame.height * 0.65))
+            }
+            XCTAssertLessThan(row.frame.minY, viewport.minY)
+            XCTAssertGreaterThan(row.frame.maxY, viewport.minY)
+        }
+
+        let offline = app.buttons["Offline"].firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 10))
+        offline.tap()
+        XCTAssertTrue(app.staticTexts["Offline"].firstMatch.isHittable)
+        stopNearTop(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 downloaded'")).firstMatch)
+        let motion = UIAccessibility.isReduceMotionEnabled
+        let transparency = UIAccessibility.isReduceTransparencyEnabled
+        capture("Scrolled Offline · Reduce Motion \(motion) · Reduce Transparency \(transparency)")
+        let last = app.buttons["Play Local episode 3"]
+        for _ in 0..<5 where !last.exists || !last.isHittable { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(last.isHittable)
+        capture("Last download")
+        last.tap()
+        _ = waitForMiniPlayer(app)
+        app.buttons["Mini player play or pause"].tap()
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Local episode\n")
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.'")).firstMatch
+        if !first.waitForExistence(timeout: 2) { app.swipeUp() }
+        stopNearTop(first)
+        capture("Scrolled Search with player")
+        let more = app.buttons["More results"]
+        for _ in 0..<24 {
+            if more.exists, more.isHittable { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(more.isHittable)
+        capture("End of results with player")
+        XCTAssertTrue(app.buttons["Open player"].isHittable)
     }
 
     func testTabHistoryAndPlayer() {
@@ -663,6 +725,42 @@ final class ThreadNavigationTests: XCTestCase {
 
 @MainActor
 final class DiscoverJourneyTests: XCTestCase {
+    func testOfflineShelfAtLargestText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "fixtures",
+                                 "BP_TEST_DISCUSSION": "pair", "BP_TEST_FORBID_REQUESTS": "1"]
+        let offline = ["-offlineMode", "YES"]
+        app.launchArguments = offline
+        app.launch()
+        let acquired = app.buttons["show.1050462261"]
+        let history = app.buttons["show.173001861"]
+        XCTAssertTrue(acquired.waitForExistence(timeout: 10))
+        acquired.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Play latest"].waitForExistence(timeout: 5))
+        app.buttons["Follow"].tap()
+        XCTAssertTrue(acquired.wait(for: \.label, toEqual: "Acquired, Business, Following", timeout: 5))
+        capture("Offline shelf with uncached covers")
+        let original = acquired.frame.width
+        for size in ["UICTContentSizeCategoryAccessibilityL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            app.terminate()
+            app.launchArguments = offline + ["-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            XCTAssertTrue(acquired.waitForExistence(timeout: 10))
+            dragContent(in: app, by: acquired.frame.minY - 100)
+            XCTAssertEqual(acquired.label, "Acquired, Business, Following")
+            XCTAssertGreaterThan(acquired.frame.width, original)
+            XCTAssertEqual(acquired.frame.minY, history.frame.minY, accuracy: 1)
+            capture("Following · \(size)")
+            if !app.frame.contains(history.frame) { acquired.swipeLeft() }
+            XCTAssertEqual(history.label, "Dan Carlin’s Hardcore History, History")
+            XCTAssertTrue(history.isHittable)
+            capture("Long title · \(size)")
+        }
+        history.tap()
+        XCTAssertTrue(app.buttons["Follow"].waitForExistence(timeout: 5))
+    }
+
     func testFilterAndOpenEveryShowOffline() {
         let app = openDiscover()
         XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
@@ -757,6 +855,53 @@ final class DiscoverJourneyTests: XCTestCase {
 
 @MainActor
 final class LibraryJourneyTests: XCTestCase {
+    func testCollectionTargetsAtLargestText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline", "BP_TEST_FEED": "offline"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        app.buttons["show.1050462261"].tap()
+        app.buttons["Follow"].tap()
+        openNewPlaylistPicker(app, named: "Long queue")
+        // Play the first selection to leave ten in Up Next and one in History.
+        let next = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Local episode' AND NOT value CONTAINS 'Selected'"
+        )).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        for _ in 0..<11 {
+            if !next.exists { app.swipeUp() }
+            next.tap()
+        }
+        app.buttons["Add"].tap()
+        app.buttons["Play"].firstMatch.tap()
+        _ = waitForMiniPlayer(app)
+        app.buttons["Mini player play or pause"].tap()
+        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertEqual(app.buttons["Up Next"].value as? String, "10")
+        capture("Library · multi-digit queue")
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let library = app.buttons["Library"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        dragContent(in: app, by: app.buttons["Up Next"].frame.minY - 100)
+        capture("Library destinations at maximum size")
+        for (title, count) in [("Up Next", "10"), ("Saved episodes", "0"), ("History", "1"), ("Guests", "")] {
+            let destination = app.buttons.matching(identifier: title)
+            XCTAssertEqual(destination.count, 1)
+            let row = destination.firstMatch
+            XCTAssertEqual(row.value as? String ?? "", count)
+            XCTAssertGreaterThanOrEqual(row.frame.minX, app.frame.minX)
+            XCTAssertLessThanOrEqual(row.frame.maxX, app.frame.maxX)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+            tap(row, in: app)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
     func testOfflinePlaylistsAndQueueAfterRelaunch() {
         let app = start()
         func button(_ prefix: String) -> XCUIElement {

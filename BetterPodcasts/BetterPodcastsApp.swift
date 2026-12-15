@@ -87,7 +87,11 @@ struct RootView: View {
 
     private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
+            // A little space keeps scroll views from extending under the status bar or iPad tabs.
+            // Discover clips its scrolling text separately so the coast can fill the top edge.
             content()
+                .padding(.top, id == .discover ? 0 : 4)
+                .background(Color.sand.ignoresSafeArea())
                 .catalogDestinations(app)
         }
         // Inset the selected stack so the player sits above the system tab bar.

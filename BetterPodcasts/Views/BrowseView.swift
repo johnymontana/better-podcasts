@@ -6,6 +6,8 @@ struct BrowseView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
+    @State private var atTop = true
     @State private var topicID: String?
     @State private var settings = false
     @State private var localOnly = false
@@ -15,10 +17,13 @@ struct BrowseView: View {
             let wide = widthClass == .regular && proxy.size.width > 630
             let inset = max(20, (proxy.size.width - 870) / 2)
             let height: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
-            let tile: CGFloat = wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
+            let tile = typeSize.isAccessibilitySize
+                ? min(accessibleTileWidth, max(0, proxy.size.width - 2 * inset))
+                : wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     CoastHeader(settings: $settings, height: height, inset: inset, wide: wide)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY >= 0 } action: { atTop = $0 }
                     section("From Hacker News") {
                         NavigationLink(value: Route.catalog) {
                             HStack(spacing: 4) {
@@ -62,6 +67,7 @@ struct BrowseView: View {
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
             }
+            .clipShape(Rectangle().offset(y: atTop ? 0 : proxy.safeAreaInsets.top))
             .ignoresSafeArea(edges: .top)
         }
         .navigationDestination(for: Route.self) { _ in CatalogGrid() }
@@ -243,21 +249,24 @@ private struct CatalogGrid: View {
 
 struct ShowTile: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dynamicTypeSize) private var typeSize
     let show: Podcast
 
     var body: some View {
         NavigationLink(value: DetailRoute(show)) {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(show: show).padding(.bottom, 7)
-                Text(show.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                Text(show.title).font(.subheadline.weight(.semibold))
                 if let topic = app.topic(for: show) {
                     Text(topic.label).font(.caption).foregroundStyle(Color.mutedInk)
                 }
                 if app.library.following.contains(show.id) {
                     Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("show." + show.id)
