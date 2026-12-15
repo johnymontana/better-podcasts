@@ -338,3 +338,69 @@ def test_conflicting_publisher_identifiers_stay_provisional(network, tmp_path):
     assert not result.candidates[0].broader
     reasons = [c.reason for c in candidate_target(result).checks]
     assert all(any(guid in reason for reason in reasons) for guid in ("old", "new"))
+
+
+def test_whole_title_and_frozen_reviewed_span(network, tmp_path, monkeypatch):
+    capture, results = source(("Example for Gardeners", "show", [guess()], None),
+                              ("EXAMPLE!", "show", [guess()], None))
+    initial = resolve(capture, results, tmp_path)
+    assert [(c.headline, c.broader) for c in initial.candidates] == [(False, True), (True, True)]
+    assert len(initial.targets) == 1
+    monkeypatch.setattr(resolver, "_request", lambda *a: pytest.fail("network"))
+    reviewed = results[0].model_copy(deep=True)
+    reviewed.mentions[0].quote = "Example"
+    reviewed.mentions[0].end = 7
+    revised = resolver.resolve_frozen(capture, [reviewed], tmp_path)
+    assert all(c.headline for c in revised.candidates)
+    assert revised.targets == initial.targets
+    assert resolve(capture, results, tmp_path, replay=True) == initial
+    reviewed.mentions[0].hypotheses = [guess("Unobserved")]
+    with pytest.raises(ValueError, match="Missing frozen"):
+        resolver.resolve_frozen(capture, [reviewed], tmp_path)
+
+
+def test_cross_promotion_keeps_independent_page_and_stable_evidence(network, tmp_path):
+    routes, directory, _ = network
+    directory["1"] = [hit()]
+    routes[PAGE] = """<html><script type="application/ld+json">
+        {"@type":"PodcastSeries","name":"Gardeners"}</script>
+        <a href="https://podcasts.apple.com/us/id1">Also try Example</a></html>"""
+    capture, results = source(("Gardeners", "show", [guess("Gardeners")], PAGE),
+                              ("Example", "show", [guess()], None),
+                              ("Ex", "show", [guess("Ex")], PAGE + "-alias"))
+    routes[PAGE + "-alias"] = f"""<html><script type="application/ld+json">
+        {{"@type":"PodcastSeries","name":"Example"}}</script>
+        <a href="https://podcasts.apple.com/us/id1">Listen</a>
+        <link rel="alternate" type="application/rss+xml" href="{FEED}"></html>"""
+    initial = resolve(capture, results, tmp_path)
+    page, show, alias = initial.candidates
+    assert page.target_id == stable_id("show", "page", PAGE)
+    assert show.target_id == alias.target_id == stable_id("show", "apple", "1")
+    assert all(c.headline and c.broader for c in initial.candidates)
+    assert candidate_target(initial).name == "Gardeners"
+    assert candidate_target(initial, 1).name == "Example"
+    assert any(c.url == FEED and c.outcome == "inconclusive" and "Example" in c.reason
+               for c in candidate_target(initial).checks)
+    results[0].mentions.reverse()
+    reversed_result = resolver.resolve_frozen(capture, results, tmp_path)
+    assert reversed_result.candidates == initial.candidates[::-1]
+    assert reversed_result.targets == initial.targets
+
+
+def test_conflicting_publisher_guids_across_mentions(network, tmp_path):
+    routes, directory, _ = network
+    for name, url, guid in [("Example", FEED, "old"), ("Changed", FEED + "2", "new")]:
+        directory[name.lower()] = [hit(name, 1, url)]
+        routes[url] = feed(name).replace(
+            "<channel>", '<channel xmlns:podcast="https://podcastindex.org/namespace/1.0">'
+            f"<podcast:guid>{guid}</podcast:guid>",
+        )
+    capture, results = source(("Example", "show", [guess()], None),
+                              ("Changed", "show", [guess("Changed")], None))
+    result = resolve(capture, results, tmp_path)
+    for i, candidate in enumerate(result.candidates):
+        target = candidate_target(result, i)
+        assert candidate.status == "ambiguous" and not candidate.broader
+        assert target.id == stable_id("provisional", candidate.mention_id, 0)
+        assert {c.url for c in target.checks} >= {FEED, FEED + "2"}
+        assert all(c.outcome != "verified" for c in target.checks)
