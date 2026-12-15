@@ -1,0 +1,234 @@
+"""Build the research graph, stage a closed Relate file and read it offline."""
+
+import json
+from collections import defaultdict
+from itertools import batched
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import relate
+from neo4j_graphrag.components.kg_writer import KGWriter, KGWriterModel
+from neo4j_graphrag.components.types import (
+    LexicalGraphConfig, Neo4jGraph, Neo4jNode, Neo4jRelationship,
+)
+from pydantic import JsonValue, validate_call
+
+from .contracts import (
+    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Projection,
+    Resolution, RunProvenance, stable_id, validate_extractions,
+)
+
+
+def _json(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _edge(start, kind, end, **properties) -> Neo4jRelationship:
+    return Neo4jRelationship(start_node_id=start, type=kind, end_node_id=end, properties=properties)
+
+
+def build_graph(
+    capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance,
+) -> Neo4jGraph:
+    """Map one checked capture to GraphRAG without resolving or pruning alternatives."""
+    mentions = validate_extractions(capture, extractions)
+    resolution.validate_against(mentions)
+    if provenance.capture_digest != capture.digest:
+        raise ValueError("Run provenance refers to another capture")
+    nodes = {}
+    edges = []
+
+    def node(label, key, **fields):
+        props = {k: v for k, v in fields.items() if v is not None}
+        record = Neo4jNode(label=label, id=key, properties=props)
+        if nodes.setdefault(key, record) != record:
+            raise ValueError("Conflicting node identity")
+
+    node("Capture", capture.digest,
+         **capture.model_dump(mode="json", exclude={"digest", "items", "end_kids"}),
+         end_kids_json=_json(capture.end_kids) if capture.end_kids is not None else None,
+         **provenance.model_dump(exclude={"capture_digest", "budget", "dependencies"}),
+         budget_json=_json(provenance.budget.model_dump(mode="json")) if provenance.budget else None,
+         dependencies_json=_json(provenance.dependencies))
+
+    results = {e.hn_id: e for e in extractions}
+    corrections = {c.mention_id: _json(c.model_dump()) for c in resolution.corrections}
+    for item in capture.items:
+        post = capture.post_id(item.hn_id)
+        result = results[item.hn_id]
+        available = item.state == "available"
+        node("Post", post, **item.model_dump(mode="json", exclude={"author", "text", "links"}),
+             text=item.text if available else None,
+             links_json=_json([link.model_dump() for link in item.links]) if available else None,
+             extraction_status=result.status, extraction_error=result.error)
+        edges.append(_edge(post, "PART_OF", capture.digest))
+        if item.parent_id is not None:
+            edges.append(_edge(post, "REPLY_TO", capture.post_id(item.parent_id)))
+        if available and item.author:
+            author = stable_id("contributor", capture.digest, item.author)
+            node("Contributor", author, handle=item.author)
+            edges.append(_edge(author, "WROTE", post))
+
+        for mention in result.mentions:
+            key = capture.mention_id(item.hn_id, mention)
+            node("Mention", key, **mention.model_dump(exclude={"context_ids", "hypotheses"}),
+                 normalization=capture.normalization, correction_json=corrections.get(key))
+            edges.append(_edge(post, "HAS_MENTION", key))
+            for ancestor in mention.context_ids:
+                edges.append(_edge(key, "USES_CONTEXT", capture.post_id(ancestor)))
+
+    for target in resolution.targets:
+        node("Show" if target.kind == "show" else "Episode", target.id, name=target.name)
+        if target.show_id is not None:
+            edges.append(_edge(target.show_id, "PUBLISHED", target.id))
+        for check in target.checks:
+            observed = check.retrieved_at.isoformat()
+            source = stable_id("source", check.url, observed, check.digest or "")
+            node("Source", source, url=check.url, retrieved_at=observed, digest=check.digest)
+            edges.append(_edge(target.id, "EVIDENCED_BY", source,
+                               outcome=check.outcome, reason=check.reason))
+
+    for candidate in resolution.candidates:
+        original = mentions[candidate.mention_id].hypotheses[candidate.hypothesis_index]
+        edges.append(_edge(candidate.mention_id, "CANDIDATE", candidate.target_id,
+                           **original.model_dump(exclude_none=True),
+                           **candidate.model_dump(exclude={"mention_id", "target_id"})))
+    return Neo4jGraph(nodes=list(nodes.values()), relationships=edges)
+
+
+def query(path: Path, statement: str, parameters: dict | None = None) -> list[dict]:
+    """Run a parameterized query against a closed file, including a moved export."""
+    with relate.connect(str(path), read_only=True) as db:
+        return db.execute(statement, parameters or {}).data()
+
+
+def read_graph(path: Path) -> Neo4jGraph:
+    """Recover all properties and directed relationships by logical ID."""
+    with relate.connect(str(path), read_only=True) as db:
+        nodes = db.execute("MATCH (n) RETURN labels(n)[0] AS label, properties(n) AS props").data()
+        edges = db.execute(
+            "MATCH (a)-[r]->(b) RETURN a.id AS src, type(r) AS kind, b.id AS dst, properties(r) AS props"
+        ).data()
+    return Neo4jGraph(
+        nodes=[Neo4jNode(id=n["props"].pop("id"), label=n["label"], properties=n["props"])
+               for n in nodes],
+        relationships=[_edge(r["src"], r["kind"], r["dst"], **r["props"]) for r in edges],
+    )
+
+
+def _canonical(graph: Neo4jGraph) -> tuple[list, list]:
+    nodes = sorted(graph.nodes, key=lambda n: n.id)
+    edges = sorted(graph.relationships, key=lambda r: (
+        r.start_node_id, r.type, r.end_node_id, r.properties.get("hypothesis_index", -1),
+    ))
+    return nodes, edges
+
+
+def _check_properties(record, schema):
+    types = {str: "STRING", int: "INTEGER", float: "FLOAT", bool: "BOOLEAN"}
+    if record.embedding_properties or any(
+        key not in schema or types.get(type(value)) != schema[key]
+        for key, value in record.properties.items()
+    ):
+        raise ValueError("Unexpected graph property or type")
+
+
+def _write_batches(db: relate.Connection, statement: str, rows: list[dict]) -> None:
+    # One statement per transaction. Closing the connection rolls back any open batch.
+    for batch in batched(rows, 256):
+        if db.execute(statement, {"rows": list(batch)}).single().n != len(batch):
+            raise ValueError("Incomplete Relate batch")
+        db.commit()
+
+
+class RelateWriter(KGWriter):
+    """Own a fresh staging path. The pipeline publishes only after all checks pass."""
+
+    def __init__(self, path: Path):
+        if path.suffix != ".rl" or path.exists() or path.is_symlink():
+            raise ValueError("Expected a fresh staging .rl path")
+        self.path = path
+
+    @validate_call
+    async def run(
+        self, graph: Neo4jGraph, lexical_graph_config: LexicalGraphConfig = LexicalGraphConfig(),
+    ) -> KGWriterModel:
+        """Write one complete revision. Exceptions propagate to the GraphRAG pipeline."""
+        self._stage(graph)
+        return KGWriterModel(status="SUCCESS", metadata={"statistics": {
+            "node_count": len(graph.nodes), "relationship_count": len(graph.relationships),
+        }})
+
+    def _stage(self, graph: Neo4jGraph) -> None:
+        labels = {n.id: n.label for n in graph.nodes}
+        if len(labels) != len(graph.nodes) or list(labels.values()).count("Capture") != 1:
+            raise ValueError("Expected unique IDs and one capture")
+        nodes = defaultdict(list)
+        edges = defaultdict(list)
+        for n in graph.nodes:
+            if n.label not in NODE_PROPERTIES:
+                raise ValueError("Unexpected node label")
+            _check_properties(n, NODE_PROPERTIES[n.label])
+            nodes[n.label].append({"id": n.id, "props": n.properties})
+        for r in graph.relationships:
+            pattern = labels.get(r.start_node_id), r.type, labels.get(r.end_node_id)
+            if pattern not in PATTERNS:
+                raise ValueError("Missing endpoint or unexpected relationship pattern")
+            _check_properties(r, EDGE_PROPERTIES[r.type])
+            edges[pattern].append({"a": r.start_node_id, "b": r.end_node_id, "props": r.properties})
+
+        # A failure in any batch leaves the previous stage intact. Only allowlisted
+        # identifiers enter the Cypher text, including in the index definitions.
+        with TemporaryDirectory(dir=self.path.parent) as directory:
+            stage = Path(directory) / "stage.rl"
+            with relate.connect(str(stage)) as db:
+                db.autocommit = False
+                for label, rows in nodes.items():
+                    db.execute(f"CREATE INDEX FOR (n:{label}) ON (n.id)")
+                    db.commit()
+                    _write_batches(db, f"UNWIND $rows AS row MERGE (n:{label} {{id:row.id}}) "
+                                       "SET n += row.props RETURN count(n) AS n", rows)
+                for (src, kind, dst), rows in edges.items():
+                    key = " {hypothesis_index:row.props.hypothesis_index}" if kind == "CANDIDATE" else ""
+                    _write_batches(db, f"UNWIND $rows AS row MATCH (a:{src} {{id:row.a}}),"
+                                       f"(b:{dst} {{id:row.b}}) MERGE (a)-[r:{kind}{key}]->(b) "
+                                       "SET r += row.props RETURN count(r) AS n", rows)
+
+            if _canonical(read_graph(stage)) != _canonical(graph):
+                raise ValueError("Closed Relate file differs from the input graph")
+            stage.replace(self.path)
+
+    def write_analysis(
+        self, projection: Projection, gds_run: GDSRun, *, supporters: dict[str, int],
+        support: dict[tuple[str, str], JsonValue],
+    ) -> None:
+        """Add the headline projection, pair audit paths and streamed scores by show ID."""
+        gds_run.validate_against(projection)
+        if supporters.keys() != set(projection.show_ids) or support.keys() != {
+            (p.left, p.right) for p in projection.pairs
+        }:
+            raise ValueError("Support coverage differs from the projection")
+        graph = read_graph(self.path)
+        shows = {n.id: n for n in graph.nodes if n.label == "Show"}
+        capture, = (n for n in graph.nodes if n.label == "Capture")
+        if "projection_digest" in capture.properties:
+            raise ValueError("Start from fresh evidence for a new analysis")
+        capture.properties.update(
+            projection_digest=gds_run.projection_digest, neo4j_version=gds_run.neo4j_version,
+            gds_version=gds_run.gds_version, settings_json=_json(gds_run.settings),
+        )
+        for row in gds_run.rows:
+            if row.show_id not in shows or supporters[row.show_id] < 0:
+                raise ValueError("Unknown show or negative support")
+            shows[row.show_id].properties.update(
+                supporters=supporters[row.show_id], **row.model_dump(exclude={"show_id"}),
+            )
+        for pair in projection.pairs:
+            a, b = pair.left, pair.right
+            if pair.weight > min(supporters[a], supporters[b]):
+                raise ValueError("Pair weight exceeds show support")
+            union = supporters[a] + supporters[b] - pair.weight
+            graph.relationships.append(_edge(a, "CO_RECOMMENDED", b, weight=pair.weight,
+                                             jaccard=pair.weight / union,
+                                             support_json=_json(support[a, b])))
+        self._stage(graph)
