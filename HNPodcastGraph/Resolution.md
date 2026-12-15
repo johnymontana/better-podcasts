@@ -10,8 +10,13 @@ reason, alternatives and stance stay in the extraction.
 ## Discovery and identity
 
 Use a link on the span, or a hypothesis URL only when that URL appears in
-the captured post or an attributed ancestor. Read one advertised RSS
-alternate from a supplied page. Search the US Apple podcast directory by
+the captured post or an attributed ancestor. An author can link a feed
+directly. On a linked page, check one advertised RSS alternate. If the
+page names a PodcastSeries, require the normalized RSS title to match
+that series. Keep a conflicting feed as inconclusive evidence and use
+the series title for directory matching.
+
+Search the US Apple podcast directory by
 show title, or look up an explicit Apple podcast ID. Check up to five
 results. A title search requires equal normalized titles, ignoring case,
 spacing and punctuation. Directory rank alone never selects a show.
