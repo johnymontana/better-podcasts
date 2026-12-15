@@ -1,0 +1,16 @@
+{
+  "catalogReview": [
+    {
+      "post": 2,
+      "show": "atlas"
+    }
+  ],
+  "exclusions": [
+    {
+      "post": 2,
+      "reason": "deleted",
+      "show": "atlas",
+      "start": 0
+    }
+  ]
+}
