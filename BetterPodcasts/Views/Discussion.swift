@@ -27,7 +27,6 @@ struct EpisodeMentions: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var items: [DiscussionRepository.MentionedEpisode] = []
-    @State private var next: DiscussionRepository.Cursor?
     @State private var loading = true
     @State private var failed = false
 
@@ -42,8 +41,6 @@ struct EpisodeMentions: View {
                         ProgressView("Loading episode mentions…").task { await load() }
                     } else if failed {
                         Button("Couldn’t read episode mentions. Try again") { loading = true }
-                    } else if next != nil {
-                        Button("More episodes") { loading = true }.frame(minHeight: 44)
                     } else if items.isEmpty && !app.preparingSnapshot && !app.discussionFailed {
                         ContentUnavailableView {
                             Label("No reviewed episode mentions yet", systemImage: "bubble.left.and.bubble.right")
@@ -75,10 +72,9 @@ struct EpisodeMentions: View {
 
     private func load() async {
         do {
-            let page = try await app.readDiscussion { try await $0.mentionedEpisodes(after: next) }
-            guard page.revision == app.discussionVersion else { return }
-            items += page.items
-            next = page.next
+            let collection = try await app.readDiscussion { try await $0.mentionedEpisodes() }
+            guard collection.revision == app.discussionVersion else { return }
+            items = collection.items
             failed = false
         } catch is CancellationError {
             return

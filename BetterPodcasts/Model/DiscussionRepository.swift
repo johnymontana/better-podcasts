@@ -459,32 +459,20 @@ struct DiscussionRepository: Sendable {
         var certainty: EpisodeMention.Certainty { primary.isEpisode ? .confirmed : .possible }
     }
 
-    struct Cursor: Equatable, Sendable {
-        fileprivate let revision: Revision
-        fileprivate let offset: Int
-    }
-
-    struct MentionPage: Sendable {
+    struct MentionCollection: Sendable {
         let revision: Revision
         let items: [MentionedEpisode]
-        let next: Cursor?
     }
 
-    func mentionedEpisodes(after: Cursor? = nil, limit: Int = 30) async throws -> MentionPage {
+    func mentionedEpisodes() async throws -> MentionCollection {
         try await store.db.read { tx in
             let revision = try Revision(in: tx)
-            if let after, after.revision != revision { throw EpisodeRepository.ExpiredCursor() }
             guard revision.discussion != nil else { throw CocoaError(.fileNoSuchFile) }
-            let items = try Self.associations(in: tx, revision: revision)
-            let start = after?.offset ?? 0
-            let end = min(items.count, start + min(100, max(1, limit)))
-            let next = end < items.count ? Cursor(revision: revision, offset: end) : nil
-            return MentionPage(revision: revision, items: Array(items[start..<end]), next: next)
+            return try MentionCollection(revision: revision, items: Self.associations(in: tx, revision: revision))
         }
     }
 
-    // Read only reviewed edges, never the full feed. Group the complete review
-    // before slicing: a later confirmed source can move an earlier possible hit.
+    // Group all reviewed edges before sorting. A later confirmed source can move an earlier possible hit.
     private static func associations(in tx: Transaction, revision: Revision, post: Int? = nil,
                                      show: String? = nil, episodeID: String? = nil) throws -> [MentionedEpisode] {
         let link: Statement = revision.coupled ? "m:EPISODE_MENTION" : "m:REFERS_TO {verified: true}"

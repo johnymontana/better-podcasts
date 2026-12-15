@@ -791,6 +791,12 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertTrue(lights.waitForExistence(timeout: 8))
         XCTAssertTrue(lights.label.contains("Listing only"))
         capture("Stacked episode actions")
+        let possible = app.buttons[atlasNight]
+        for _ in 0..<8 where !possible.isHittable { app.swipeUp() }
+        XCTAssertTrue(possible.isHittable)
+        XCTAssertTrue(possible.label.contains("Possible match"))
+        XCTAssertFalse(app.buttons["More episodes"].exists)
+        for _ in 0..<8 where !lights.isHittable { app.swipeDown() }
         tap(lights, in: app)
         let source = app.buttons["discussion.source.3"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
