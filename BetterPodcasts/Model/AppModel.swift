@@ -152,7 +152,6 @@ final class AppModel {
             connectServices()
             syncArtwork()
             await prepareSnapshot()
-            await prepareDiscussion()
             await prepareSearch()
         } catch {
             startupError = error.localizedDescription
@@ -192,19 +191,7 @@ final class AppModel {
     }
 
     func prepareDiscussion() async {
-        guard let store else { return }
-        // Drop cached excerpts before the publication transaction, including
-        // those in navigation stacks hidden behind another tab.
-        discussion = nil
-        discussionFailed = false
-        let repository = DiscussionRepository(store: store)
-        do {
-            try await repository.importSeed(DiscussionRepository.Seed.bundled(services: services))
-            await summaries.reconcile(revision: store.discussionPublication.revision, shows: Set(catalog.map(\.id)))
-            discussion = repository
-        } catch {
-            discussionFailed = true
-        }
+        await prepareSnapshot()
     }
 
     func guestDirectory(topicID: String?) async throws -> GuestDirectory {
@@ -259,16 +246,41 @@ final class AppModel {
     }
 
     func prepareSnapshot() async {
-        guard let episodes, !preparingSnapshot else { return }
+        guard let episodes, let store, !preparingSnapshot else { return }
         preparingSnapshot = true
         snapshotError = nil
+        discussionFailed = false
         defer { preparingSnapshot = false }
+        let repository = DiscussionRepository(store: store)
+        // Keep a compatible previous publication available during preparation
+        // and after failure. Both retry controls use the same local resources.
+        if store.discussionPublication.revision != nil { discussion = repository }
+        var seed: DiscussionRepository.Seed?
         do {
-            guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
-            try await episodes.importSeed(seed)
+            seed = try await DiscussionRepository.Seed.bundled(services: services)
+        } catch {
+            discussionFailed = true
+        }
+        do {
+            let starter = try await EpisodeRepository.Seed.bundled(services: services)
+            if let seed, seed.episodeMentions != nil {
+                try await repository.importSeed(seed, starter: starter)
+            } else if let starter {
+                // Only legacy starters can publish without the discussion.
+                try await episodes.importSeed(starter)
+            }
             snapshot = try await episodes.publishedRevision()
         } catch {
             snapshotError = "Couldn’t update the local episode list. Try again."
+            if seed?.episodeMentions != nil { discussionFailed = true }
+        }
+        guard let seed, !discussionFailed else { return }
+        do {
+            if seed.episodeMentions == nil { try await repository.importSeed(seed) }
+            await summaries.reconcile(revision: store.discussionPublication.revision, shows: Set(catalog.map(\.id)))
+            discussion = repository
+        } catch {
+            discussionFailed = true
         }
     }
 

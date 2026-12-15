@@ -247,6 +247,78 @@ final class FeedRefreshTests: XCTestCase {
         XCTAssertNil(latest)
     }
 
+    func testReviewedListingsSurviveShortFeedThenLoseOnlyReviewRetention() async throws {
+        let services = try location()
+        let catalog = try JSONEncoder().encode([show])
+        let store = try await LibraryStore.open(at: services.databaseURL)
+        _ = try await store.load(catalog: catalog)
+        let repo = EpisodeRepository(store: store)
+        let discussion = DiscussionRepository(store: store)
+        let older = rss(item("one", "Topic") + item("", "Another", "old.mp3") + item("early", "Early"))
+        let items = try FeedClient.parse(XMLParser(data: Data(older.utf8)), for: show)
+        let target = items[0], possible = items[1], early = items[2]
+        let starter = try seed(items, addedListings: 3)
+        let pair = try reviewSeed("all", catalog: catalog, starter: starter,
+            entries: [reviewed(target), reviewed(possible, possible: true), reviewed(early)])
+        let many = (0..<105).map { item("new\($0)", "New \($0)", day: 10) }.joined()
+        let corrected = item("one", "Publisher correction", "corrected.mp3")
+        let short = rss(item("", "Another", "new.mp3", day: 11))
+        let server = Publisher([
+            .init(xml: rss(item("cold", "Ordinary"))),
+            .init(xml: rss(item("early", "Early", day: 2))),
+            .init(xml: rss(many + corrected)), .init(xml: short),
+            .init(xml: older), .init(xml: rss(corrected + item("newest", "Check", day: 12)))
+        ], hold: [4])
+        let feeds = feeds(server)
+        let initial = try await feeds.refresh(show, in: repo)
+        XCTAssertNotNil(initial.revision)
+        try await discussion.importSeed(pair, starter: starter, batchSize: 1)
+        let upgraded = try await repo.page(showID: show.id)
+        XCTAssertEqual(upgraded.episodes.count, 4)
+        var narrowed = pair
+        narrowed.revision = "two"
+        narrowed.episodeMentions?.removeAll { $0.episodeID == early.id }
+        try await discussion.importSeed(narrowed, starter: starter)
+        _ = try await feeds.refresh(show, in: repo, manual: true)
+        let before = try await discussion.source(show: show, episodeID: early.id)
+        XCTAssertFalse(before.isEpisode)
+        let trimmed = try await feeds.refresh(show, in: repo, manual: true)
+        XCTAssertEqual(Set(trimmed.removed), [early.id, try XCTUnwrap(initial.changed.first?.id)])
+        _ = try await feeds.refresh(show, in: repo, manual: true)
+        let first = try await repo.page(showID: show.id, limit: 100)
+        let last = try await repo.page(showID: show.id, after: XCTUnwrap(first.next))
+        XCTAssertEqual(Set(last.episodes.map(\.id)), [target.id, possible.id])
+        XCTAssertEqual(first.episodes.first?.title, possible.title)
+        XCTAssertNotEqual(first.episodes.first?.id, possible.id)
+        let thread = try await discussion.thread(id: 12)
+        XCTAssertEqual(thread?.episodes.map(\.id), [target.id])
+        XCTAssertEqual(thread?.episodes.first?.audioURL.lastPathComponent, "corrected.mp3")
+        XCTAssertEqual(thread?.episodes.first?.title, "Publisher correction")
+
+        let slow = Task { [show] in try await feeds.refresh(show, in: repo, manual: true) }
+        try await server.waitForRequests(5)
+        let replacement = try seed([], day: "2026-12-11")
+        let withdrawn = try reviewSeed("none", catalog: catalog, starter: replacement, entries: [])
+        try await discussion.importSeed(withdrawn, starter: replacement, batchSize: 1)
+        let removed = try await repo.episode(id: target.id)
+        XCTAssertNil(removed)
+        let remaining = try await repo.page(showID: show.id, limit: 100)
+        XCTAssertEqual(remaining.episodes.count, 100)
+        XCTAssertNil(remaining.next)
+        _ = try await self.feeds(server).refresh(show, in: repo, manual: true)
+        await server.release(4)
+        do {
+            _ = try await slow.value
+            XCTFail("A stale response must not restore evidence")
+        } catch is CancellationError {}
+        let after = try await discussion.thread(id: 12)
+        XCTAssertEqual(after?.episodes, [])
+        let links = try await store.db.read("MATCH (:Post)-[:REFERS_TO|VERIFIED_FOR|EPISODE_MENTION]->() RETURN 1")
+        XCTAssertTrue(links.isEmpty)
+        let (_, library) = try await store.load(catalog: catalog)
+        XCTAssertEqual(library, Library())
+    }
+
     func testTrimKeepsInteractionsAndSeparateURLIdentitiesAcrossRelaunch() async throws {
         let services = try location()
         let original = rss(item("", "Repeat", "old.mp3") + item("b", "Other") + item("c", "Drop"))
@@ -336,7 +408,14 @@ final class FeedRefreshTests: XCTestCase {
             let first = try await feeds.refresh(show, in: repo)
             old = try XCTUnwrap(first.changed.first { $0.title == "First" })
             other = try XCTUnwrap(first.changed.first { $0.title == "Second" })
+            let discussion = DiscussionRepository(store: store)
+            let starter = try seed([old, other], addedListings: 2)
+            let review = try reviewSeed("first", catalog: catalog, starter: starter,
+                                        entries: [reviewed(old), reviewed(other, possible: true)])
+            try await discussion.importSeed(review, starter: starter)
             var edits = Library()
+            edits.currentID = old.id
+            edits.following = [show.id]
             edits.remember(old)
             edits.remember(other)
             edits.playlists = [Playlist(id: "road", name: "Road", episodeIDs: [other.id, old.id])]
@@ -363,6 +442,11 @@ final class FeedRefreshTests: XCTestCase {
             let ready = await downloads.verifiedMedia(for: old)
             (file, revision) = try XCTUnwrap(ready)
             XCTAssertEqual(update.changed.map(\.id), [old.id])
+            let pins = try await store.downloadManifest()
+            XCTAssertEqual(pins[old.id]?.pins, [.manual])
+            let empty = try seed([], day: "2026-12-12")
+            let withdrawn = try reviewSeed("removed", catalog: catalog, starter: empty, entries: [])
+            try await discussion.importSeed(withdrawn, starter: empty, batchSize: 1)
             try await repo.store.checkpoint()
         }
         let (store, downloads) = try await openDownloads(services, catalog: catalog)
@@ -373,6 +457,10 @@ final class FeedRefreshTests: XCTestCase {
         XCTAssertEqual(record.episode.audioURL.lastPathComponent, "new.mp3")
         XCTAssertEqual(record.position, 26.75)
         XCTAssertTrue(record.downloaded && record.saved)
+        XCTAssertEqual(library.currentID, old.id)
+        XCTAssertEqual(library.following, [show.id])
+        let pins = try await store.downloadManifest()
+        XCTAssertEqual(pins[old.id]?.pins, [.manual])
         XCTAssertEqual(library.history.first?.id, old.id)
         XCTAssertEqual(library.playlists.first?.episodeIDs, [other.id, old.id])
         XCTAssertEqual(library.queue.episodeIDs, [old.id, other.id])

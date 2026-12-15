@@ -12,7 +12,7 @@ struct DiscussionRepository: Sendable {
     final class Publication {
         private(set) var revision: String?
         nonisolated init() {}
-        func publish(_ revision: String) { self.revision = revision }
+        func publish(_ revision: String?) { self.revision = revision }
     }
 
     struct Post: Codable, Identifiable, Sendable {
@@ -24,6 +24,7 @@ struct DiscussionRepository: Sendable {
         var state: State
         var author: Int?
         var context: String?
+        var preorder: Int?
     }
 
     struct Mention: Codable, Sendable {
@@ -44,12 +45,56 @@ struct DiscussionRepository: Sendable {
         let publisher: String
     }
 
+    struct EpisodeMention: Codable, Sendable, Equatable {
+        enum Certainty: String, Codable { case confirmed, possible }
+        enum Listing: String, Codable { case listed, unavailable }
+
+        let post: Int
+        var start, end: Int
+        let show, publisher, label: String
+        let certainty: Certainty
+        let listing: Listing
+        var parent: Int?
+        var explanation: String?
+        var episodeID: String?
+        var published: Double?
+    }
+
     struct Seed: Decodable, Sendable {
         let story: Int
         var revision: String
         var posts: [Post]
         var mentions: [Mention]
         var references: [Reference]?
+        let catalogSHA256: String?
+        let starterSHA256: String?
+        var episodeMentions: [EpisodeMention]?
+
+        private enum Key: CodingKey {
+            case story, revision, posts, mentions, references
+            case format, catalogSHA256, starterSHA256, episodeMentions
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: Key.self)
+            story = try values.decode(Int.self, forKey: .story)
+            revision = try values.decode(String.self, forKey: .revision)
+            posts = try values.decode([Post].self, forKey: .posts)
+            mentions = try values.decode([Mention].self, forKey: .mentions)
+            if values.contains(.format) {
+                guard try values.decode(Int.self, forKey: .format) == 2, !values.contains(.references)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                catalogSHA256 = try values.decode(String.self, forKey: .catalogSHA256)
+                starterSHA256 = try values.decode(String.self, forKey: .starterSHA256)
+                episodeMentions = try values.decode([EpisodeMention].self, forKey: .episodeMentions)
+            } else {
+                guard !values.contains(.catalogSHA256), !values.contains(.starterSHA256),
+                      !values.contains(.episodeMentions) else { throw CocoaError(.fileReadCorruptFile) }
+                references = try values.decodeIfPresent([Reference].self, forKey: .references)
+                catalogSHA256 = nil
+                starterSHA256 = nil
+            }
+        }
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
@@ -71,29 +116,104 @@ struct DiscussionRepository: Sendable {
         }
     }
 
-    // The seed is in preorder. Its committed offset covers posts, then mentions,
-    // then independent episode references. No reader sees a partially built tree.
-    func importBatch(_ seed: Seed, limit: Int) async throws -> Bool {
+    // Validate once, outside the writer. If a source or its supporting
+    // parent was withdrawn, its associations must not survive the revision.
+    private struct Review: Sendable {
+        let starter: EpisodeRepository.Seed
+        let catalog: String
+        let entries: [EpisodeMention]
+
+        init?(_ seed: Seed, starter: EpisodeRepository.Seed?) throws {
+            guard let mentions = seed.episodeMentions else { return nil }
+            guard let starter, seed.starterSHA256 == starter.revision,
+                  let hex = seed.catalogSHA256, hex.utf8.count == 64,
+                  hex.allSatisfy({ "0123456789abcdef".contains($0) }),
+                  seed.references == nil, Set(seed.posts.map(\.id)).count == seed.posts.count
+            else { throw CocoaError(.fileReadCorruptFile) }
+            self.starter = starter
+            // Player.catalog stores the digest bytes in Base64.
+            let bytes = stride(from: 0, to: 64, by: 2).compactMap { UInt8(hex.dropFirst($0).prefix(2), radix: 16) }
+            catalog = Data(bytes).base64EncodedString()
+            let shows = Dictionary(uniqueKeysWithValues: starter.episodes.map { ($0.id, $0.showID) })
+            let posts = Dictionary(uniqueKeysWithValues: seed.posts.filter {
+                $0.state == .present && $0.author != nil
+            }.map { ($0.id, $0) })
+            let approved = Dictionary(grouping: seed.mentions, by: \.post)
+            var normalized: [EpisodeMention] = []
+            var byPost: [Int: [String: Int]] = [:]
+            var labels: [String: String] = [:]
+            for item in mentions {
+                guard let url = URLComponents(string: item.publisher), url.scheme == "https",
+                      url.host?.isEmpty == false, url.user == nil, url.password == nil,
+                      item.start >= 0, item.end > item.start, !item.label.isEmpty,
+                      item.certainty == .confirmed || item.explanation?.isEmpty == false,
+                      (item.listing == .listed) == (item.episodeID != nil)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                if let id = item.episodeID, id.isEmpty || shows[id] != item.show {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                guard let post = posts[item.post] else { continue }
+                if let parent = item.parent {
+                    guard post.parent == parent, posts[parent] != nil,
+                          approved[parent]?.contains(where: { $0.show == item.show }) == true else { continue }
+                }
+                let target = item.show + "\0" + (item.episodeID ?? item.publisher)
+                if let label = labels[target], label != item.label { throw CocoaError(.fileReadCorruptFile) }
+                labels[target] = item.label
+                if let index = byPost[item.post]?[target] {
+                    var previous = normalized[index]
+                    let earlier = (item.start, item.end) < (previous.start, previous.end)
+                    previous.start = item.start
+                    previous.end = item.end
+                    guard previous == item else { throw CocoaError(.fileReadCorruptFile) }
+                    if earlier { normalized[index] = item }
+                } else {
+                    byPost[item.post, default: [:]][target] = normalized.count
+                    normalized.append(item)
+                }
+            }
+            entries = normalized
+        }
+    }
+
+    func importBatch(_ seed: Seed, starter: EpisodeRepository.Seed? = nil, limit: Int) async throws -> Bool {
+        try await importBatch(seed, review: Review(seed, starter: starter), limit: limit)
+    }
+
+    // The committed offset covers posts, then show mentions, then episode
+    // evidence. Only the last writer makes the staged graph and listings visible.
+    private func importBatch(_ seed: Seed, review: Review?, limit: Int) async throws -> Bool {
         guard (1...256).contains(limit), seed.story == Self.story, seed.posts.first?.id == seed.story,
               !seed.revision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        try Task.checkCancellation()
         let revision = seed.revision
         let published = try await store.db.write { tx in
+            if let review {
+                guard try !tx.run("MATCH (s:Player {catalog: \(review.catalog)}) RETURN 1").isEmpty
+                else { throw CocoaError(.fileReadCorruptFile) }
+                guard try EpisodeRepository.stage(review.starter, in: tx, limit: limit, discussion: revision)
+                else { return false }
+            }
             guard let row = try tx.run("""
                 MATCH (s:Player)
                 MERGE (d:Discussion:DiscussionData {revision: \(revision)})
-                ON CREATE SET d.id = \(seed.story), d.cursor = 0
-                RETURN s.discussion AS active, d.cursor AS cursor
-                """).first else { throw CocoaError(.fileReadCorruptFile) }
+                ON CREATE SET d.id = \(seed.story), d.cursor = 0,
+                    d.starter = \(review?.starter.revision), d.catalog = \(review?.catalog)
+                RETURN s.discussion AS active, d.cursor AS cursor, d.starter AS starter, d.catalog AS catalog
+                """).first, try row.get("starter", as: String?.self) == review?.starter.revision,
+                  try row.get("catalog", as: String?.self) == review?.catalog
+            else { throw CocoaError(.fileReadCorruptFile) }
             if try row.get("active", as: String?.self) == revision { return true }
             let offset = try row.get("cursor", as: Int.self)
             let refs = seed.references ?? []
             let referenceStart = seed.posts.count + seed.mentions.count
-            let total = referenceStart + refs.count
+            let total = referenceStart + (review?.entries.count ?? refs.count)
             guard (0...total).contains(offset) else { throw CocoaError(.fileReadCorruptFile) }
             let end = min(offset + limit, total)
             if offset < seed.posts.count {
-                let posts = seed.posts[offset..<min(end, seed.posts.count)].map { item in
+                let posts = seed.posts[offset..<min(end, seed.posts.count)].enumerated().map { index, item in
                     var post = item
+                    post.preorder = offset + index
                     // Only reviewed MENTIONS may supply display text.
                     post.context = nil
                     if post.state != .present { post.author = nil }
@@ -132,7 +252,10 @@ struct DiscussionRepository: Sendable {
                     SET m += item
                     """)
             }
-            if end > referenceStart {
+            if end > referenceStart, let review {
+                let entries = review.entries[max(0, offset - referenceStart)..<end - referenceStart]
+                try Self.stage(entries, revision: revision, starter: review.starter.revision, in: tx)
+            } else if end > referenceStart {
                 let verified = refs[max(0, offset - referenceStart)..<end - referenceStart].filter {
                     $0.verified && $0.publisher.hasPrefix("https://") && !$0.episodeID.isEmpty
                 }
@@ -149,7 +272,12 @@ struct DiscussionRepository: Sendable {
             }
             try tx.run("MATCH (d:Discussion {revision: \(revision)}) SET d.cursor = \(end)")
             if end == total {
-                try tx.run("MATCH (s:Player) SET s.discussion = \(revision)")
+                try Task.checkCancellation()
+                if let review { try EpisodeRepository.publish(review.starter, in: tx) }
+                try tx.run("""
+                    MATCH (s:Player) SET s.discussion = \(revision),
+                        s.discussionStarter = \(review?.starter.revision), s.discussionCatalog = \(review?.catalog)
+                    """)
             }
             return end == total
         }
@@ -157,8 +285,44 @@ struct DiscussionRepository: Sendable {
         return published
     }
 
-    func importSeed(_ seed: Seed, batchSize: Int = 64) async throws {
-        while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
+    private static func stage(_ batch: ArraySlice<EpisodeMention>, revision: String,
+                              starter: String, in tx: Transaction) throws {
+        let sources: Statement = try """
+            MATCH (s:Player)
+            UNWIND \(try CypherValue(encoding: Array(batch))) AS item
+            MATCH (n:Post {revision: \(revision), id: item.post, state: 'present'}), (p:Podcast {id: item.show})
+            WHERE p.catalog = s.catalog AND n.author IS NOT NULL
+            """
+        // No episode node or verified link is created for an unavailable listing.
+        let unavailable = try tx.run("""
+            \(sources) AND item.listing = 'unavailable'
+            CREATE (n)-[m:EPISODE_MENTION]->(p) SET m += item RETURN n.id
+            """)
+        let listed = try tx.run("""
+            \(sources) AND item.listing = 'listed'
+            MATCH (p)-[:PUBLISHED]->(e:Episode {id: item.episodeID})
+            WHERE e.showID = p.id AND (e.pendingSeed = \(starter) OR e.seed = \(starter))
+            CREATE (n)-[m:EPISODE_MENTION]->(e) SET m += item RETURN n.id
+            """)
+        guard unavailable.count + listed.count == batch.count else { throw CocoaError(.fileReadCorruptFile) }
+        // These exact listings become readable with their source in the same
+        // publication. A possible association has only EPISODE_MENTION.
+        try tx.run("""
+            \(sources) AND item.listing = 'listed' AND item.certainty = 'confirmed'
+            MATCH (p)-[:PUBLISHED]->(e:Episode {id: item.episodeID})
+            CREATE (n)-[:VERIFIED_FOR {episodeID: item.episodeID, publisher: item.publisher}]->(p)
+            CREATE (n)-[:REFERS_TO {verified: true, publisher: item.publisher}]->(e)
+            """)
+    }
+
+    func importSeed(_ seed: Seed, starter: EpisodeRepository.Seed? = nil, batchSize: Int = 64) async throws {
+        let review = try Review(seed, starter: starter)
+        while try await !importBatch(seed, review: review, limit: batchSize) { try Task.checkCancellation() }
+        if let review {
+            let episodes = EpisodeRepository(store: store)
+            try await episodes.finish(review.starter.revision, limit: batchSize)
+            try await episodes.purgeRetired(limit: batchSize)
+        }
         // A starter listing may have appeared while the app was closed.
         let ids = (seed.references ?? []).map(\.episodeID)
         for start in stride(from: 0, to: ids.count, by: batchSize) {
@@ -173,6 +337,7 @@ struct DiscussionRepository: Sendable {
                 """)
             if removed.count < batchSize { break }
         }
+        if review != nil { try await store.checkpoint() }
     }
 
     // Consume FeedUpdate.changed on the publisher's writer, after upserting PUBLISHED.
@@ -181,7 +346,7 @@ struct DiscussionRepository: Sendable {
         try tx.run("""
             MATCH (s:Player), (n:Post)-[v:VERIFIED_FOR]->(p:Podcast)-[:PUBLISHED]->(e:Episode)
             WHERE n.revision = coalesce(\(staging), s.discussion) AND p.catalog = s.catalog AND e.showID = p.id
-              AND v.episodeID = e.id AND e.id IN \(ids)
+              AND n.state = 'present' AND v.episodeID = e.id AND e.id IN \(ids)
               AND \(EpisodeRepository.isReadable)
             MERGE (n)-[r:REFERS_TO]->(e)
             SET r.verified = true, r.publisher = v.publisher
