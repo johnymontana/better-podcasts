@@ -442,6 +442,8 @@ final class AppModel {
         }
         switch result {
         case .started:
+            // Silence can delay the recognizer's next pressure check indefinitely.
+            cancelSpeech()
             progress(request.episode, position: player.position, duration: player.duration)
             if let remaining = request.remaining {
                 library.queue.episodeIDs = remaining

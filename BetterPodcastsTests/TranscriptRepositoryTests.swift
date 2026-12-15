@@ -1,5 +1,4 @@
 #if DEBUG
-import AVFoundation
 import XCTest
 @testable import BetterPodcasts
 
@@ -186,12 +185,7 @@ final class TranscriptRepositoryTests: XCTestCase {
         await downloads.waitForIdle()
         let audio = try XCTUnwrap(downloads.verifiedMedia(for: episode))
         XCTAssertTrue(source.isAligned(with: audio.revision))
-        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
-        XCTAssertEqual(try AVAudioFile(forReading: ad).length, try AVAudioFile(forReading: audio.url).length)
-        // The original has a free M4A box so even the byte count is unchanged.
-        let replacement = try Data(contentsOf: ad)
-        XCTAssertEqual(replacement.count, try Data(contentsOf: audio.url).count)
-        try replacement.write(to: audio.url, options: .atomic)
+        try replaceAudioWithAd(at: audio.url)
         XCTAssertNil(downloads.verifiedMedia(for: episode))
         await downloads.waitForIdle()
         let changed = try XCTUnwrap(downloads.verifiedMedia(for: episode))

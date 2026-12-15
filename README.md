@@ -73,7 +73,7 @@ The reader prefers timed WebVTT or SubRip in the chosen language and accepts pla
 
 Individual and bulk transcription are both off by default pending [hardware review](Docs/CI.md#single-download-hardware-check-for-29). On an eligible iOS 26+ device, set `BP_EVALUATE_SPEECH=1` in a Debug build to try one download. In **Offline → Prepare for a trip**, check the speech language and choose **Install language** while connected if needed. iOS manages these assets separately from Apple Intelligence.
 
-Open **Offline → On this device → episode → Transcript → Transcribe on this device** when there’s no usable publisher track. Only the selected recording is analyzed locally. Leave the app open and pause playback. **Cancel** or backgrounding keeps a private draft of finalized passages. Choose **Resume transcription** with the same language and audio. Search the completed text and tap a timed passage to play it. Check automated text against the recording. Changing the recording disables old jumps. See the [speech decision](Docs/adr/0028-local-speech.md).
+Open **Offline → On this device → episode → Transcript → Transcribe on this device** when there’s no usable publisher track. Only the selected recording is analyzed locally. Leave the app open and pause playback. Starting playback, choosing **Cancel** or backgrounding pauses transcription and keeps a private draft of finalized passages. If space is low, free storage before retrying. Choose **Resume transcription** with the same language and audio. Search the completed text and tap a timed passage to play it. Check automated text against the recording. Changing the recording disables old jumps. See the [speech decision](Docs/adr/0028-local-speech.md).
 
 ## Offline discussion
 

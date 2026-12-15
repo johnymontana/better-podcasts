@@ -11,7 +11,7 @@ permissions:
 jobs:
   baselines:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run launch, migration, playback and offline ranking fixtures
+      - name: Run launch, migration, playback, transcript and offline ranking fixtures
         env:
           TEST_RUNNER_BP_RANKING_MATRIX: '1'
         run: bash scripts/ci/test.sh BetterPodcasts "$RUNNER_TEMP/tests" baseline "$SIMULATOR"

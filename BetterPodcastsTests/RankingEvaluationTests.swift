@@ -95,6 +95,70 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         XCTAssertEqual(ready, total)
     }
 
+    // No production model dependency. The deterministic 512-wide provider
+    // exercises the keyword + vector path without claiming relevance or inference time.
+    @MainActor
+    func testTranscriptPassagesAtCapacity() async throws {
+        let full = ProcessInfo.processInfo.environment["BP_RANKING_MATRIX"] == "1"
+        for count in full ? [1_000, 5_000, 10_000] : [100] {
+            let services = offlineServices()
+            services.policy.setOffline(true)
+            await services.policy.confirmOffline()
+            let store = try await LibraryStore.open(at: temporaryStore())
+            let (_, library) = try await store.load(catalog: BaselineFixture.catalog())
+            let seed = try BaselineFixture.seed()
+            try await EpisodeRepository(store: store).importSeed(seed)
+            let search = SearchRepository(store: store)
+            try await search.prepare()
+            let repo = TranscriptRepository(store: store, services: services)
+            let file = PublisherFile(url: URL(string: "https://fixtures.invalid/test.vtt")!,
+                                     mime: "text/vtt", language: "en")
+            func stamp(_ tick: Int) -> String {
+                String(format: "%02d:%02d.000", tick / 2, tick % 2 * 30)
+            }
+            var bytes = 0
+            for (index, episode) in seed.episodes.prefix(count / 100).enumerated() {
+                var vtt = "WEBVTT\n\n"
+                for cue in 0..<100 {
+                    let term = cue.isMultiple(of: 10) ? "harbor" : "beacon"
+                    vtt += "\(stamp(cue)) --> \(stamp(cue + 1))\nA \(term) report from \(index) at \(cue).\n\n"
+                }
+                bytes += vtt.utf8.count
+                _ = try await installTranscriptFixture(Data(vtt.utf8), file: file, episode: episode,
+                                                       repo: repo, search: search)
+            }
+            recordBaseline("vtt_\(count)_bytes", value: bytes)
+            let provider = KnownEmbeddings()
+            let job = IndexJob(store: store, cap: count, batchSize: 128, embeddings: provider)
+            try await job.indexTranscripts(repo, selected: [])
+            let usage = try await store.db.read { try IndexJob.usage(in: $0) }
+            XCTAssertEqual(usage.passages, count)
+            let downloads = Downloads(services: services)
+            for mode in ["keyword", "hybrid"] {
+                if mode == "hybrid" {
+                    let ready = try await Self.build(job, count: 0)
+                    XCTAssertEqual(ready.transcriptCount, count)
+                    XCTAssertEqual(ready.vectorCursor, count)
+                    let semantic = try await search.passages(.init(term: "fog horn"), library: library,
+                                                             downloads: downloads, using: provider, limit: 1)
+                    XCTAssertEqual(semantic.count, 1)
+                }
+                for index in -2..<20 {
+                    let query = SearchRepository.Query(term: index.isMultiple(of: 2) ? "beacon" : "harbor")
+                    let start = DispatchTime.now()
+                    let hits = try await search.passages(query, library: library, downloads: downloads,
+                                                         using: mode == "hybrid" ? provider : nil, limit: 10)
+                    let elapsed = milliseconds(start)
+                    XCTAssertEqual(hits.count, 10)
+                    if index >= 0 { recordBaseline("vtt_\(count)_\(mode)_us", value: Int(elapsed * 1000)) }
+                }
+            }
+            recordBaseline("vtt_\(count)_peak_rss_bytes", value: peakRSS())
+            XCTAssertEqual(services.fixtures?.dispatched, [:])
+            XCTAssertEqual(services.fixtures?.blocked, [:])
+        }
+    }
+
     @MainActor
     func testOfflineRankingAndRebuild() async throws {
         XCTAssertNil(AppServices(environment: [:]).embeddings)

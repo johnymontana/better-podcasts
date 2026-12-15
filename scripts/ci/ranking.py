@@ -39,6 +39,10 @@ def regressions(baseline, candidate):
     return failed
 
 
+def p95(values):
+    return sorted(values)[math.ceil(len(values) * 0.95) - 1]
+
+
 def report(bundle):
     baseline = attachment(bundle, "SearchBenchmarkTests/testReproducibleOfflineBaseline()", "search-baseline")
     experiment = attachment(bundle, "HybridSearchTests/testJudgedOfflineSearch()", "search-experiments")
@@ -75,7 +79,7 @@ def report(bundle):
         values = row["warmMS"]
         if len(values) != 20 or not all(math.isfinite(x) and x >= 0 for x in values):
             raise ValueError("Expected 20 warm measurements per configuration")
-        row["p95MS"] = sorted(values)[math.ceil(len(values) * 0.95) - 1]
+        row["p95MS"] = p95(values)
         if semantic and (row["encoder"] == "baseline fallback" or row["encoder"] != experiment["encoder"]):
             row["targetMet"] = None
         else:

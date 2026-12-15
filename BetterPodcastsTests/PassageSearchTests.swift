@@ -16,6 +16,31 @@ extension XCTestCase {
         let episode = try await repository.latest(showID: show.id)
         return try (app, XCTUnwrap(episode))
     }
+
+    @discardableResult
+    func replaceAudioWithAd(at url: URL) throws -> Data {
+        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
+        XCTAssertEqual(try AVAudioFile(forReading: ad).length, try AVAudioFile(forReading: url).length)
+        // The original has a free M4A box so even the byte count is unchanged.
+        let original = try Data(contentsOf: url)
+        let replacement = try Data(contentsOf: ad)
+        XCTAssertEqual(replacement.count, original.count)
+        try replacement.write(to: url, options: .atomic)
+        return original
+    }
+
+    func installTranscriptFixture(_ body: Data, file: PublisherFile, episode: Episode,
+                                  repo: TranscriptRepository, search: SearchRepository) async throws -> Transcript.Source {
+        let source = Transcript.Source(revision: UUID(), publisher: file, hash: body.sha256Hex)
+        let folder = await repo.directory
+        try AppServices.prepareBackupExcludedDirectory(folder)
+        try body.write(to: folder.appending(component: source.revision.uuidString))
+        let json = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
+        try await search.store.db.write("""
+            MATCH (e:Episode {id:\(episode.id)}) SET e.interacted = true, e.transcript = \(json)
+            """)
+        return source
+    }
 }
 
 @MainActor
@@ -53,14 +78,7 @@ final class PassageSearchTests: XCTestCase {
             This is the end.
             """.utf8)
         let file = try XCTUnwrap(episode.transcripts?.first { $0.mime == "text/vtt" })
-        let source = Transcript.Source(revision: UUID(), publisher: file, hash: body.sha256Hex)
-        let folder = await repo.directory
-        try AppServices.prepareBackupExcludedDirectory(folder)
-        try body.write(to: folder.appending(component: source.revision.uuidString))
-        let json = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
-        try await search.store.db.write("""
-            MATCH (e:Episode {id:\(episode.id)}) SET e.interacted = true, e.transcript = \(json)
-            """)
+        let source = try await installTranscriptFixture(body, file: file, episode: episode, repo: repo, search: search)
         let document = try await repo.read(episode.id)
         let text = try XCTUnwrap(document)
         let windows = try text.windows()
@@ -243,9 +261,7 @@ final class PassageSearchTests: XCTestCase {
         let current = try await app.transcripts?.read(episode.id)
         let original = try XCTUnwrap(current)
         let file = try XCTUnwrap(app.downloads.verifiedMedia(for: episode))
-        let ad = try XCTUnwrap(Bundle.main.url(forResource: "FixtureAd", withExtension: "m4a"))
-        XCTAssertEqual(try AVAudioFile(forReading: ad).length, try AVAudioFile(forReading: file.url).length)
-        try Data(contentsOf: ad).write(to: file.url, options: .atomic)
+        try replaceAudioWithAd(at: file.url)
         func reject() async {
             let started = await app.playPassage(hit.episode, source: original.source, cue: hit.match.cue)
             XCTAssertFalse(started)
