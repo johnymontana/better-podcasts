@@ -111,10 +111,18 @@ Before implementation, record the durable dependencies, hosting and data handlin
 
 ## Open decisions
 
-- Where should the independent Python project live, and which hosted model should it target?
-- What public source content belongs in the exported file and notebook?
-- How should the pipeline score candidate matches and choose which ones enter the main analysis?
-- Which GraphRAG writer and GDS deployment should connect the two stages?
+These are proposals for review. The source scope, use of a hosted model, scored alternatives and both notebook questions above are settled.
+
+| Question | Proposal | Reason |
+| --- | --- | --- |
+| Where does the project live? | Use `HNPodcastGraph/` with a locked Python environment, its own README, pipeline, tests and `Analysis.ipynb`. Generate `hn-podcasts-2026.rl` locally. | A top-level project can be copied and run independently. |
+| Which system owns the graph? | Use the [GraphRAG pipeline](https://neo4j.com/docs/neo4j-graphrag-python/current/user_guide_pipeline.html) and a custom `KGWriter` over [embedded Relate](https://pypi.org/project/relate-db/). Run [Neo4j with GDS in Docker](https://neo4j.com/docs/graph-data-science/current/installation/installation-docker/) temporarily. | The standard Neo4j writer followed by a full export would duplicate all source content. With a dedicated writer only the analytical projection crosses databases. |
+| What source data travels with the file? | Keep public text and handles in the local research file, use source links and aggregate results in the notebook and exclude the file from Git. | Context helps readers audit classifications offline. A smaller export with pseudonymous contributors and links would reduce the material retained. |
+| Which hosted service? | Start with the GraphRAG OpenAI integration. Configure the model and run budget. Send only public text and necessary context, omitting author fields. | One provider keeps replay and cost accounting manageable. |
+| Which claims drive results? | Use only unambiguous, publisher-verified matches for headline results. Compare against a broader scored set. | This exposes the sensitivity of findings to uncertain matches without interpreting a model score as a calibrated probability. |
+| What needs review during a run? | Complete automatically, permitting optional recorded corrections. | Required manual review of every case would prevent unattended runs. Corrections preserve the original hypotheses and can be replayed. |
+
+Under this proposal the analysis sends only stable show IDs and weighted pairs to a dedicated Neo4j instance. Stream metrics back by show ID. Reconcile the complete ID set, make the analysis settings and projection digest queryable, then validate the closed file before replacing a prior export. Neither the notebook nor the final file depends on a live Neo4j service.
 
 ## Research for planning
 
