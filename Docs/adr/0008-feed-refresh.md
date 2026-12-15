@@ -3,7 +3,8 @@ type: adr
 area: library
 date: 2026-12-14
 name: 0008-feed-refresh
-status: accepted
+status: superseded
+status_note: Retain the refresh policy. Extend the set protected from trimming.
 tags:
   - feeds
   - offline
@@ -12,6 +13,7 @@ title: Publish conditional feed updates per show and retain listener episodes
 REFERENCES:
   - "[[adr/0004-library-migration]]"
   - "[[adr/0007-episode-pages]]"
+  - "[[adr/0034-reviewed-episode-retention]]"
 ---
 
 # 0008: Publish conditional feed updates per show and retain listener episodes
@@ -58,3 +60,8 @@ The first check of an existing library is unconditional. Cached pages stay
 available during outages. A show may keep old entries after a publisher
 removes them. Exercise conditional responses, overlapping edits, retries,
 retention and interrupted commits against reopened libraries.
+
+## Later references
+
+[ADR-0034](./0034-reviewed-episode-retention.md)
+adds current reviewed listings to the existing retention rules.

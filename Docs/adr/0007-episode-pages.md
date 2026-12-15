@@ -3,7 +3,8 @@ type: adr
 area: library
 date: 2026-12-14
 name: 0007-episode-pages
-status: accepted
+status: superseded
+status_note: Retain paging and metadata ownership. Couple publication for reviewed episode seeds.
 tags:
   - offline
   - persistence
@@ -12,6 +13,7 @@ title: Publish a complete local episode revision before serving its pages
 REFERENCES:
   - "[[adr/0004-library-migration]]"
   - "[[adr/0005-starter-catalog]]"
+  - "[[adr/0033-joint-publication]]"
 ---
 
 # 0007: Publish a complete local episode revision before serving its pages
@@ -55,3 +57,9 @@ Existing pages stay available during staging. Temporary extra metadata
 costs space while replacing listings. Checkpoint after import and on
 backgrounding. Test interruption, reopening, tied dates, missing listings
 and listener edits during replacement. Ship only a reviewed snapshot.
+
+## Later references
+
+[ADR-0033](./0033-joint-publication.md)
+retains page ordering and resumable staging while publishing reviewed
+listings and discussion evidence together.
