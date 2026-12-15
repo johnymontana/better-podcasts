@@ -1,0 +1,17 @@
+{
+  "catalogSHA256": "4797a78a2088f87138ba9ae31b7b5ccbf81cf72c6eb7afea3d8282bfea10d5e5",
+  "sources": [
+    {
+      "captured": "2026-12-14",
+      "feed": "https://example.org/atlas.rss",
+      "sha256": "ef7d999a39ac47268d73a61deb375b0fd415acbf2684e4d8a55494fff654b72c",
+      "showID": "atlas"
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://example.org/port.rss",
+      "sha256": "c947fc8fbab24a709b0fe27d670ef5f54cb4cca2b724b36840e48579542a7e75",
+      "showID": "port"
+    }
+  ]
+}

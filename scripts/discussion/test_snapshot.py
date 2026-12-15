@@ -4,10 +4,15 @@ import csv
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
-from build import build, parse
+from build import build, encode, parse
 from capture import changes
+from starter.catalog import public_url
+from starter.episodes import publisher_url
 
 FIXTURE = Path(__file__).with_name("fixture")
 ROOT = Path(__file__).resolve().parents[2]
@@ -113,6 +118,149 @@ class SnapshotTests(unittest.TestCase):
                 review = self.review.replace(old, new)
                 build(self.source, self.catalog, review,
                       {**self.revision, "reviewSHA256": sha256(review).hexdigest()})
+
+
+class EpisodeTests(unittest.TestCase):
+    directory = FIXTURE / "episodes"
+
+    def setUp(self):
+        self.inputs = {name: (self.directory / path).read_bytes() for name, path in {
+            "source": "tree.json", "catalog": "catalog.json", "review": "review.csv",
+            "ledger": "episode-review.csv", "facts": "episode-facts.jsonl", "frozen": "Frozen.jsonl"
+        }.items()}
+        self.revision = json.loads((self.directory / "revision.json").read_bytes())
+
+    def generate(self, **changes):
+        pins = dict(ledger="episodeReviewSHA256", facts="episodeFactsSHA256", review="reviewSHA256",
+                    frozen="frozenSHA256")
+        amended = {pins[k]: sha256(data).hexdigest() for k, data in changes.items()}
+        return build(**{**self.inputs, **changes}, revision={**self.revision, **amended})
+
+    def compare(self, directory):
+        result = self.generate()
+        self.assertEqual(result, self.generate())
+        self.assertEqual(result, {f.name: f.read_bytes() for f in (directory / "expected").iterdir()})
+        manifest = json.loads(result["manifest.json"])
+        for name, digest in manifest["outputs"].items():
+            self.assertEqual(digest, sha256(result[name]).hexdigest())
+        seed = json.loads(result["seed.json"])
+        self.assertEqual(seed["starterSHA256"], manifest["outputs"]["StarterCatalog.json"])
+        self.assertEqual(seed["revision"], sha256(encode(dict(self.revision, parserVersion=2,
+                         generatorVersion=2, starterSHA256=seed["starterSHA256"]))).hexdigest())
+        return seed, manifest, json.loads(result["StarterCatalog.json"])["episodes"]
+
+    def test_two_groups_one_listing_per_id(self):
+        seed, manifest, episodes = self.compare(self.directory)
+        self.assertEqual((7, 6, 5, 3), tuple(manifest[k] for k in
+                         ("episodeSpans", "releasedAssociations", "uniqueTargets", "addedListings")))
+        self.assertEqual({"confirmed": 4, "possible": 2}, manifest["byCertainty"])
+        self.assertEqual(2, len(seed["mentions"]))
+        edges = seed["episodeMentions"]
+        self.assertEqual([(2, 15), (2, 31), (3, 13), (3, 13), (4, 14), (4, 28)],
+                         [(e["post"], e["start"]) for e in edges])
+        self.assertEqual(edges[0]["episodeID"], edges[2]["episodeID"])
+        self.assertTrue(all(e["parent"] == 2 and e["explanation"] for e in edges[2:4]))
+        self.assertEqual("unavailable", edges[4]["listing"])
+        self.assertNotIn("episodeID", edges[4])
+        self.assertNotIn("references", seed)
+        ids = [e["id"] for e in episodes]
+        self.assertEqual(9, len(set(ids)))
+        self.assertEqual(9, len(ids))
+        self.assertEqual([f["id"] for line in self.inputs["frozen"].splitlines()
+                          for f in json.loads(line)["facts"]], ids[:6])
+        self.assertEqual(sorted(e["episodeID"] for e in (edges[0], edges[3], edges[5])), ids[6:])
+        self.assertEqual("First trip of the day", episodes[0]["title"])
+        for show in ("atlas", "port"):
+            expected = sha256((show + "\0old").encode()).hexdigest()
+            self.assertIn((show, expected, "Lights at the harbor"),
+                          [(e["showID"], e["id"], e["title"]) for e in episodes])
+        self.assertTrue(all(e["summary"] == "" for e in episodes))
+        for private in ("fixture-user", "Private enclosure", "Publisher prose", "lost.mp3",
+                        "private.invalid", "Checked identity", sha256(b"port\0lost").hexdigest()):
+            self.assertNotIn(private, json.dumps([seed, episodes]))
+
+    def test_withdrawing_parent_removes_dependent_targets_only(self):
+        withdrawn = self.directory / "withdrawal"
+        self.inputs.update(source=(withdrawn / "tree.json").read_bytes(),
+                           ledger=(withdrawn / "episode-review.csv").read_bytes())
+        self.revision = json.loads((withdrawn / "revision.json").read_bytes())
+        seed, manifest, episodes = self.compare(withdrawn)
+        self.assertEqual([4, 4], [e["post"] for e in seed["episodeMentions"]])
+        self.assertEqual((1, 7), (manifest["addedListings"], len(episodes)))
+        self.assertTrue(episodes[0]["title"].startswith("Episode from "))
+
+    def test_apple_episode_identifier_is_show_specific_and_never_a_route_parameter(self):
+        show = {"id": "123", "feed": "https://example.org/podcast"}
+        page = "https://podcasts.apple.com/us/podcast/id123?i=456"
+        self.assertTrue(publisher_url(page, show))
+        self.assertFalse(publisher_url(page.replace("123", "321"), show))
+        self.assertFalse(publisher_url(page + "&token=private", show))
+        self.assertFalse(public_url(page))
+        self.assertFalse(publisher_url("https://example.org/lost.mp3", show))
+
+    def test_invalid_reviews_and_facts(self):
+        for key, replacements in {
+            "ledger": [(b"2,44,57", b"2,44,500"), (b",atlas,name", b",other,name"),
+                       (b",reply,2,", b",reply,4,"), (b",reply,2,", b",reply,,"),
+                       (b"The guest appeared twice.", b""), (b",approved,", b",candidate,"),
+                       (b",confirmed,,", b",possible,Uncertain,"),
+                       (b"Lights at the harbor", b"Contradiction"), (b"approved", b"yes"),
+                       (b"https://example.org", b"https://user@example.org"),
+                       (self.revision["sourceSHA256"].encode(), b"0" * 64)],
+            "facts": [(b"old.mp3", b"old.mp3?token=x"), (b"atlas/old\"", b"atlas/changed\""),
+                      (b"atlas.rss", b"other.rss"), (b'"showID":"atlas"', b'"showID":"port"'),
+                      (b'"publisher":"https://example.org/port/lost"',
+                       b'"publisher":"https://example.org/port/lost","audioURL":"https://example.org/lost.mp3"')]
+        }.items():
+            for old, new in replacements:
+                with self.subTest(old=old, new=new):
+                    self.assertIn(old, self.inputs[key])
+                    with self.assertRaises(ValueError):
+                        self.generate(**{key: self.inputs[key].replace(old, new, 1)})
+        with self.assertRaises(ValueError):
+            self.generate(facts=self.inputs["facts"] * 2)
+
+    def test_hypothetical_preview_rebinds_both_ledgers_without_releasing_them(self):
+        inputs = dict(self.inputs)
+        inputs["review"] = inputs["review"].replace(b",approved,", b",candidate,")
+        held = inputs["ledger"].replace(b",candidate,Unresolved", b",quarantine,Unresolved")
+        inputs["ledger"] = held.replace(b",approved,", b",candidate,")
+        with self.assertRaisesRegex(ValueError, "reviewSHA256"):
+            build(**inputs, revision=self.revision, preview=True)
+        revision = dict(self.revision, reviewSHA256=sha256(inputs["review"]).hexdigest(),
+                        episodeReviewSHA256=sha256(inputs["ledger"]).hexdigest())
+        with self.assertRaisesRegex(ValueError, "publisher evidence"):
+            build(**inputs, revision=revision)
+        files = build(**inputs, revision=revision, preview=True)
+        self.assertEqual(files, build(**inputs, revision=revision, preview=True))
+        manifest = json.loads(files["manifest.json"])
+        for name in ("reviewSHA256", "episodeReviewSHA256"):
+            self.assertEqual(manifest["preview"][name], revision[name])
+            self.assertNotEqual(manifest[name], revision[name])
+        self.assertEqual(6, manifest["releasedAssociations"])
+        self.assertEqual(2, manifest["releasedMentions"])
+
+    def test_revision_and_approval_cover_exact_pair(self):
+        for name in ("episodeReviewSHA256", "episodeFactsSHA256", "frozenSHA256"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                build(**self.inputs, revision={**self.revision, name: "0" * 64})
+        before = self.generate()
+        after = self.generate(ledger=self.inputs["ledger"].replace(
+            b"possible,The guest appeared twice.,", b"confirmed,,", 1))
+        self.assertEqual(before["StarterCatalog.json"], after["StarterCatalog.json"])
+        self.assertNotEqual(json.loads(before["seed.json"])["revision"], json.loads(after["seed.json"])["revision"])
+        self.assertNotIn(b"Approved", after["StarterManifest.json"])
+        with TemporaryDirectory() as temp:
+            output = Path(temp) / "release"
+            command = [sys.executable, "-B", Path(__file__).with_name("build.py"),
+                       self.directory / "tree.json", self.directory, output,
+                       "--catalog", self.directory / "catalog.json", "--frozen", self.directory / "Frozen.jsonl",
+                       "--release"]
+            failed = subprocess.run(command + [sha256(after["manifest.json"]).hexdigest()], capture_output=True)
+            self.assertIn(b"Approved manifest digest mismatch", failed.stderr)
+            self.assertFalse(output.exists())
+            subprocess.run(command + [sha256(before["manifest.json"]).hexdigest()], capture_output=True, check=True)
+            self.assertEqual(before, {f.name: f.read_bytes() for f in output.iterdir()})
 
 
 class AuditTests(unittest.TestCase):

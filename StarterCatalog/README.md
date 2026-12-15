@@ -35,7 +35,7 @@ The approved catalog has 897 listings for 300 of 318 active shows and uses
 | [StarterManifest.json](StarterManifest.json) | SHA-256 of the catalog, frozen extract and exact seed bytes, size, coverage and per-show inventory. Check each feed and its `commentID` against the [discussion](https://news.ycombinator.com/item?id=50876124). |
 | [Sample](Sample/) | Project-authored parser and importer fixture for tests only. Its two catalog IDs and example.org URLs exercise the same format independently of the release. |
 
-Use only the generated labels. No permission is assumed for publisher titles,
+For the December files use only the generated labels. No permission is assumed for publisher titles,
 summaries, transcripts, thumbnails or audio. None are included. Use the app's
 existing cover placeholders. Retain neither raw feed XML nor private links in a
 distribution. The public URLs may redirect through publisher analytics services.
@@ -56,7 +56,7 @@ later repeats of the same show-scoped identity.
 For each refresh, review the captured hashes, source mappings, exclusions,
 URL parameters and distribution scope. Withhold disputed entries, regenerate
 and record the reviewer, date, approved digests and exceptions. Only after
-approval, pin the reviewed pending manifest in [the generator](../scripts/starter-catalog),
+approval, pin the reviewed pending manifest in [the legacy generator](../scripts/starter/catalog.py),
 regenerate and update the Release checksums. Keep the fixture exclusions.
 Compare the packaged files to the approved bytes. A changed capture does
 not inherit approval.
@@ -105,3 +105,47 @@ Inspect the three generated files and exceptions before copying
 `Frozen.jsonl`, `StarterCatalog.json` and `StarterManifest.json` into this
 review directory. Repeat offline verification and independent review for every
 refresh. Never promote the test fixture or the private capture.
+
+## Reviewed episode targets
+
+The existing approval covers the December files only. For a new D1, D2 and
+L1 pair, follow [the paired review procedure](../Data/Discussion/README.md#paired-episode-review).
+Use the same catalog for extraction and generation. `RAW` contains the
+private XML and `capture.json` from the capture step, `REV` contains the new
+review inputs and `OUT` is a fresh detached staging directory.
+
+Inspect the publisher GUID or, when absent, the absolute audio URL in the
+private capture. Record the exact show-scoped FeedClient ID in each approved
+`listed` decision. The extractor checks the catalog, ledger and XML hashes
+and finds the ID in the full parser output, including items after the first
+three. Titles never establish a match. An unavailable decision retains
+publisher provenance and an optional date. The public fact excludes its
+audio URL and ID. Check disputed entries and unsafe routes before freezing.
+For Apple Podcasts episode pages use the exact public form
+`https://podcasts.apple.com/us/podcast/id123?i=456` with the matching numeric
+show ID and episode number. The `i` parameter remains excluded on audio URLs.
+
+```sh
+scripts/starter-catalog targets "$REV" --raw "$RAW" --review "$REV"
+shasum -a 256 "$REV/episode-facts.jsonl"
+```
+
+Review and pin that digest before [building the pair twice](../Data/Discussion/README.md#detached-rebuild-and-approval).
+The ordinary `Frozen.jsonl` stays unchanged. For each approved association
+the generator reuses a matching listing or appends the missing ID in sorted
+order. Both groups use independently written labels with blank summaries.
+The format 1 starter stays within 512 KiB. Generator version 2 adds review
+and fact digests and `addedListings` to the manifest. Its final
+`addedListings` entries are the additions. Per-show counts cover the union.
+The manifest makes no distribution decision.
+
+To exercise the same commands offline with [synthetic inputs](../scripts/discussion/fixture/episodes/),
+use an empty `OUT`. This check needs no real capture or approval.
+
+```sh
+fixture=scripts/discussion/fixture/episodes
+scripts/starter-catalog targets "$OUT/extract" --raw "$fixture/raw" --review "$fixture" --catalog "$fixture/catalog.json"
+cmp "$fixture/episode-facts.jsonl" "$OUT/extract/episode-facts.jsonl"
+python3 -B scripts/discussion/build.py "$fixture/tree.json" "$fixture" "$OUT/pair" --catalog "$fixture/catalog.json" --frozen "$fixture/Frozen.jsonl"
+diff -ru "$fixture/expected" "$OUT/pair"
+```

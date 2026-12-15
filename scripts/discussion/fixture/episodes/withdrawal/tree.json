@@ -1,0 +1,35 @@
+{
+  "author": "fixture-user-50876124",
+  "children": [
+    {
+      "author": "fixture-user-2",
+      "children": [
+        {
+          "author": "fixture-user-3",
+          "children": [],
+          "id": 3,
+          "parent_id": 2,
+          "text": "Did you mean the guest?",
+          "type": "comment"
+        }
+      ],
+      "deleted": true,
+      "id": 2,
+      "parent_id": 50876124,
+      "text": "Atlas mentions Harbor lights &amp; First ferry. Harbor lights again.",
+      "type": "comment"
+    },
+    {
+      "author": "fixture-user-4",
+      "children": [],
+      "id": 4,
+      "parent_id": 50876124,
+      "text": "Port featured Lost reel and Harbor lights.",
+      "type": "comment"
+    }
+  ],
+  "id": 50876124,
+  "parent_id": null,
+  "text": "Best ferry? 🎙",
+  "type": "story"
+}

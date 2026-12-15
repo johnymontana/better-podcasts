@@ -1,0 +1,20 @@
+[
+  {
+    "artwork": "https://example.org/art.jpg",
+    "author": "Fixture",
+    "category": "Travel",
+    "commentID": 2,
+    "feed": "https://example.org/atlas.rss",
+    "id": "atlas",
+    "title": "Atlas"
+  },
+  {
+    "artwork": "https://example.org/art.jpg",
+    "author": "Fixture",
+    "category": "Travel",
+    "commentID": 4,
+    "feed": "https://example.org/port.rss",
+    "id": "port",
+    "title": "Port"
+  }
+]

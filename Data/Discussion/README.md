@@ -118,3 +118,103 @@ revision. An absent author is null and cannot support an edge. Discard withdrawn
 rows and contexts on each rebuild. Deleted and unavailable items retain their
 positions without text, authors or edges. Replace the entire prior seed and
 purge retired evidence and derived search data when integrating it in the app.
+
+## Paired episode review
+
+[ADR-0031](../../Docs/adr/0031-reviewed-episode-evidence.md) covers D2 source
+review. [ADR-0032](../../Docs/adr/0032-mentioned-episode-listings.md) covers
+D1 browsing and L1 queuing. The December approval remains limited to the
+original files. With no episode ledger, the original build stays byte-identical.
+
+Set `ARCHIVE` to the private HN tree, `REV` to a new review directory,
+`RAW` to a private feed capture directory and `OUT` to a fresh staging
+directory. Keep raw files outside the repository. Set `FROZEN` to
+`StarterCatalog/Frozen.jsonl` for the usual selection. Run from the repository
+root with Python 3.10+ and Xcode 26 for the [feed extraction](../../StarterCatalog/README.md#reviewed-episode-targets).
+
+1. Use the same source bytes for both reviews. Keep the show review above,
+   including its exclusions. Review the story, all replies and every earlier
+   flagged span. Record coverage, exclusions and any changes to the original
+   evidence. Write `episode-review.csv` with the exact [sample header](../../scripts/discussion/fixture/episodes/episode-review.csv).
+   Use the same character offsets as the show review and a distinct candidate
+   key for each possibility within a span. Specify the direct parent for
+   dependent replies. A missing, deleted or unattributed source cannot support
+   a link. A dependent link also requires the parent's approved show mention.
+2. Check the active show, publisher's episode page, identity and permission
+   to distribute the facts and label. Mark unresolved leads `candidate` or
+   `quarantine`. Only `approved` rows may appear in the candidate. Use
+   `confirmed` for an unambiguous match or `possible` with a short reviewed
+   explanation. Keep review reasons out of the seed. Use plain text up to 240 characters for
+   each label and explanation, with no links or markup. Credit no extra show
+   votes. For `unavailable` give the exclusion in `reason` and retain any known
+   ID only in review. A source-only entry needs its own public publisher page.
+3. Start `revision.json` with the four legacy fields. Add `episodeReviewSHA256`
+   for the episode ledger and `frozenSHA256` for the ordinary extract. Freeze
+   the additional targets, check them independently and add `episodeFactsSHA256`
+   for the resulting file. See the [complete pins](../../scripts/discussion/fixture/episodes/revision.json).
+
+```sh
+shasum -a 256 "$ARCHIVE" BetterPodcasts/Resources/Catalog.json "$REV/review.csv" "$REV/episode-review.csv" "$FROZEN"
+scripts/starter-catalog targets "$REV" --raw "$RAW" --review "$REV"
+shasum -a 256 "$REV/episode-facts.jsonl"
+```
+
+### Hypothetical preview
+
+Use `--preview` only with a fully inspected candidate set. In both ledgers,
+mark every unresolved or excluded row `quarantine`. Supply the independently
+checked facts for the proposed targets and pin all seven revision fields,
+including the exact candidate ledgers. This command checks the original hashes
+and simulates accepting every `candidate` in memory. It never edits the review.
+The manifest's `preview` field identifies hypothetical output and retains
+the original ledger digests. The revision binds the projected ledgers.
+Never distribute this output or use its digest for approval.
+
+```sh
+python3 -B scripts/discussion/build.py "$ARCHIVE" "$REV" "$OUT/preview" --frozen "$FROZEN" --preview
+python3 -B scripts/discussion/build.py "$ARCHIVE" "$REV" "$OUT/repeat" --frozen "$FROZEN" --preview
+diff -ru "$OUT/preview" "$OUT/repeat"
+```
+
+Before seeking distribution approval, finish the individual reviews, freeze
+the final eligible targets and update the pins. Build without `--preview`.
+The release command rejects the preview digest.
+
+### Detached rebuild and approval
+
+With those seven fields pinned, build twice offline. The paired builder
+requires empty output directories. The private HN tree is required for
+rechecking positions. The frozen extracts replace the private XML at this step.
+
+```sh
+python3 -B scripts/discussion/build.py "$ARCHIVE" "$REV" "$OUT/first" --frozen "$FROZEN"
+python3 -B scripts/discussion/build.py "$ARCHIVE" "$REV" "$OUT/second" --frozen "$FROZEN"
+diff -ru "$OUT/first" "$OUT/second"
+shasum -a 256 "$OUT/first/manifest.json"
+python3 -B scripts/discussion/test_snapshot.py
+scripts/starter-catalog verify
+```
+
+Inspect `episodeSpans` across all statuses, `releasedAssociations` after
+collapsing repeated post/target pairs, `byCertainty`, `uniqueTargets` and
+`addedListings`. Verify every release row and exclusion. The discussion
+manifest binds the input hashes, parser and generator versions, starter
+manifest, both seeds and exceptions. Changing only certainty changes the
+revision even if the starter bytes stay identical.
+
+Have a maintainer record fresh approval of these exact files and the
+manifest digest. Set `APPROVED_MANIFEST_SHA256` from that separate decision.
+Never derive approval from a local build or a ledger status. Only after approval,
+stage a byte-identical copy for promotion.
+
+```sh
+python3 -B scripts/discussion/build.py "$ARCHIVE" "$REV" "$OUT/release" --frozen "$FROZEN" --release "$APPROVED_MANIFEST_SHA256"
+diff -ru "$OUT/first" "$OUT/release"
+```
+
+A mismatch stops staging before writing files. Neither command edits the
+active bundle, [release pins](../CatalogRelease.sha256) or approval record.
+Promote the reviewed starter files, discussion revision and release pins
+together in a separately reviewed change. Keep the old audit reproducible.
+The [synthetic pair](../../scripts/discussion/fixture/episodes/) and its
+withdrawal case stay outside Release.
