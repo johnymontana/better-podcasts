@@ -59,7 +59,7 @@ The horizon, sailboat and palm fronds set the scene. Keep detailed illustrations
 | Coral | `coral` | `#C5452D` | `#FF9376` | Warm emphasis |
 | Sunset | `sun` | `#FFBD60` | `#FFD38C` | Decorative highlights |
 
-Primary action capsules keep white labels on deep teal `#006861` in both appearances. [Theme.swift](Sources/Theme.swift) owns the palette and the illustrated coastline.
+Primary action capsules keep white labels on deep teal `#006861` in both appearances. [Theme.swift](Sources/Theme.swift) owns the palette. Both targets draw the [illustrated coastline](../Shared/CoastArt.swift) from the same paths.
 
 **Typography.** Use bold New York via `Font.beach` for the editorial hierarchy. Use San Francisco text styles for controls, episode descriptions and long transcripts. Give changing timestamps monospaced digits so the layout stays steady. Check wrapping and spoken labels at larger Dynamic Type sizes using Apple's [typography](https://developer.apple.com/design/human-interface-guidelines/typography) and [accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) guidance.
 
@@ -69,4 +69,4 @@ Primary action capsules keep white labels on deep teal `#006861` in both appeara
 
 The 12 shows and cover images come from the [curated catalog](../BetterPodcasts/Resources/Catalog.json). Source summaries paraphrase the [Ask HN discussion](https://news.ycombinator.com/item?id=50876124). Episode listings, guest appearances, transcripts and answers are illustrative. Review artwork rights before distribution.
 
-[Demo.swift](Sources/Demo.swift) keeps state in memory. Relaunch to reset it. Playback advances a simulated clock without audio. Transfers, transcription, search and answers use fixtures. The prototype never opens the production Relate database. The [implementation plan](../Docs/OfflineDiscovery.md) covers real media, persistence, local inference and offline verification.
+[Demo.swift](Sources/Demo.swift) keeps state in memory. Relaunch to reset it. Playback advances a simulated clock without audio. Transfers, transcription, search and answers use fixtures. The prototype never opens the production Relate database. See the [production architecture](../README.md#architecture), [player guide](../Docs/PlayerGuide.md) and [device checks](../Docs/Delivery.md#evidence-and-sign-off) for real media, persistence and local inference.

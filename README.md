@@ -1,16 +1,16 @@
 # Better Podcasts
 
-A SwiftUI podcast player for iPhone and iPad, built around [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Browse 324 shows from the original post and its replies, then open a show to read the recommendation or play its current public feed.
+A native SwiftUI podcast player for iPhone and iPad, built around one conversation, [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Every show traces to the original post or a reply. Follow a recommendation back to its source, build a playlist and take it offline.
 
-<p>
-  <img src="Docs/Browse.png" width="30%" alt="Browse, showing the Ask HN spotlight and topic filters">
-  <img src="Docs/Episodes.png" width="30%" alt="Acquired episode list with playback and download controls">
-  <img src="Docs/Player.png" width="30%" alt="Now Playing with elapsed time and audio controls">
+<p align="center">
+  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Discover with the Ask HN collection, topic picker and dated starter listings"></a>
+  <a href="Docs/Screenshots/Acquired.png"><img src="Docs/Screenshots/Acquired.png" width="31%" alt="Acquired with the publisher feed, follow control and discussion link"></a>
+  <a href="Docs/Screenshots/Player.png"><img src="Docs/Screenshots/Player.png" width="31%" alt="Now Playing with Acquired artwork, progress and transport controls"></a>
 </p>
 
-## Design prototype
+**Discover → Acquired → LEGO.** Browse the curated collection, open a publisher feed and start playback. Tap the mini player to change speed, set a sleep timer or edit Up Next.
 
-Explore the [Postcard mockup](DesignSpike/README.md), [listener stories](DesignSpike/UserStories.md) and [screen gallery](DesignSpike/Previews/). Open [BetterPodcastsDesign.xcodeproj](DesignSpike/BetterPodcastsDesign.xcodeproj) to try the planned flows with sample data. The prototype runs separately from the player.
+[Run the app](#run) · [Player guide](Docs/PlayerGuide.md) · [Architecture](#architecture) · [Relate](#relate) · [Device checks](Docs/Delivery.md#evidence-and-sign-off)
 
 ## Run
 
@@ -20,39 +20,92 @@ Explore the [Postcard mockup](DesignSpike/README.md), [listener stories](DesignS
 
 The project and shared scheme are included. If you change the target structure, edit `project.yml` and regenerate with `xcodegen generate`.
 
-## Listen
+## Offline discussion
 
-- **Browse** filters by topic and searches titles and creators. Use the sliders button to switch layouts or sort by title. Open a show to search episodes, filter unplayed items, change the order, or pull to refresh.
-- **Library** holds followed shows, saved episodes, history, and Up Next. Tap the ellipsis on an episode to save it, mark it played, or choose **Play Next** or **Play Last**.
-- **Playlists** lets you create, rename, reorder, shuffle, and delete lists. On an episode, use **Add to Playlist** to select a list or make one. Playing a list replaces Up Next with the remaining episodes. Use **Edit** to change the order or remove entries.
-- **Downloads** shows transfers and offline episodes. Tap the down arrow on an episode to start a transfer. Tap the progress circle to cancel, or the checkmark to remove a completed file.
-- Tap the mini player for scrubbing, 15-second rewind, 30-second skip, playback speed, AirPlay, the sleep timer, and the queue. The app restores the last unfinished episode paused.
+Open **Acquired** in Discover, scroll to **Also recommended** and tap **See who recommended both** under **Dan Carlin’s Hardcore History**. Two people recommended both shows. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
 
-## Data and storage
+<p align="center">
+  <a href="Docs/Screenshots/Recommendations.png"><img src="Docs/Screenshots/Recommendations.png" width="31%" alt="Two contributors recommended Acquired and Hardcore History, with their source item IDs"></a>
+  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with a parent, a reply and two positive mentions"></a>
+  <a href="Docs/Screenshots/Search.png"><img src="Docs/Screenshots/Search.png" width="31%" alt="Local results for Nvidia in Acquired episodes, marked Listing only"></a>
+</p>
 
-[Catalog.json](BetterPodcasts/Resources/Catalog.json) is a curated snapshot of the December 14, 2026 discussion, including nested replies. Each record has a stable ID, display title, creator, manually assigned topic, artwork URL, feed URL, and a Hacker News post or comment ID. Public feeds and artwork were resolved using the Apple podcast directory and publisher sites. The featured order is editorial. The app has no open directory search or arbitrary feed import.
+**Shared recommendations · Source thread · Local search.** The [December 14 snapshot](Data/Discussion/2026-12-14/Review.md) preserves 455 thread positions, 357 contributor IDs and 518 reviewed show links. Only the 261 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
 
-The catalog omits ambiguous titles, video-only channels and shows without a verified public audio feed. Some publishers limit their free archives or use one feed for multiple seasons. New discussion comments require an updated catalog. New episodes come directly from publishers when a show opens. The first fetch of audio, episode listings and cover art needs connectivity. Previously downloaded episodes remain playable offline.
+To try the search above, refresh Acquired while connected. Switch to Offline mode and search for **Nvidia**. Cached titles and notes remain searchable. **Listing only** means the episode still needs audio.
 
-[LibraryStore.swift](BetterPodcasts/Model/LibraryStore.swift) uses the native Relate Swift package. The database lives in Application Support at `BetterPodcasts.rl`. A catalog hash controls upserts. Podcast nodes publish episode nodes, ordered playlist relationships reference those episodes, and a player node retains the current episode ID and speed. A reserved playlist stores the queue. The app commits edits transactionally and saves listening progress periodically, on seek, pause, episode changes and backgrounding.
+## Take a playlist offline
 
-The app uses AVPlayer and the system media controls for playback. A background URLSession saves audio files under Application Support/Downloads, excluded from backups. The library reconciles download state against those files on startup. The artwork cache is disposable. No app account, server, or database service is required.
+1. Open **Library → New Playlist**. Add episodes in listening order, or choose **Build a mix** to fit existing downloads into 30–180 minutes at your playback speed.
+2. Open **Offline → Prepare for a trip**, choose the playlist and confirm the downloads. Before disconnecting, check that the count for this playlist shows every item ready, as in **24 of 24 ready** below.
+3. Turn on **Offline mode**. Wait for **Network activity is paused**, then try **Search → On this device**. You can combine a topic, a seed show and an unfinished filter.
 
-## Tests
+<p align="center">
+  <a href="Docs/Screenshots/Filters.png"><img src="Docs/Screenshots/Filters.png" width="31%" alt="Search filtered to playable, unfinished History episodes recommended alongside Acquired"></a>
+  <a href="Docs/Screenshots/Guests.png"><img src="Docs/Screenshots/Guests.png" width="31%" alt="Guest appearances for a test guest across two followed shows"></a>
+  <a href="Docs/Screenshots/Offline.png"><img src="Docs/Screenshots/Offline.png" width="31%" alt="Offline mode showing 24 verified downloads ready for a trip"></a>
+</p>
 
-Use **⌘U** to run the parser, Relate persistence, and navigation tests. The UI tests launch with an isolated library. Set the test environment variable `BP_LIVE_TESTS=1` to include the publisher-dependent tests. With an installed iPhone 17 Pro simulator, run the full suite from the project directory using
+**Filtered search · Shared guest credits · Trip readiness.** These three screens use the production app with isolated test libraries, synthetic credits and short audio clips. The first six screenshots use the reviewed catalog and public publisher data. All were captured in the iOS simulator.
 
-```sh
-TEST_RUNNER_BP_LIVE_TESTS=1 xcodebuild \
-  -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -parallel-testing-enabled NO test
+| Available on the device | When a connection helps |
+| --- | --- |
+| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 897 dated listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
+| Follow shows, edit playlists, inspect recommendations and search indexed text. | Fetch artwork and publisher transcripts. Read the original posts on Hacker News. |
+| Play verified downloads, resume a queue and read saved transcripts. | Stream or download audio. The app ships without recordings. |
+
+See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcript timing and optional on-device features. No account or hosted database is required.
+
+## Architecture
+
+[![SwiftUI sends actions to AppModel, which coordinates repositories, on-device frameworks and media services. The app bundle seeds Relate. NetworkPolicy controls publisher access.](Docs/Diagrams/Architecture.svg)](Docs/Diagrams/Architecture.svg)
+
+- **UI and state.** The [SwiftUI views](BetterPodcasts/Views/) share one [AppModel](BetterPodcasts/Model/AppModel.swift) on the main actor. [AppServices](BetterPodcasts/Services/AppServices.swift) selects the library, media directories and device capabilities before requests start.
+- **Read locally, then refresh.** [EpisodeRepository](BetterPodcasts/Model/EpisodeRepository.swift) pages through local listings. [FeedRefresh](BetterPodcasts/Model/FeedRefresh.swift) checks the publisher when a show opens and keeps the last usable list on failure. [NetworkPolicy](BetterPodcasts/Services/NetworkPolicy.swift) blocks new requests and tracks work that must stop in Offline mode.
+- **Playback and files.** [Playback](BetterPodcasts/Services/Playback.swift) drives AVPlayer and system controls. [Downloads](BetterPodcasts/Services/Downloads.swift) uses a background URLSession. Audio, pinned artwork and saved transcripts live in separate directories under Application Support. The app checks the file before advertising local playback.
+- **Device capabilities.** Search, mixes and playback work without a model. On eligible iOS 26+ devices, listeners can opt into [Foundation Models](BetterPodcasts/Services/LocalModel.swift) to select a local excerpt. [Speech transcription](Docs/PlayerGuide.md#on-device-transcription-evaluation) and semantic ranking have separate Debug evaluations. [Hardware reviews](Docs/Delivery.md#evidence-and-sign-off) remain open.
+
+## Relate
+
+[Relate 1.6.0](https://github.com/relatedb/relate/releases/tag/v1.6.0) runs inside the app. [LibraryStore](BetterPodcasts/Model/LibraryStore.swift) opens `BetterPodcasts.rl` in Application Support. The same graph connects the discussion, publisher data and listening history, so a query can follow a recommendation to an episode in your own queue.
+
+[![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credited people and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
+
+**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. The dashed relationships require episode-specific evidence. The December snapshot has no verified episode links, so episode details point to the show’s source. The three circles below the divider are records the app reads by property.
+
+### Which other shows did the same people recommend?
+
+This shorter version of the [recommendation query](BetterPodcasts/Model/DiscussionRepository.swift) returns counts. Bind `$showID` to the string `"1050462261"` for Acquired. The production query also collects the source post IDs for **See who recommended both**.
+
+```cypher
+MATCH (s:Player), (seed:Podcast {id: $showID})<-[:MENTIONS {stance: 'positive'}]-
+      (a:Post)<-[:WROTE]-(u:HNUser)
+WHERE seed.catalog = s.catalog AND a.revision = s.discussion
+WITH DISTINCT u, seed, s
+MATCH (u)-[:WROTE]->(b:Post)-[:MENTIONS {stance: 'positive'}]->(p:Podcast)
+WHERE p.catalog = s.catalog AND b.revision = s.discussion AND p.id <> seed.id
+RETURN p.id AS id, p.title AS title, count(DISTINCT u) AS supporters
+ORDER BY supporters DESC, id
+LIMIT 10
 ```
 
-The live tests use muted playback. They check a short download from The History of Rome and a playlist created from Acquired, including an app relaunch. Physical-device verification is still recommended for lock-screen controls, interruptions and background transfers.
+The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts a contributor once even if they repeat a recommendation. The active catalog and discussion revisions keep withdrawn sources out of the result. With the bundled data, **Dan Carlin’s Hardcore History** has two supporters. **Syntax**, **Lex Fridman Podcast** and **Tatort Kunst** each have one.
 
-## Contributing
+### Library, discovery and search
 
-The [implementation guide](Docs/Delivery.md) maps the six [GitHub milestones](https://github.com/johnymontana/better-podcasts/milestones) to their issues, design targets and release checks.
+| Listener action | What Relate does |
+| --- | --- |
+| Save, queue and resume | [FeedClient](BetterPodcasts/Services/FeedClient.swift) hashes the show ID with the publisher GUID or audio URL. [LibraryStore](BetterPodcasts/Model/LibraryStore.swift) binds Swift values through typed Cypher interpolation and commits related edits in one `db.write`. The `queue` playlist uses `CONTAINS.ordinal`. Progress belongs to the episode and the player retains the current ID and speed. |
+| Explore topics and guests | [Topic queries](BetterPodcasts/Model/Topics.swift) prefer an episode’s reviewed category and fall back to the show’s category. [Guest queries](BetterPodcasts/Model/GuestCredits.swift) follow `FEATURES` to a person with an explicit credit and stable identity across followed shows. |
+| Search offline | [Full-text indexes](BetterPodcasts/Model/SearchRepository.swift) cover shows, episode titles and notes, searchable passages and approved mention text. This snapshot contains no comment excerpts. [IndexJob](BetterPodcasts/Model/IndexJob.swift) records a stage and cursor so interrupted work can resume. |
+| Evaluate semantic search | The [Debug experiment](BetterPodcasts/Model/HybridSearch.swift) combines keyword, graph and vector rankings. [EnglishVector](BetterPodcasts/Model/EmbeddingIndex.swift) stores a vector keyed by passage ID or by `topic:<id>` for a reviewed topic. Relate searches a 512-dimensional cosine index. The default player uses keyword and graph results. See the [device comparison](Docs/RankingEvaluation.md). |
 
-Start with [AGENTS.md](AGENTS.md) for engineering practices. Read the [architecture decisions](Docs/adr/) on GitHub or [query the Markdown vault](Docs/adr-vault.md) locally with Relate. Run `python3 scripts/check_adrs.py` after changing a decision or the vault schema. The [offline discovery plan](Docs/OfflineDiscovery.md) describes proposed work.
+Relate also reads the repository’s [Markdown decision vault](Docs/adr-vault.md) from the command line. The vault stays outside the app and contains no listener data.
+
+## Tests and contributing
+
+Use **⌘U** in the production scheme. The [default checks](Docs/CI.md) use isolated libraries, local feeds and silent audio. [Live publisher checks](Docs/CI.md#live-publishers) are opt-in. Start physical testing with the [flight run sheet](Docs/FlightTest.md#physical-run-sheet).
+
+- [Engineering practices](AGENTS.md) and [delivery guide](Docs/Delivery.md) map the six milestones to implementation and release checks.
+- [Postcard mockup](DesignSpike/README.md) and [listener stories](DesignSpike/UserStories.md) describe the design target. Run the separate [design project](DesignSpike/BetterPodcastsDesign.xcodeproj) for simulated journeys.
+- [Architecture decisions](Docs/adr/) record the accepted contracts. The [original offline discovery plan](Docs/OfflineDiscovery.md) preserves the research that informed them.

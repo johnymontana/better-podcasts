@@ -3,7 +3,9 @@
 The [Better Podcasts decision log](adr/) is ordinary Markdown. Each file is one
 decision and one `:adr` node. [The committed ontology](ontology.yaml) gives
 Relate the filename key, indexes and relationship types. Git carries the history.
-The app's listening library is a separate database.
+The app's [listening library](adr/0003-on-device-library.md) uses a separate
+Relate database, `BetterPodcasts.rl`. Keep vault queries on `Docs` and use
+temporary stores for app tests.
 
 ## Find a decision
 
@@ -14,6 +16,10 @@ open `Docs` for writing with Relate. Change the files with a text editor and
 query again. If the CLI is missing, read the Markdown until it is available.
 
 ```sh
+# Check technical decision status across the vault.
+relate --load Docs --mode table \
+  'MATCH (a:adr) RETURN a.status AS status, count(a) AS decisions ORDER BY status'
+
 # Find the current contract in an area.
 relate --load Docs --mode table --param 'area="library"' --param 'state="accepted"' \
   'MATCH (a:adr) WHERE a.area = $area AND a.status = $state
@@ -115,11 +121,17 @@ REFERENCES:
 
 ## Review and replace
 
+ADRs 0001–0030 are accepted. The [implementation review](https://github.com/johnymontana/better-podcasts/pull/43)
+and [acceptance change](https://github.com/johnymontana/better-podcasts/commit/1e61ba776022f66a803d4a0660fc755a828ee630)
+record technical agreement on 0004–0030. For example, [ADR-0028](adr/0028-local-speech.md)
+accepts a Debug evaluation while individual and bulk speech stay off for release.
+Record device evidence and approval in the [release reviews](Delivery.md#evidence-and-sign-off).
+
 - **Proposed** (`proposed`) is open for discussion. It can land as documentation
   ahead of implementation. Cite a possible predecessor via `REFERENCES` only.
-- **Accepted** (`accepted`) records an agreed decision. Agreement may come from a
-  direct project decision or review of the implementation change. A governing
-  ADR must be accepted when its code merges. Preserve its original reasoning.
+- **Accepted** (`accepted`) records an agreed decision. Cite the direct project
+  decision or implementation review in the PR. Update the status before or
+  alongside the implementation merge. Preserve the original reasoning.
 - **Superseded** (`superseded`) preserves history. On acceptance of a replacement,
   retain its `REFERENCES` entry and add a `SUPERSEDES` block with the same
   predecessor target. The arrow points from new to old. In the old file change

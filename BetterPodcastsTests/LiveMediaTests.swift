@@ -1,3 +1,4 @@
+#if DEBUG
 import AVFoundation
 import XCTest
 @testable import BetterPodcasts
@@ -9,10 +10,20 @@ final class LiveMediaTests: XCTestCase {
                           "Set BP_LIVE_TESTS=1 to fetch a real feed and play muted audio.")
 
         let catalog = try XCTUnwrap(Bundle.main.url(forResource: "Catalog", withExtension: "json"))
-        let shows = try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: catalog))
+        let catalogData = try Data(contentsOf: catalog)
+        let shows = try JSONDecoder().decode([Podcast].self, from: catalogData)
         let show = try XCTUnwrap(shows.first { $0.id == "261654474" }) // The History of Rome
-        let feed = try await FeedClient().episodes(for: show)
-        let clip = try XCTUnwrap(feed.first { $0.title == "Revolutions Launch" })
+        let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "live"])
+        let feed: [Episode]
+        do {
+            if ProcessInfo.processInfo.environment["BP_FAIL_PUBLISHER"] == "1" {
+                throw URLError(.cannotConnectToHost)
+            }
+            feed = try await FeedClient(fixtures: services.fixtures).episodes(for: show)
+        } catch {
+            return XCTFail("Publisher unavailable or feed changed (The History of Rome)")
+        }
+        let clip = try XCTUnwrap(feed.first { $0.title == "Revolutions Launch" }, "Publisher removed the test clip")
         XCTAssertEqual(clip.showID, show.id)
         XCTAssertEqual(clip.audioURL.scheme, "https")
         XCTAssertTrue((10...60).contains(clip.duration))
@@ -21,21 +32,10 @@ final class LiveMediaTests: XCTestCase {
         let episode = Episode(id: UUID().uuidString, showID: show.id, title: clip.title,
                               summary: clip.summary, audioURL: clip.audioURL,
                               published: clip.published, duration: clip.duration)
-        let downloads = Downloads.shared
-        let launch = ContinuousClock.now + .seconds(10)
-        while downloads.onChange == nil, ContinuousClock.now < launch {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        let originalChange = try XCTUnwrap(downloads.onChange, "The host app did not finish loading.")
-        downloads.onChange = { changed, saved in
-            if changed.id != episode.id { originalChange(changed, saved) }
-        }
-        defer {
-            downloads.remove(episode)
-            downloads.onChange = originalChange
-            XCTAssertNil(downloads.localURL(for: episode))
-        }
+        let (_, downloads) = try await openDownloads(services, catalog: catalogData)
+        downloads.setTransfersAllowed(true)
         downloads.start(episode)
+        await downloads.waitForIdle()
         let deadline = ContinuousClock.now + .seconds(90)
         while downloads.progress(for: episode) != nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
@@ -46,7 +46,7 @@ final class LiveMediaTests: XCTestCase {
 
         let player = AVPlayer()
         player.isMuted = true
-        let playback = Playback(player: player)
+        let playback = Playback(player: player, services: services)
         defer { if playback.isPlaying { playback.pause() } }
         var savedPosition: Double?
         playback.onProgress = { _, position, _ in savedPosition = position }
@@ -55,6 +55,7 @@ final class LiveMediaTests: XCTestCase {
         let asset = try XCTUnwrap(player.currentItem?.asset as? AVURLAsset)
         XCTAssertEqual(asset.url.standardizedFileURL, file.standardizedFileURL)
 
+        try await waitForPlayback(playback)
         let ready = ContinuousClock.now + .seconds(15)
         while playback.position < 0.4, playback.isPlaying, ContinuousClock.now < ready {
             try await Task.sleep(for: .milliseconds(100))
@@ -71,5 +72,9 @@ final class LiveMediaTests: XCTestCase {
         XCTAssertFalse(playback.isPlaying)
         XCTAssertEqual(player.rate, 0)
         XCTAssertEqual(savedPosition, playback.position)
+        downloads.remove(episode)
+        await downloads.waitForIdle()
+        XCTAssertNil(downloads.localURL(for: episode))
     }
 }
+#endif

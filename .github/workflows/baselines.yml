@@ -1,0 +1,37 @@
+name: Launch and playback baselines
+
+on:
+  schedule:
+    - cron: '27 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baselines:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        simulator: [iPhone 17, iPad Pro 11-inch (M5)]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      SIMULATOR: ${{ matrix.simulator }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run launch, migration, playback, transcript and offline ranking fixtures
+        env:
+          TEST_RUNNER_BP_RANKING_MATRIX: '1'
+        run: bash scripts/ci/test.sh BetterPodcasts "$RUNNER_TEMP/tests" baseline "$SIMULATOR"
+      - name: Summarize timings without listener data
+        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --ranking > "$RUNNER_TEMP/baselines.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baselines-${{ github.sha }}-${{ matrix.simulator }}
+          path: ${{ runner.temp }}/baselines.json
+          if-no-files-found: error
+          retention-days: 30

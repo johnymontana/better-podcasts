@@ -1,116 +1,128 @@
 # Implementing Better Podcasts
 
-Start with the [current player](../README.md), [engineering rules](../AGENTS.md),
-[Postcard prototype](../DesignSpike/README.md) and [listener stories](../DesignSpike/UserStories.md).
-The [discovery plan](OfflineDiscovery.md) explains the proposed graph, algorithms and experiments.
-The [issues](https://github.com/johnymontana/better-podcasts/issues) define the work.
-Each **Dependencies** list mirrors GitHub’s **Blocked by** relationships.
-Use these links to determine execution order even when a newer issue blocks an older one.
+[PR #43](https://github.com/johnymontana/better-podcasts/pull/43) covers 37 implementation
+issues. The phase map below identifies which issue covers each
+part of the player. **Five [release reviews](#evidence-and-sign-off) remain open.**
+Start with [#18](https://github.com/johnymontana/better-podcasts/issues/18) for the first offline release. [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29) and [#34](https://github.com/johnymontana/better-podcasts/issues/34) each depend on [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+[#42](https://github.com/johnymontana/better-podcasts/issues/42) follows all three decisions, including any decision to hold a feature.
+
+See the [player guide](PlayerGuide.md), [architecture](../README.md#architecture), [engineering rules](../AGENTS.md) and
+[accepted decisions](adr-vault.md). The [original discovery plan](OfflineDiscovery.md)
+preserves the proposal and early experiments.
 
 ## Pick up an issue
 
-1. Choose an unassigned open issue whose blockers have merged. Read its full description,
-   comments, linked stories and milestone. Check for an existing branch or PR before starting.
-   Pick [#1](https://github.com/johnymontana/better-podcasts/issues/1) for a first solo change. [#3](https://github.com/johnymontana/better-podcasts/issues/3), [#4](https://github.com/johnymontana/better-podcasts/issues/4) and [#8](https://github.com/johnymontana/better-podcasts/issues/8) can start alongside it.
-2. Reproduce the starting state on the production scheme. Follow the mock route and note
-   what the current app already does. Check the [decision vault](adr-vault.md) and draft any
-   required ADR before implementation. Reviewers accept the decision before or with the code.
-3. Deliver the smallest testable path in that issue. Include a failing case, implement the
-   path and run the [production checks](../AGENTS.md#build-and-verify). Keep generated files
-   in sync. Verify with a reopened temporary store whenever persistence is involved.
-4. In the PR link the issue, listener stories and governing decisions. Report commands,
-   counts, skipped tests, evidence and remaining risks. For UI include phone and tablet
-   comparisons, large text, dark appearance, VoiceOver and reduced motion. Explain deviations.
-   For a missing device, name the exact outstanding run and its release issue.
-
-For example, to work on [#3](https://github.com/johnymontana/better-podcasts/issues/3), start with a pre-upgrade fixture from the initial schema.
-Capture follows, records, queue order, player and playlists. Propose the migration decision,
-interrupt the migration, reopen and repeat it, then demonstrate identical listening state.
-Leave starter import and page reads to [#5](https://github.com/johnymontana/better-podcasts/issues/5).
+1. Check [open issues](https://github.com/johnymontana/better-podcasts/issues),
+   **Blocked by**, assignments and linked PRs. An open issue may already have code
+   in review. Keep **Dependencies** in sync with GitHub blockers when changing scope.
+2. Read the issue’s **Design reference** and [listener stories](../DesignSpike/UserStories.md).
+   Compare the [Postcard route](../DesignSpike/README.md) with the production scheme.
+   Check the decision vault and propose any new contract before coding.
+3. For a fix, reproduce the failure, add a focused regression test and run the
+   [production checks](../AGENTS.md#build-and-verify). Reopen a temporary store to
+   verify durable state. For a device check, use the run sheet for its release issue.
+4. Link the issue, story IDs and governing ADRs in the PR. Include commands, counts,
+   skips, evidence and remaining risks. For UI, include phone and tablet comparisons,
+   larger text, dark appearance, VoiceOver and Reduce Motion. Explain differences
+   from the mock. Assign missing runs to the appropriate review below.
 
 ## Phase 1
 
-**Keep the old library usable and make the new catalog available immediately.**
+**Local library and Postcard navigation · D1, L1, L2**
 
-- [#1](https://github.com/johnymontana/better-podcasts/issues/1) establishes CI. [#2](https://github.com/johnymontana/better-podcasts/issues/2) isolates the app, unit-test host, files and transfers. The initial
-  suite can load artwork even with the live lane disabled. Claim network isolation only
-  after the negative controls pass.
-- [#3](https://github.com/johnymontana/better-podcasts/issues/3) owns migration and field ownership. [#4](https://github.com/johnymontana/better-podcasts/issues/4) supplies a dated, reviewed episode seed.
-  [#5](https://github.com/johnymontana/better-podcasts/issues/5) integrates both using local pages. [#6](https://github.com/johnymontana/better-podcasts/issues/6) refreshes those pages without losing edits.
-- [#35](https://github.com/johnymontana/better-podcasts/issues/35) takes the production shell from Browse, Library, Playlists and Downloads to Discover,
-  Library, Offline and Search. [#36](https://github.com/johnymontana/better-podcasts/issues/36) owns Discover and details. [#37](https://github.com/johnymontana/better-podcasts/issues/37) owns Library and playlists.
-  Coordinate changes to shared navigation and episode actions. Preserve existing behavior
-  while each screen moves. Samples and simulated services stay in the design target.
-- [#7](https://github.com/johnymontana/better-podcasts/issues/7) measures the integrated local experience. Pass hardware procedures to [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+- [#1](https://github.com/johnymontana/better-podcasts/issues/1) and [#2](https://github.com/johnymontana/better-podcasts/issues/2) cover [CI and service isolation](CI.md#isolated-player-tests).
+  Test every request path, including transcript fetches and external links.
+- [#3](https://github.com/johnymontana/better-podcasts/issues/3) covers [migration and field ownership](adr/0004-library-migration.md).
+  [#4](https://github.com/johnymontana/better-podcasts/issues/4) supplies the [dated starter catalog](../StarterCatalog/README.md).
+  [#5](https://github.com/johnymontana/better-podcasts/issues/5) serves local pages and [#6](https://github.com/johnymontana/better-podcasts/issues/6) refreshes them without losing listener edits.
+- [#35](https://github.com/johnymontana/better-podcasts/issues/35) covers the four-tab shell. [#36](https://github.com/johnymontana/better-podcasts/issues/36) covers Discover and details, [#37](https://github.com/johnymontana/better-podcasts/issues/37) Library
+  and playlists. [#7](https://github.com/johnymontana/better-podcasts/issues/7) measures [launch, upgrades and playback](Baselines.md).
 
 ## Phase 2
 
-**Make a recommendation traceable and searchable without models.**
+**Discussion and local search · D1, D2, D3**
 
-- [#8](https://github.com/johnymontana/better-podcasts/issues/8) captures the discussion and reviews mappings. [#9](https://github.com/johnymontana/better-podcasts/issues/9) imports posts and evidence.
-  [#10](https://github.com/johnymontana/better-podcasts/issues/10) counts distinct supporters. Mentions alone never count as endorsements.
-- [#39](https://github.com/johnymontana/better-podcasts/issues/39) gives topics stable IDs and sourced links. [#11](https://github.com/johnymontana/better-podcasts/issues/11) builds full-text Search using those
-  IDs and the approved text. [#12](https://github.com/johnymontana/better-podcasts/issues/12) checks new and withdrawn evidence and measures the baseline.
-- For [#4](https://github.com/johnymontana/better-podcasts/issues/4) and [#8](https://github.com/johnymontana/better-podcasts/issues/8) keep capture separate from reproducible fixture validation. Check in
-  versioned outputs and manifests safe to distribute. A maintainer reviews eligibility,
-  stance, exceptions and distribution. A fixture can unblock development of an importer
-  but cannot qualify as reviewed release data.
+- [#8](https://github.com/johnymontana/better-podcasts/issues/8) covers [discussion review](../Data/Discussion/README.md), [#9](https://github.com/johnymontana/better-podcasts/issues/9) the offline
+  reader and [#10](https://github.com/johnymontana/better-podcasts/issues/10) distinct contributors who recommended both shows. [#39](https://github.com/johnymontana/better-podcasts/issues/39) covers
+  topics, [#11](https://github.com/johnymontana/better-podcasts/issues/11) full-text search and [#12](https://github.com/johnymontana/better-podcasts/issues/12) [regressions and timings](DiscoveryChecks.md).
+- The [December 15 catalog approval](../Data/Discussion/2026-12-14/Review.md)
+  covers 318 active shows, 897 starter listings across 300 shows and 518 reviewed
+  post/show links, including 261 positive links. The [Release checksums](../Data/CatalogRelease.sha256)
+  pin those inputs for [#4](https://github.com/johnymontana/better-podcasts/issues/4) and [#8](https://github.com/johnymontana/better-podcasts/issues/8). Keep all 60 quarantined spans, HN text, usernames
+  and episode references out of this bundle. Review new inputs separately.
+  The [324-show performance fixture](../BetterPodcasts/Fixtures/BaselineFixture.swift)
+  includes six synthetic stand-ins.
 
 ## Phase 3
 
-**Deliver the first offline release.** Complete the [flight test](OfflineDiscovery.md)
-from a fresh install and an upgrade with all models unavailable.
+**Offline playback and trip preparation · D2, D3, L1, L2**
 
-- [#14](https://github.com/johnymontana/better-podcasts/issues/14) gives each verified file a durable revision. [#13](https://github.com/johnymontana/better-podcasts/issues/13) applies strict policy before
-  restoring transfers, playback or external requests. [#15](https://github.com/johnymontana/better-podcasts/issues/15) commits playback changes only
-  after confirmed starts. [#38](https://github.com/johnymontana/better-podcasts/issues/38) connects these rules to Now Playing and Up Next.
-- [#16](https://github.com/johnymontana/better-podcasts/issues/16) owns the Offline dashboard and trip preparation. [#17](https://github.com/johnymontana/better-podcasts/issues/17) shares artwork with system
-  media controls. [#40](https://github.com/johnymontana/better-podcasts/issues/40) owns the manual filters, verified eligibility and deterministic
-  ranking that serve later search and mix work.
-- [#18](https://github.com/johnymontana/better-podcasts/issues/18) collects the physical checks, including connected strict mode, relaunch in Airplane
-  Mode, interruptions, accessibility, locked playback, background transfers and the
-  performance baselines. The first release does not depend on phases 4–6.
+- [#13](https://github.com/johnymontana/better-podcasts/issues/13) covers the persistent network policy, [#14](https://github.com/johnymontana/better-podcasts/issues/14) verified audio, [#15](https://github.com/johnymontana/better-podcasts/issues/15) confirmed
+  starts and [#38](https://github.com/johnymontana/better-podcasts/issues/38) Now Playing and Up Next. [#16](https://github.com/johnymontana/better-podcasts/issues/16) covers trip pins and [#17](https://github.com/johnymontana/better-podcasts/issues/17) shared
+  artwork. See [media and recovery checks](MediaDownloads.md).
+- [#40](https://github.com/johnymontana/better-podcasts/issues/40) applies [manual filters](CI.md#manual-episode-filters) and verified
+  eligibility to deterministic search. The [flight test](FlightTest.md) for
+  [#18](https://github.com/johnymontana/better-podcasts/issues/18) checks the first release without models. Later phases can proceed against
+  fixtures independently.
 
 ## Phase 4
 
-**Keep a usable baseline while testing semantic retrieval.**
+**Ranking, indexing and mixes · D3, L1, L3**
 
-- [#19](https://github.com/johnymontana/better-podcasts/issues/19) freezes judged requests and comparison rules before tuning. [#41](https://github.com/johnymontana/better-podcasts/issues/41) owns bounded
-  resumable text indexing, its foreground path and background scheduling. [#20](https://github.com/johnymontana/better-podcasts/issues/20) adds
-  optional embeddings. [#21](https://github.com/johnymontana/better-podcasts/issues/21) combines independent rankings. [#22](https://github.com/johnymontana/better-podcasts/issues/22) shows their evidence.
-- [#23](https://github.com/johnymontana/better-podcasts/issues/23) can deliver a time-limited mix from [#40](https://github.com/johnymontana/better-podcasts/issues/40) without a model. [#24](https://github.com/johnymontana/better-podcasts/issues/24) decides whether to
-  enable semantic ranking using the same constraints, judged corpus and device budget.
-  Retaining deterministic search is a valid measured outcome.
+- [#19](https://github.com/johnymontana/better-podcasts/issues/19) freezes the [search benchmark](SearchBenchmark.md). [#41](https://github.com/johnymontana/better-podcasts/issues/41) covers resumable
+  [notes preparation](NotePreparation.md), [#20](https://github.com/johnymontana/better-podcasts/issues/20) optional embeddings, [#21](https://github.com/johnymontana/better-podcasts/issues/21) hybrid
+  ranking and [#22](https://github.com/johnymontana/better-podcasts/issues/22) [similar episodes](CI.md#similar-episodes).
+- [#23](https://github.com/johnymontana/better-podcasts/issues/23) builds a [time-limited mix](adr/0021-time-limited-mixes.md) from verified
+  downloads. Search and mixes keep deterministic ranking. Both experimental
+  rankers exceeded the repeat-show limit. Keep the release vector budget at zero
+  pending [#24](https://github.com/johnymontana/better-podcasts/issues/24).
 
 ## Phase 5
 
-**Let text, guest credits and speech work independently.**
+**Transcripts, speech and guests · R1, R2, L1**
 
-- [#25](https://github.com/johnymontana/better-podcasts/issues/25) saves publisher text. [#26](https://github.com/johnymontana/better-podcasts/issues/26) indexes it and verifies alignment with the actual
-  audio before offering a seek. [#27](https://github.com/johnymontana/better-podcasts/issues/27) adds local speech using installed language assets.
-  [#28](https://github.com/johnymontana/better-podcasts/issues/28) serves verified guest credits in Library and Search.
-- [#29](https://github.com/johnymontana/better-podcasts/issues/29) records publisher reading, guest, individual speech and bulk speech outcomes
-  separately. Missing language assets cannot prevent playback or reading saved text.
+- [#25](https://github.com/johnymontana/better-podcasts/issues/25) covers publisher text and [#26](https://github.com/johnymontana/better-podcasts/issues/26) passage search and verified jumps. Text
+  stays readable without audio. [#28](https://github.com/johnymontana/better-podcasts/issues/28) requires explicit episode guest credits
+  across followed shows.
+- [#27](https://github.com/johnymontana/better-podcasts/issues/27) provides Debug evaluation of one download on eligible iOS 26+ devices.
+  Individual and bulk speech remain off for release. [#29](https://github.com/johnymontana/better-podcasts/issues/29) requires separate
+  decisions for reading, guests and each speech mode.
 
 ## Phase 6
 
-**Keep evidence available and actions under listener control.**
+**Optional local answers and integrated review · R3, L2, L3**
 
-- [#30](https://github.com/johnymontana/better-podcasts/issues/30) owns model availability and the shared Settings preference. [#31](https://github.com/johnymontana/better-podcasts/issues/31) produces editable
-  filters. [#32](https://github.com/johnymontana/better-podcasts/issues/32) verifies claims against local evidence. [#33](https://github.com/johnymontana/better-podcasts/issues/33) limits work and cache lifetime.
-- [#34](https://github.com/johnymontana/better-podcasts/issues/34) evaluates answers with speech and semantics disabled as well as on eligible hardware.
-  It can proceed independently of the speech decision. [#42](https://github.com/johnymontana/better-podcasts/issues/42) reviews all nine journeys
-  together after the optional decisions and documents the supported combinations.
+- [#30](https://github.com/johnymontana/better-podcasts/issues/30) covers availability and consent, [#31](https://github.com/johnymontana/better-podcasts/issues/31) editable filters, [#32](https://github.com/johnymontana/better-podcasts/issues/32) verified
+  excerpts and [#33](https://github.com/johnymontana/better-podcasts/issues/33) generation limits and cache invalidation. Answers start off.
+  [#34](https://github.com/johnymontana/better-podcasts/issues/34) evaluates installed models and fallback with speech and semantics disabled.
+- [#42](https://github.com/johnymontana/better-podcasts/issues/42) covers all nine journeys together, including the iOS 17 fallback. Record
+  a production test, configuration and result for every story and document the
+  supported combinations, including disabled features.
 
 ## Evidence and sign-off
 
-Automated checks can finish an implementation issue when its manual run is explicitly
-assigned to a release issue. Link the procedure and any pending evidence in the PR.
-Keep [#18](https://github.com/johnymontana/better-podcasts/issues/18), [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29), [#34](https://github.com/johnymontana/better-podcasts/issues/34) and [#42](https://github.com/johnymontana/better-podcasts/issues/42) open for their required reviews. A maintainer can hold
-an optional feature after evaluation and ship the tested fallback. Never mark an
-unavailable run as passed.
+[Technical acceptance of ADRs 0001–0030](adr-vault.md#review-and-replace)
+and catalog distribution approval are separate from a release decision.
+Keep these issues open for independent hardware evidence and maintainer review.
 
-Record the build SHA, device and OS, fixture or seed revision, connectivity, installed
-capabilities, steps, expected and observed outcomes, measured values, reviewer and
-remaining defects. Keep artifacts free of personal libraries, prompts and transcript text.
-Re-run failed checks after fixing them.
+| Review | Required evidence |
+| --- | --- |
+| [#18](https://github.com/johnymontana/better-podcasts/issues/18) · First offline release | [Flight test](FlightTest.md#physical-run-sheet) on signed fresh installs and upgrades. Trace connected Offline mode and Airplane Mode after relaunch. Verify media controls, background transfers, recovery, accessibility, [launch](Baselines.md#hardware-run-sheet-for-18) and [keyword timings](DiscoveryChecks.md#hardware-checks-for-18). |
+| [#24](https://github.com/johnymontana/better-podcasts/issues/24) · Ranking | [Device comparison](RankingEvaluation.md#independent-device-gate) using frozen requests. Record relevance, memory, energy, playback stalls and the supported index size. Retaining deterministic search is a valid decision. |
+| [#29](https://github.com/johnymontana/better-podcasts/issues/29) · Transcripts and guests | [Physical procedure](TranscriptEvaluation.md#physical-procedure) for reading, guest credits, interruption, changed audio and energy per hour. Decide individual and bulk speech separately. |
+| [#34](https://github.com/johnymontana/better-podcasts/issues/34) · Local answers | [Device comparison](AnswerEvaluation.md#physical-release-comparison) for source accuracy, cancellation, network activity and the fallback without models. |
+| [#42](https://github.com/johnymontana/better-podcasts/issues/42) · Supported release | [All nine journeys](../DesignSpike/UserStories.md) on iPhone and iPad. Attach the production test matrix, differences from Postcard, accessibility results, updated screenshots and supported configurations. |
+
+Include two cases flagged for verification in [PR #43](https://github.com/johnymontana/better-podcasts/pull/43).
+
+- **[#18](https://github.com/johnymontana/better-podcasts/issues/18) · L2** — Prepare two Up Next episodes with no other pins. Start the first,
+  prepare the remaining queue again and relaunch offline. Check the current file
+  stays available until playback advances.
+- **[#42](https://github.com/johnymontana/better-podcasts/issues/42) · D3, R1** — In More like this, search for a phrase found only in an
+  unrelated saved transcript. Verify the result still requires a shared topic
+  or recommendation.
+
+Record the build SHA, device, OS, input revisions, connectivity, capabilities,
+steps, expected and observed results, measurements, reviewer and dated decision.
+Redact evidence and keep personal content out of artifacts. Mark unavailable runs
+pending. Link defects to the affected run and repeat after fixes.

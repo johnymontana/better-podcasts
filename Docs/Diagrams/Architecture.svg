@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="944" viewBox="0 0 1200 944" role="img" aria-labelledby="title desc">
+<title id="title">Inside Better Podcasts</title>
+<desc id="desc">SwiftUI and AppModel coordinate repositories, optional Apple frameworks and media services. The repositories share one local Relate store, populated from a reviewed bundle and publisher updates. Audio lives in files. NetworkPolicy gates publisher access. Core playback and search work without a model.</desc>
+<defs>
+  <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M0 0 L12 6 L0 12 Z" fill="#385970"/>
+  </marker>
+  <marker id="optional" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M0 0 L12 6 L0 12 Z" fill="#b3432d"/>
+  </marker>
+</defs>
+<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#11314a">
+<rect x="1" y="1" width="1198" height="942" rx="26" fill="#fbfaf5" stroke="#d1dedc" stroke-width="2"/>
+<circle cx="62" cy="49" r="19" fill="#ffaf60"/>
+<path d="M34 54 Q41 49 48 54 T62 54 T76 54 T90 54" fill="none" stroke="#fbfaf5" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M34 54 Q41 49 48 54 T62 54 T76 54 T90 54" fill="none" stroke="#006962" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M34 65 Q41 60 48 65 T62 65 T76 65 T90 65" fill="none" stroke="#006962" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="110" y="62" fill="#11314a" font-size="34" font-weight="700" text-anchor="start" letter-spacing="-0.4">Inside Better Podcasts</text>
+<text x="1158" y="59" fill="#415f70" font-size="20" font-weight="600" text-anchor="end" letter-spacing="0">iPhone  ·  iPad     /     iOS 17+</text>
+<rect x="36" y="98" width="1128" height="88" rx="20" fill="#e0f2ed" stroke="none" stroke-width="2"/>
+<text x="67" y="151" fill="#006962" font-size="27" font-weight="700" text-anchor="start" letter-spacing="0">SwiftUI</text>
+<text x="354" y="150" fill="#11314a" font-size="22" font-weight="500" text-anchor="middle" letter-spacing="0">Discover</text>
+<text x="528" y="150" fill="#11314a" font-size="22" font-weight="500" text-anchor="middle" letter-spacing="0">Library</text>
+<text x="689" y="150" fill="#11314a" font-size="22" font-weight="500" text-anchor="middle" letter-spacing="0">Offline</text>
+<text x="851" y="150" fill="#11314a" font-size="22" font-weight="500" text-anchor="middle" letter-spacing="0">Search</text>
+<text x="1041" y="150" fill="#11314a" font-size="22" font-weight="500" text-anchor="middle" letter-spacing="0">Mini player</text>
+<path d="M236 127 v30" fill="none" stroke="#a4cfc7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M446 127 v30" fill="none" stroke="#a4cfc7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M608 127 v30" fill="none" stroke="#a4cfc7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M769 127 v30" fill="none" stroke="#a4cfc7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M930 127 v30" fill="none" stroke="#a4cfc7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M600 187 V222" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="582" y="211" fill="#415f70" font-size="17" font-weight="500" text-anchor="end" letter-spacing="0">Actions</text>
+<path d="M657 222 V188" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="676" y="211" fill="#415f70" font-size="17" font-weight="500" text-anchor="start" letter-spacing="0">State</text>
+<rect x="36" y="225" width="1128" height="101" rx="20" fill="#11314a" stroke="none" stroke-width="2"/>
+<text x="64" y="267" fill="white" font-size="29" font-weight="700" text-anchor="start" letter-spacing="0">AppModel</text>
+<text x="65" y="298" fill="#a4e3d2" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">@MainActor</text>
+<path d="M284 249 v53" fill="none" stroke="#47718a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="316" y="266" fill="white" font-size="24" font-weight="600" text-anchor="start" letter-spacing="0">Coordinates the library, playback and background work</text>
+<text x="316" y="299" fill="#d6e6ee" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">AppServices supplies storage paths, network policy and device capabilities.</text>
+<path d="M215 326 V368" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M600 326 V368" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M985 326 V368" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="36" y="371" width="358" height="186" rx="18" fill="white" stroke="#006962" stroke-width="2"/>
+<circle cx="215" cy="413" r="25" fill="#dcf1e9"/>
+<g transform="translate(215 413)">
+<circle cx="-12" cy="7" r="5" fill="#006962"/>
+<circle cx="0" cy="-10" r="5" fill="#006962"/>
+<circle cx="12" cy="7" r="5" fill="#006962"/>
+<path d="M-12 7 L0 -10 L12 7 Z" fill="none" stroke="#006962" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="215" y="474" fill="#006962" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Repositories</text>
+<text x="215" y="509" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Episodes, discussion,</text>
+<text x="215" y="536" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">search and playlists</text>
+<path d="M215 558 V592" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="36" y="595" width="358" height="140" rx="18" fill="#dcf1e9" stroke="none" stroke-width="2"/>
+<text x="215" y="637" fill="#006962" font-size="24" font-weight="700" text-anchor="middle" letter-spacing="0">LibraryStore  ·  Relate</text>
+<text x="215" y="675" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Graph, indexes and progress</text>
+<text x="215" y="703" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">in BetterPodcasts.rl</text>
+<rect x="421" y="371" width="358" height="186" rx="18" fill="white" stroke="#57439a" stroke-width="2"/>
+<circle cx="600" cy="413" r="25" fill="#ebe8f9"/>
+<g transform="translate(600 413)">
+<path d="M-14 -4 V4" fill="none" stroke="#57439a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M-7 -9 V9" fill="none" stroke="#57439a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M0 -15 V15" fill="none" stroke="#57439a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M7 -8 V8" fill="none" stroke="#57439a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M14 -3 V3" fill="none" stroke="#57439a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="600" y="474" fill="#57439a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Optional local models</text>
+<text x="600" y="509" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Natural Language, Speech</text>
+<text x="600" y="536" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">and Foundation Models</text>
+<path d="M600 558 V592" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="421" y="595" width="358" height="140" rx="18" fill="#ebe8f9" stroke="none" stroke-width="2"/>
+<text x="600" y="637" fill="#57439a" font-size="24" font-weight="700" text-anchor="middle" letter-spacing="0">Device capabilities</text>
+<text x="600" y="675" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Check settings, availability</text>
+<text x="600" y="703" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">and installed language assets</text>
+<rect x="806" y="371" width="358" height="186" rx="18" fill="white" stroke="#1c5682" stroke-width="2"/>
+<circle cx="985" cy="413" r="25" fill="#e0eef8"/>
+<g transform="translate(985 413)">
+<path d="M-6 -13 L13 0 L-6 13 Z" fill="#1c5682" stroke="#1c5682" stroke-width="3" stroke-linejoin="round"/>
+</g>
+<text x="985" y="474" fill="#1c5682" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Media and feeds</text>
+<text x="985" y="509" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">AVPlayer, feed refresh and</text>
+<text x="985" y="536" fill="#415f70" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">background URLSession</text>
+<path d="M985 558 V592" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="806" y="595" width="358" height="140" rx="18" fill="#e0eef8" stroke="none" stroke-width="2"/>
+<text x="985" y="637" fill="#1c5682" font-size="24" font-weight="700" text-anchor="middle" letter-spacing="0">Local files</text>
+<text x="985" y="675" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Verified audio, saved text</text>
+<text x="985" y="703" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">and pinned artwork</text>
+<path d="M215 784 V738" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M1086 785 V773 Q1086 759 1100 759 H1168 Q1182 759 1182 745 V479 Q1182 465 1171 465 H1166" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="36" y="785" width="535" height="125" rx="18" fill="white" stroke="#b6cec9" stroke-width="2"/>
+<rect x="594" y="785" width="570" height="125" rx="18" fill="white" stroke="#dfc4b3" stroke-width="2"/>
+<text x="62" y="821" fill="#006962" font-size="16" font-weight="700" text-anchor="start" letter-spacing="1.6">APP BUNDLE</text>
+<text x="62" y="855" fill="#11314a" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">Reviewed catalog and discussion</text>
+<text x="62" y="885" fill="#415f70" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">Starter listings import in resumable batches.</text>
+<text x="620" y="821" fill="#b3432d" font-size="16" font-weight="700" text-anchor="start" letter-spacing="1.6">ONLINE ONLY</text>
+<text x="620" y="855" fill="#11314a" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">NetworkPolicy gates publisher requests</text>
+<text x="620" y="885" fill="#415f70" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">Feeds, artwork, audio and publisher text over HTTPS</text>
+</g>
+</svg>

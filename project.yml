@@ -18,9 +18,17 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: Shared/CoastArt.swift
+      - path: Shared/TideScrubber.swift
       - path: BetterPodcasts
         excludes: [Info.plist]
+      - path: StarterCatalog/StarterCatalog.json
+      - path: StarterCatalog/StarterManifest.json
+      - path: Data/Discussion/2026-12-14/seed.json
     dependencies:
+      - sdk: Speech.framework
+      - sdk: FoundationModels.framework
+        weak: true
       - package: relate
         product: Relate
     info:
@@ -39,15 +47,39 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.johnymontana.BetterPodcasts.notes]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "Fixture*.xml Fixture*.json Fixture*.png Fixture*.m4a"
+    preBuildScripts:
+      - name: Verify approved Release catalog
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Release ]; then
+            cd "$SRCROOT" || exit 1
+            /usr/bin/shasum -a 256 -c Data/CatalogRelease.sha256 || exit 1
+          fi
+        inputFiles:
+          - $(SRCROOT)/Data/CatalogRelease.sha256
+          - $(SRCROOT)/BetterPodcasts/Resources/Catalog.json
+          - $(SRCROOT)/StarterCatalog/StarterCatalog.json
+          - $(SRCROOT)/StarterCatalog/StarterManifest.json
+          - $(SRCROOT)/Data/Discussion/2026-12-14/seed.json
+          - $(SRCROOT)/Data/Discussion/2026-12-14/manifest.json
   BetterPodcastsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [BetterPodcastsTests]
+    sources:
+      - BetterPodcastsTests
+      - Shared/LaunchTimings.swift
+      - scripts/discussion/fixture/expected/seed.json
+      - scripts/discussion/fixture/withdrawn.json
+      - scripts/discussion/fixture/references.json
     dependencies:
       - target: BetterPodcasts
     settings:
@@ -57,7 +89,7 @@ targets:
   BetterPodcastsUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [BetterPodcastsUITests]
+    sources: [BetterPodcastsUITests, Shared/LaunchTimings.swift]
     dependencies:
       - target: BetterPodcasts
     settings:

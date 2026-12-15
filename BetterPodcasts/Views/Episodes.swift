@@ -7,6 +7,7 @@ struct FollowButton: View {
         let following = app.library.following.contains(show.id)
         Button { app.follow(show) } label: {
             Label(following ? "Following" : "Follow", systemImage: following ? "checkmark" : "plus")
+                .frame(maxWidth: .infinity, minHeight: 36)
         }.accessibilityHint(following ? "Stop following this podcast" : "Add this podcast to your library")
     }
 }
@@ -18,11 +19,18 @@ struct ShowView: View {
     @State private var query = ""
     @State private var oldestFirst = false
     @State private var unplayed = false
+    @State private var localOnly = false
     @State private var loading = false
     @State private var failure: String?
+    @State private var source: String?
+    @State private var next: EpisodeRepository.Cursor?
+    @State private var request = UUID()
+    @State private var manualRefresh: Task<Void, Never>?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var results: [Episode] {
-        var matches = episodes
+        var matches = localOnly ? app.verifiedEpisodes.filter { $0.showID == show.id } : episodes
         if unplayed { matches.removeAll { app.library.records[$0.id]?.finished == true } }
         if !query.isEmpty { matches = matches.filter { $0.title.localizedStandardContains(query) } }
         if oldestFirst { matches.reverse() }
@@ -32,31 +40,30 @@ struct ShowView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 18) {
+                let header = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                    : AnyLayout(HStackLayout(spacing: 18))
+                header {
                     Cover(show: show, radius: 17).frame(width: 122)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(show.category.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.signal)
-                        Text(show.title).font(.title2.bold()).tracking(-0.4)
-                        Text(show.author).font(.subheadline).foregroundStyle(.secondary)
-                        FollowButton(show: show).font(.subheadline.bold())
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                            .padding(.top, 3)
+                        if let topic = app.topic(for: show) {
+                            Text(topic.label.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
+                        }
+                        Text(show.title).font(.beach(.title)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                        Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk)
                     }
                 }
-                Link(destination: show.discussion) {
-                    HStack(spacing: 8) {
-                        Text("Y").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 21, height: 21).background(.orange, in: RoundedRectangle(cornerRadius: 4))
-                        Text("Read the Hacker News discussion").font(.subheadline.weight(.medium))
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.footnote)
-                    }.padding(12).foregroundStyle(.primary)
-                        .background(Color.chip, in: RoundedRectangle(cornerRadius: 13))
-                }
-                HStack {
-                    Text("Episodes").font(.title2.bold())
-                    if loading { ProgressView().controlSize(.small) }
-                    Spacer()
+                FollowButton(show: show).font(.headline)
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                TripButton(pin: .show(show.id))
+                DiscussionSource(show: show)
+                let controls = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout())
+                controls {
+                    Text("Episodes").font(.beach(.title2)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                    if loading { ProgressView().controlSize(.small).accessibilityLabel("Refreshing episodes") }
+                    if !typeSize.isAccessibilitySize { Spacer() }
                     Menu {
                         Picker("Sort", selection: $oldestFirst) {
                             Text("Newest first").tag(false)
@@ -68,123 +75,239 @@ struct ShowView: View {
                             .font(.subheadline.weight(.medium))
                     }
                 }
-                if let failure {
+                if let source {
+                    Text(source).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if app.preparingSnapshot && app.snapshot == nil {
+                    ProgressView("Preparing episode listings…")
+                } else if !localOnly && episodes.isEmpty && source == nil {
+                    ContentUnavailableView("No cached episodes", systemImage: "tray",
+                        description: Text("Connect to the internet to check this publisher’s feed."))
+                }
+                if !app.policy.allowsNetwork {
+                    Text("Turn off Offline mode to check for new episodes.")
+                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                } else if let failure {
                     VStack(alignment: .leading, spacing: 8) {
+                        if !episodes.isEmpty {
+                            Text("Episodes may be out of date.").font(.subheadline.bold())
+                        }
                         Text(failure).font(.subheadline).foregroundStyle(.secondary)
-                        Button("Try again") { Task { await refresh() } }
+                        Button("Try again") { _ = startManualRefresh() }
                     }
                 }
-                if !episodes.isEmpty {
+                AvailabilityPicker(localOnly: $localOnly)
+                if !episodes.isEmpty || localOnly {
                     SearchField(text: $query, prompt: "Search episodes")
                     let matches = results
                     if matches.isEmpty {
-                        ContentUnavailableView("No matching episodes", systemImage: "magnifyingglass")
+                        ContentUnavailableView {
+                            Label(localOnly ? "No matching downloads" : "No matching episodes", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("Show all episodes") { query = ""; unplayed = false; localOnly = false }
+                        }
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(matches) { episode in
-                            EpisodeRow(episode: episode, displayCover: false)
+                            EpisodeRow(episode: episode)
                             Divider().padding(.vertical, 16)
                         }
                     }
+                    if !localOnly, let next {
+                        Button("More episodes") { Task { await loadMore(after: next) } }
+                    }
                 }
+                RecommendedShows(show: show)
             }
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.paper.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color.sand.ignoresSafeArea())
+        .navigationTitle("Show").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ShareLink(item: show.feed, subject: Text(show.title))
+            if app.policy.allowsNetwork { ShareLink(item: show.feed, subject: Text(show.title)) }
         }
-        .refreshable { await refresh() }
-        .task { if episodes.isEmpty { await refresh() } }
+        .refreshable { await startManualRefresh().value }
+        .task(id: phase == .active ? app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty") : nil) {
+            if phase == .active, app.snapshot != nil || !app.preparingSnapshot {
+                await refresh(manual: false)
+            } else {
+                cancelRefresh()
+            }
+        }
+        .onDisappear { cancelRefresh() }
     }
 
-    private func refresh() async {
-        guard !loading else { return }
+    private func startManualRefresh() -> Task<Void, Never> {
+        let task = Task { await refresh(manual: true) }
+        manualRefresh = task
+        return task
+    }
+
+    private func cancelRefresh() {
+        request = UUID()
+        loading = false
+        manualRefresh?.cancel()
+    }
+
+    private func loadMore(after cursor: EpisodeRepository.Cursor) async {
+        let token = request
+        do {
+            guard let page = try await app.episodes?.page(showID: show.id, after: cursor),
+                  request == token, next?.id == cursor.id, next?.revision == cursor.revision else { return }
+            episodes += page.episodes
+            next = page.next
+        } catch is EpisodeRepository.ExpiredCursor {
+            if request == token { await refresh(manual: false) }
+        } catch {
+            if request == token { failure = error.localizedDescription }
+        }
+    }
+
+    private func readLocal(_ token: UUID) async throws {
+        guard let page = try await app.episodes?.page(showID: show.id), request == token,
+              !Task.isCancelled else { throw CancellationError() }
+        episodes = page.episodes
+        next = page.next
+        if let revision = page.revision, !episodes.isEmpty {
+            if let checked = revision.checked {
+                source = "Publisher · \(checked.formatted(date: .abbreviated, time: .shortened))"
+            } else {
+                source = "Snapshot · \(revision.captured)"
+            }
+        } else {
+            episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
+                .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+            source = episodes.isEmpty ? nil : "From your library"
+        }
+    }
+
+    private func refresh(manual: Bool) async {
+        guard phase == .active, !Task.isCancelled else { return }
+        let token = UUID()
+        request = token
         loading = true
         failure = nil
-        defer { loading = false }
-        do { episodes = try await FeedClient().episodes(for: show) }
-        catch {
-            guard !Task.isCancelled else { return }
-            if episodes.isEmpty {
-                episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
-                    .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        defer { if request == token { loading = false } }
+        do {
+            if !manual || episodes.isEmpty { try await readLocal(token) }
+            guard app.policy.allowsNetwork else { return }
+            let update = try await app.refresh(show, manual: manual)
+            guard request == token, !Task.isCancelled else { return }
+            if update.revision != nil { try await readLocal(token) }
+            if let message = update.status.lastError {
+                if update.status.serverDeadline, let date = update.status.retry {
+                    failure = message + " Retry after \(date.formatted(date: .abbreviated, time: .shortened))."
+                } else {
+                    failure = message
+                }
+            } else if let date = update.status.checked {
+                source = "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
             }
-            failure = error.localizedDescription + (episodes.isEmpty ? "" : " Showing episodes on this device.")
+        } catch {
+            guard request == token, !Task.isCancelled else { return }
+            if !(error is CancellationError) { failure = "Couldn’t update the local episode list. Try again." }
         }
+    }
+}
+
+struct EpisodeFacts: View {
+    @Environment(AppModel.self) private var app
+    let episode: Episode
+
+    private func time(_ seconds: Double) -> String {
+        seconds < 60 ? "\(Int(ceil(seconds))) sec" : seconds.listeningTime
+    }
+
+    var body: some View {
+        let seconds = SearchRepository.remainingSeconds(episode, in: app.library)
+        let date = episode.published?.formatted(date: .abbreviated, time: .omitted) ?? "Date unknown"
+        let length = seconds.map { "\(time($0)) left at \(app.library.rate.formatted())×" } ?? "Duration unknown"
+        Text("\(date) · \(length)")
+            .monospacedDigit().foregroundStyle(Color.mutedInk)
     }
 }
 
 struct EpisodeRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
-    var displayCover = true
 
     var body: some View {
         let show = app.shows[episode.showID]
         let record = app.library.records[episode.id]
-        VStack(alignment: .leading, spacing: 10) {
-            NavigationLink(value: episode) {
-                HStack(alignment: .top, spacing: 12) {
-                    if displayCover, let show { Cover(show: show, radius: 9).frame(width: 56) }
-                    VStack(alignment: .leading, spacing: 4) {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+            NavigationLink(value: DetailRoute(episode)) {
+                HStack(spacing: 12) {
+                    if let show, typeSize < .xxLarge {
+                        Cover(show: show, radius: 9).frame(width: 64)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let show {
+                            Text(show.title).font(.caption.weight(.semibold)).foregroundStyle(Color.lagoon)
+                                .accessibilityLabel("Episode from \(show.title)")
+                        }
+                        Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                        EpisodeFacts(episode: episode).font(.caption)
                         HStack(spacing: 5) {
                             if record?.finished == true {
-                                Image(systemName: "checkmark.circle.fill").accessibilityLabel("Played")
+                                Label("Played", systemImage: "checkmark.circle")
                             }
                             if record?.saved == true {
-                                Image(systemName: "bookmark.fill").foregroundStyle(Color.signal).accessibilityLabel("Saved")
+                                Image(systemName: "bookmark.fill").accessibilityLabel("Saved")
                             }
-                            if displayCover, let show { Text(show.title).lineLimit(1) }
-                            else if let date = episode.published { Text(date, style: .date) }
-                        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Text(episode.title).font(.headline).lineLimit(3).multilineTextAlignment(.leading)
-                        if !displayCover, !episode.summary.isEmpty {
-                            Text(episode.summary).font(.subheadline).foregroundStyle(.secondary)
-                                .lineLimit(2).multilineTextAlignment(.leading)
-                        }
-                    }
+                            if app.downloads.localURL(for: episode) != nil {
+                                Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                            }
+                        }.font(.caption).foregroundStyle(Color.lagoon)
+                    }.multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            HStack(spacing: 14) {
+            }
+            .accessibilityIdentifier("episode." + episode.id)
+            HStack(spacing: 0) {
                 PlayButton(episode: episode)
-                Spacer(minLength: 0)
                 DownloadButton(episode: episode)
                 EpisodeMenu(episode: episode)
             }
-        }
+        }.buttonStyle(.plain)
     }
 }
 
 struct PlayButton: View {
     @Environment(AppModel.self) private var app
     let episode: Episode
+    var prominent = false
+    var localOnly = false
 
     var body: some View {
         let current = app.player.episode?.id == episode.id
+        let starting = app.player.startingID == episode.id
         let playing = current && app.player.isPlaying
-        let record = app.library.records[episode.id]
-        let elapsed = record?.resumeAt ?? 0
-        let length = (record?.duration ?? 0) > 0 ? record?.duration ?? 0 : episode.duration
-        Button { app.toggle(episode) } label: {
+        let resume = (app.library.records[episode.id]?.resumeAt ?? 0) > 0
+        let action = starting ? "Cancel" : playing ? "Pause" : resume ? "Resume" : "Play"
+        Button { app.toggle(episode, localOnly: localOnly) } label: {
             HStack(spacing: 7) {
-                if current && app.player.isBuffering {
+                if starting || (current && app.player.isBuffering && app.player.startingID == nil) {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: playing ? "pause.fill" : "play.fill").font(.caption)
+                    Image(systemName: playing ? "pause.fill" : "play.fill").font(.subheadline.bold())
                 }
-                if length > elapsed {
-                    Text((length - elapsed).listeningTime + (elapsed > 0 ? " left" : ""))
-                } else { Text(playing ? "Pause" : "Play") }
-            }.font(.subheadline.bold()).foregroundStyle(Color.signal)
-                .padding(.horizontal, 13).frame(minHeight: 34)
-                .background(Color.signal.opacity(0.11), in: Capsule())
+                if prominent { Text(action).font(.headline) }
+            }
+            .foregroundStyle(prominent ? Color.white : Color.lagoon)
+            .frame(minWidth: 36, maxWidth: prominent ? .infinity : 36, minHeight: prominent ? 50 : 36)
+            .background(prominent ? Color.action : Color.seaGlass, in: Capsule())
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(playing ? "Pause \(episode.title)" : "Play \(episode.title)")
+        .accessibilityLabel("\(action) \(episode.title)")
+        .accessibilityIdentifier("\(playing ? "Pause" : "Play") \(episode.title)")
     }
 }
 
@@ -194,19 +317,22 @@ struct DownloadButton: View {
     @State private var confirm = false
 
     var body: some View {
+        let pins = app.downloads.manifest[episode.id]?.pins ?? []
+        let pending = app.downloads.progress(for: episode)
         Group {
             if app.downloads.localURL(for: episode) != nil {
                 Button { confirm = true } label: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.signal)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
                 }
-                .confirmationDialog("Remove this download?", isPresented: $confirm) {
-                    Button("Remove Download", role: .destructive) { app.downloads.remove(episode) }
-                }.accessibilityLabel("Remove download")
-            } else if let progress = app.downloads.progress(for: episode) {
-                Button { app.downloads.cancel(episode) } label: {
+                .accessibilityLabel("Remove download")
+            } else if let progress = pending {
+                Button {
+                    if pins == [.manual] { app.downloads.cancel(episode) }
+                    else { confirm = true }
+                } label: {
                     ZStack {
-                        Circle().stroke(Color.chip, lineWidth: 2)
-                        Circle().trim(from: 0, to: max(0.03, progress)).stroke(Color.signal, lineWidth: 2)
+                        Circle().stroke(Color.seaGlass, lineWidth: 2)
+                        Circle().trim(from: 0, to: max(0.03, progress)).stroke(Color.lagoon, lineWidth: 2)
                             .rotationEffect(.degrees(-90))
                         Image(systemName: "stop.fill").font(.caption2)
                     }.frame(width: 21, height: 21)
@@ -216,8 +342,18 @@ struct DownloadButton: View {
                     .accessibilityLabel("Download episode")
             }
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).font(.title3)
-        .frame(minWidth: 32, minHeight: 34)
+        .confirmationDialog(pending == nil ? "Remove this download?" : "Cancel this download?",
+                            isPresented: $confirm, titleVisibility: .visible) {
+            ForEach(pins.sorted { app.pinName($0) < app.pinName($1) }, id: \.self) { pin in
+                Button(pins == [.manual] ? "Remove Download" : "Release \(app.pinName(pin))", role: .destructive) {
+                    app.release(pin, for: episode)
+                }
+            }
+        } message: {
+            Text("Used by \(pins.map { app.pinName($0) }.sorted().joined(separator: ", ")). The last pin removes the file.")
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.lagoon).font(.title3)
+        .frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -243,53 +379,103 @@ struct EpisodeMenu: View {
                 }
             } label: { Label("Add to Playlist", systemImage: "text.badge.plus") }
             if app.library.queue.episodeIDs.contains(episode.id) {
-                Button { app.library.queue.episodeIDs.removeAll { $0 == episode.id } } label: {
+                Button {
+                    let queue = app.library.queue
+                    app.replaceEpisodes(in: queue.id, with: queue.episodeIDs.filter { $0 != episode.id })
+                } label: {
                     Label("Remove from Queue", systemImage: "text.badge.minus")
                 }
             } else if app.player.episode?.id != episode.id {
                 Button { app.enqueue(episode, next: true) } label: { Label("Play Next", systemImage: "text.insert") }
                 Button { app.enqueue(episode, next: false) } label: { Label("Play Last", systemImage: "text.append") }
             }
+            NavigationLink(value: SimilarRoute(episode: episode)) {
+                Label("More like this", systemImage: "square.stack")
+            }
             Divider()
             Button { app.markPlayed(episode) } label: {
                 if record?.finished == true { Label("Mark Unplayed", systemImage: "circle") }
                 else { Label("Mark Played", systemImage: "checkmark.circle") }
             }
-            ShareLink(item: episode.audioURL, subject: Text(episode.title))
+            if app.policy.allowsNetwork { ShareLink(item: episode.audioURL, subject: Text(episode.title)) }
         } label: {
-            Image(systemName: "ellipsis").font(.headline).frame(width: 32, height: 34)
+            Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("Episode options")
+        .buttonStyle(.plain).accessibilityLabel("More actions for \(episode.title)")
+        .accessibilityIdentifier("Episode options")
         .playlistNameAlert(isPresented: $creating) { app.createPlaylist($0, episode: episode) }
     }
 }
 
 struct EpisodeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
 
     var body: some View {
+        let show = app.shows[episode.showID]
+        let saved = app.library.records[episode.id]?.saved == true
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let show = app.shows[episode.showID] { ShowLink(show: show) }
-                Divider()
-                if let date = episode.published { Text(date, style: .date).font(.subheadline).foregroundStyle(.secondary) }
-                Text(episode.title).font(.title2.bold())
-                HStack(spacing: 14) {
-                    PlayButton(episode: episode)
-                    Spacer()
-                    DownloadButton(episode: episode)
-                    EpisodeMenu(episode: episode)
+            VStack(spacing: 20) {
+                if let show {
+                    Cover(show: show, radius: 20).frame(width: 156)
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
                 }
-                if !episode.summary.isEmpty {
-                    Divider()
-                    Text("Show notes").font(.headline)
-                    Text(episode.summary).lineSpacing(4).textSelection(.enabled)
+                Text(episode.title).font(.beach(.title)).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                if let show {
+                    NavigationLink(value: DetailRoute(show)) {
+                        HStack {
+                            Text(show.title)
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }.font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                    }.padding(.vertical, -12)
+                }
+                VStack(spacing: 4) {
+                    EpisodeFacts(episode: episode)
+                    if app.downloads.localURL(for: episode) != nil {
+                        Text("Downloaded").foregroundStyle(Color.lagoon)
+                    } else if let progress = app.downloads.progress(for: episode) {
+                        Text(app.policy.allowsNetwork ? "Downloading · \(progress.formatted(.percent))" : "Download paused")
+                    } else {
+                        Text("Not downloaded")
+                    }
+                }.font(.subheadline).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    let playable = app.policy.allowsNetwork || app.downloads.localURL(for: episode) != nil
+                    if playable || app.player.episode?.id == episode.id && app.player.isPlaying {
+                        PlayButton(episode: episode, prominent: true)
+                    } else {
+                        Text("Offline mode · Audio unavailable").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    }
+                    HStack(spacing: 10) {
+                        Button { app.bookmark(episode) } label: {
+                            CircleIcon(name: saved ? "bookmark.fill" : "bookmark")
+                        }.accessibilityLabel(saved ? "Remove from Saved" : "Save Episode")
+                        if playable || app.downloads.progress(for: episode) != nil {
+                            DownloadButton(episode: episode).background(Color.seaGlass, in: Circle())
+                        }
+                    }.foregroundStyle(Color.lagoon)
+                }
+                Text(episode.summary.isEmpty ? "No description available." : episode.summary)
+                    .lineSpacing(3).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TranscriptSection(episode: episode)
+                if let show { DiscussionSource(show: show, episodeID: episode.id) }
+                NavigationLink(value: SimilarRoute(episode: episode)) {
+                    HStack {
+                        Text("More like this").font(.beach(.title2))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.headline).accessibilityHidden(true)
+                    }.frame(minHeight: 44).foregroundStyle(Color.lagoon)
                 }
             }
-            .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
+            .foregroundStyle(Color.ink)
+            .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)
         }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
-            .background(Color.paper.ignoresSafeArea())
+            .background(Color.sand.ignoresSafeArea())
+            .toolbar { EpisodeMenu(episode: episode) }
     }
 }

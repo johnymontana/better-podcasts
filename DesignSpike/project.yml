@@ -11,7 +11,7 @@ targets:
   BetterPodcastsDesign:
     type: application
     platform: iOS
-    sources: [Sources, Covers, Assets.xcassets]
+    sources: [Sources, Covers, Assets.xcassets, ../Shared/CoastArt.swift, ../Shared/TideScrubber.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts.Design

@@ -267,7 +267,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/af/6f/48/af6f4828-86a2-d4c3-b998-de2af1fdc8c0/mza_949624848217027907.jpg/600x600bb.jpg",
     "feed": "https://apple.dwarkesh-podcast.workers.dev/feed.rss",
     "category": "Technology",
-    "commentID": 50876732
+    "commentID": 50883217
   },
   {
     "id": "1474001390",
@@ -423,15 +423,6 @@
     "commentID": 50883070
   },
   {
-    "id": "1042631089",
-    "title": "Dan Snow’s History Hit",
-    "author": "History Hit",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0c/d7/01/0cd701da-de4f-9a76-b8bc-eaf886cacb51/mza_5440014230451480464.jpeg/600x600bb.jpg",
-    "feed": "https://access.acast.com/rss/c939f8d1-c4bc-478e-8bb9-e5343f9a7ab5",
-    "category": "History",
-    "commentID": 50883070
-  },
-  {
     "id": "1639561921",
     "title": "Empire: World History",
     "author": "Goalhanger",
@@ -447,7 +438,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d8/97/bf/d897bfdd-73ea-6a4e-5c3e-02ab30707f2b/mza_8607972238001778397.jpg/600x600bb.jpg",
     "feed": "https://feeds.megaphone.fm/GLT1412515089",
     "category": "Society",
-    "commentID": 50879793
+    "commentID": 50884544
   },
   {
     "id": "1434243584",
@@ -465,7 +456,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/f7/0c/c5/f70cc540-ce36-d96f-b111-c970aad5505c/mza_17703422762227531425.jpg/600x600bb.jpg",
     "feed": "https://feeds.simplecast.com/Y8lFbOT4",
     "category": "Business",
-    "commentID": 50876977
+    "commentID": 50881402
   },
   {
     "id": "1545953110",
@@ -474,7 +465,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/d3/19/9ad31912-0b5a-a16e-2d7c-9fd074698b9c/mza_8994222203629500925.jpg/600x600bb.jpg",
     "feed": "https://feeds.megaphone.fm/hubermanlab",
     "category": "Science",
-    "commentID": 50888791
+    "commentID": 50880470
   },
   {
     "id": "1584397047",
@@ -510,15 +501,6 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/b5/7d/0c/b57d0c08-17e6-0ec9-484a-491f759d48b7/mza_3391787018699283273.jpeg/600x600bb.jpg",
     "feed": "https://feeds.megaphone.fm/GLT6907573392",
     "category": "Science",
-    "commentID": 50876977
-  },
-  {
-    "id": "1081584611",
-    "title": "The Gray Area with Sean Illing",
-    "author": "Vox",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/cb/15/27/cb152766-928c-cb54-8fff-8d90cb10d3a0/mza_9433267013183018969.jpeg/600x600bb.jpg",
-    "feed": "https://feeds.megaphone.fm/theezrakleinshow",
-    "category": "Philosophy",
     "commentID": 50876977
   },
   {
@@ -610,15 +592,6 @@
     "feed": "https://feeds.megaphone.fm/YMH9003607771",
     "category": "Comedy",
     "commentID": 50877183
-  },
-  {
-    "id": "842818711",
-    "title": "The a16z Show",
-    "author": "Andreessen Horowitz",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/3e/04/91/3e049169-5b95-784c-2197-01cfff9f41eb/mza_10026788811025472218.jpg/600x600bb.jpg",
-    "feed": "https://feeds.simplecast.com/JGE3yC0V",
-    "category": "Technology",
-    "commentID": 50877239
   },
   {
     "id": "1510829794",
@@ -798,7 +771,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/1d/64/cd/1d64cd45-4497-ee37-0e35-df108046d9e6/mza_781548057726205094.jpg/600x600bb.jpg",
     "feed": "https://feeds.megaphone.fm/vergecast",
     "category": "Technology",
-    "commentID": 50880143
+    "commentID": 50883202
   },
   {
     "id": "1011668648",
@@ -807,7 +780,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/45/b2/ea/45b2ea67-03e4-2eb9-b333-fdcd9ead3f80/mza_1465024791640209731.jpg/600x600bb.jpg",
     "feed": "https://feeds.megaphone.fm/recodedecode",
     "category": "Technology",
-    "commentID": 50880143
+    "commentID": 50883202
   },
   {
     "id": "1200361736",
@@ -816,7 +789,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ab/64/66/ab6466a9-9a7d-e20e-7a3d-bc5be37d29ce/mza_15084852813176276273.jpg/600x600bb.jpg",
     "feed": "https://feeds.simplecast.com/Sl5CSM3S",
     "category": "News",
-    "commentID": 50880143
+    "commentID": 50887799
   },
   {
     "id": "404463014",
@@ -1248,7 +1221,7 @@
     "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/d7/f9/1f/d7f91fdc-dfd6-2df2-7585-e3e72782761e/mza_7221553814421325007.jpg/600x600bb.jpg",
     "feed": "https://feeds.acast.com/public/shows/9d5c107b-68d6-4c1b-8c80-45ee6a84c947",
     "category": "Culture",
-    "commentID": 50880241
+    "commentID": 50889346
   },
   {
     "id": "1484451923",
@@ -1717,15 +1690,6 @@
     "feed": "https://rss2.flightcast.com/xwn8rowh2w6x1hbyvleypcsj.xml",
     "category": "Science",
     "commentID": 50882374
-  },
-  {
-    "id": "1056312052",
-    "title": "OMR Podcast",
-    "author": "Philipp Westermeyer - OMR",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/e1/05/26/e1052677-7242-8dee-615d-47e244e4975c/mza_612793993452847160.jpg/600x600bb.jpg",
-    "feed": "https://omr.podigee.io/feed/mp3",
-    "category": "Business",
-    "commentID": 50882426
   },
   {
     "id": "1673952611",
@@ -2556,15 +2520,6 @@
     "commentID": 50887799
   },
   {
-    "id": "1754592060",
-    "title": "The Jefferson Fisher Podcast",
-    "author": "Civility Media",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0c/65/c8/0c65c825-7d21-3a13-665c-79ed8a52daf6/mza_5851506895133185612.jpeg/600x600bb.jpg",
-    "feed": "https://feeds.megaphone.fm/jeffersonfisher",
-    "category": "Society",
-    "commentID": 50887799
-  },
-  {
     "id": "1158506284",
     "title": "Ancient Greece Declassified",
     "author": "Dr. Lantern Jack",
@@ -2608,15 +2563,6 @@
     "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/78d30acb-8463-4c40-a5ae-ae2d0145c9ff/bc7f369b-dce6-43c2-897e-ae2d0145ca12/podcast.rss",
     "category": "News",
     "commentID": 50887925
-  },
-  {
-    "id": "1836497887",
-    "title": "David Senra",
-    "author": "Scicomm Media",
-    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4b/ab/c3/4babc3a1-d793-8a9c-504d-0c4d4d3e6916/mza_6363451904777860128.jpeg/600x600bb.jpg",
-    "feed": "https://feeds.megaphone.fm/david-senra",
-    "category": "Business",
-    "commentID": 50888069
   },
   {
     "id": "1547740313",

@@ -1,0 +1,9 @@
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Local radio</title>
+  <entry>
+    <id>urn:local:crossing</id>
+    <title>Crossing the bay</title>
+    <updated>2026-12-12T12:00:00Z</updated>
+    <link href="/clip.m4a" rel="enclosure" type="audio/mp4" duration="30"/>
+  </entry>
+</feed>

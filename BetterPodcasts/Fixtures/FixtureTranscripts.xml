@@ -1,0 +1,12 @@
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cast="https://podcastindex.org/namespace/1.0">
+  <entry>
+    <id>urn:local:signals</id>
+    <title>Who Owns the Ocean?</title>
+    <summary>Two navigation tones mark the harbor entrance.</summary>
+    <link href="/signals.m4a" rel="enclosure" type="audio/mp4" duration="30"/>
+    <cast:transcript url="/signals.txt" type="text/plain" language="en"/>
+    <cast:transcript url="/signals.vtt" type="text/vtt" language="en"/>
+    <cast:transcript url="/signals.fr.srt" type="application/x-subrip" language="fr"/>
+    <cast:chapters url="/signals.json" type="application/json+chapters"/>
+  </entry>
+</feed>

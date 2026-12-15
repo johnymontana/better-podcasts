@@ -83,6 +83,43 @@ final class FeedClientTests: XCTestCase {
         XCTAssertNotEqual(try parse(xml, showID: "other").first?.id, episodes.first?.id)
     }
 
+    func testBBCSelectorRequestsHTTPSWithoutChangingEpisodeIDs() throws {
+        let base = "open.live.bbc.co.uk/mediaselector/6/redir/version/2.0/mediaset/audio-nondrm-download-rss"
+        let standard = "\(base)/proto/http/vpid/p0000001.mp3"
+        let low = "\(base)-low/proto/http/vpid/p0000002.mp3?next=/proto/http/"
+        let episodes = try parse("""
+        <rss><channel>
+          <item><title>First</title><guid>bbc:1</guid><enclosure url="http://\(standard)"/></item>
+          <item><title>Second</title><enclosure url="http://\(low)"/></item>
+        </channel></rss>
+        """)
+        XCTAssertEqual(episodes.map(\.audioURL.absoluteString), [
+            "https://\(base)/proto/https/vpid/p0000001.mp3",
+            "https://\(base)-low/proto/https/vpid/p0000002.mp3?next=/proto/http/"
+        ])
+        XCTAssertEqual(episodes.map(\.id), [
+            Data("show\u{0}bbc:1".utf8).sha256Hex,
+            Data("show\u{0}https://\(low)".utf8).sha256Hex
+        ])
+    }
+
+    func testBBCSelectorLeavesOtherEnclosuresAlone() throws {
+        let root = "https://open.live.bbc.co.uk"
+        let path = "/mediaselector/6/redir/version/2.0/mediaset/audio-nondrm-download-rss"
+        let suffix = "/proto/http/vpid/p0000001.mp3"
+        let urls = [
+            "\(root).example.org\(path)\(suffix)",
+            "\(root)/other\(suffix)",
+            "\(root)\(path)-other\(suffix)",
+            "\(root)\(path)/proto/https/vpid/p0000001.mp3",
+            "\(root)\(path)/proto/http/vpid/p0000001.mp3/extra.mp3"
+        ]
+        for url in urls {
+            let xml = #"<rss><channel><item><title>Audio</title><enclosure url="\#(url)"/></item></channel></rss>"#
+            XCTAssertEqual(try parse(xml).first?.audioURL.absoluteString, url)
+        }
+    }
+
     func testUnavailableAndMalformedFeeds() {
         XCTAssertThrowsError(try parse("<html><body>Unavailable</body></html>"))
         XCTAssertThrowsError(try parse("<rss><channel/></rss>"))

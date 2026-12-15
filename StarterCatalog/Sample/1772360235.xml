@@ -1,0 +1,13 @@
+<rss xmlns:media="http://search.yahoo.com/mrss/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <item><title>First</title><guid>shared</guid><pubDate>Thu, 2 Jan 2025 06:00:00 -0700</pubDate>
+      <enclosure url="http://example.org/first.mp3" type="audio/mpeg"/></item>
+    <item><title>Duplicate</title><guid>shared</guid><enclosure url="https://example.org/ignored.mp3"/></item>
+    <item><title>Undated</title><pubDate>invalid</pubDate>
+      <media:content url="//example.org/other" medium="audio" duration="12.5"/></item>
+    <atom:entry><atom:title>Atom</atom:title><atom:published>2025-01-20T02:03:04.500Z</atom:published>
+      <atom:link href="//example.org/relative.m4a" rel="enclosure" type="audio/mp4"/></atom:entry>
+    <item><title>Same URL</title><enclosure url="https://example.org/relative.m4a"/></item>
+    <item><title>Video</title><enclosure url="https://example.org/v.mp4" type="video/mp4"/></item>
+  </channel>
+</rss>

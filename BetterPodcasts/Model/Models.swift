@@ -9,8 +9,8 @@ struct Podcast: Identifiable, Codable, Hashable, Sendable {
     let category: String
     let commentID: Int
 
-    var discussion: URL {
-        URL(string: "https://news.ycombinator.com/item?id=\(commentID)")!
+    static func discussionURL(_ itemID: Int) -> URL {
+        URL(string: "https://news.ycombinator.com/item?id=\(itemID)")!
     }
 }
 
@@ -22,6 +22,42 @@ struct Episode: Identifiable, Codable, Hashable, Sendable {
     let audioURL: URL
     let published: Date?
     let duration: Double
+    var publisherTags: [String]?
+    var publisherFiles: PublisherFiles?
+    var transcripts: [PublisherFile]? { publisherFiles?.contents.transcripts }
+    var chapters: PublisherFile? { publisherFiles?.contents.chapters }
+}
+
+// Relate node properties cannot contain nested maps. Keep this bounded
+// group of publisher-owned references together as a single JSON string.
+struct PublisherFiles: Codable, Hashable, Sendable {
+    struct Contents: Codable, Hashable, Sendable {
+        var transcripts: [PublisherFile] = []
+        var chapters: PublisherFile?
+    }
+
+    var contents: Contents
+
+    init?(_ contents: Contents) {
+        guard !contents.transcripts.isEmpty || contents.chapters != nil else { return nil }
+        self.contents = contents
+    }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        contents = try JSONDecoder().decode(Contents.self, from: Data(value.utf8))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(String(decoding: JSONEncoder().encode(contents), as: UTF8.self))
+    }
+}
+
+struct PublisherFile: Codable, Hashable, Sendable {
+    let url: URL
+    let mime: String
+    let language: String
 }
 
 struct Playlist: Identifiable, Equatable, Sendable {
@@ -43,16 +79,26 @@ struct ListeningRecord: Sendable, Equatable {
 }
 
 struct Library: Sendable, Equatable {
+    var retainedShows: [Podcast] = []
     var following: Set<String> = []
     var records: [String: ListeningRecord] = [:]
     var playlists: [Playlist] = []
+    #if os(iOS) // The standalone catalog parser does not link the download manifest.
+    // An absent plan field predates trip ownership. An explicitly empty
+    // collection can still require cleanup after an interrupted last unpin.
+    var storedTrips: [Trip]?
+    var trips: [Trip] {
+        get { storedTrips ?? [] }
+        set { storedTrips = newValue }
+    }
+    #endif
     var queue = Playlist(id: "queue", name: "Up Next", episodeIDs: [])
     var currentID: String?
     var rate: Float = 1
 
     mutating func remember(_ episode: Episode) {
-        if records[episode.id]?.episode != episode {
-            records[episode.id, default: ListeningRecord(episode: episode)].episode = episode
+        if records[episode.id] == nil {
+            records[episode.id] = ListeningRecord(episode: episode)
         }
     }
 

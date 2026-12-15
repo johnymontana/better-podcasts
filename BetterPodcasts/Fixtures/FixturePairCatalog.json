@@ -1,0 +1,12 @@
+[
+  {
+    "id":"1050462261", "title":"Acquired", "author":"Ben Gilbert and David Rosenthal",
+    "artwork":"https://fixtures.invalid/cover.png", "feed":"https://fixtures.invalid/rss.xml",
+    "category":"Business", "commentID":50876509
+  },
+  {
+    "id":"173001861", "title":"Dan Carlin’s Hardcore History", "author":"Dan Carlin",
+    "artwork":"https://fixtures.invalid/cover.png", "feed":"https://fixtures.invalid/atom.xml",
+    "category":"History", "commentID":50876509
+  }
+]

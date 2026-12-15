@@ -1,0 +1,28 @@
+{
+  "catalogSHA256": "0544e2de5eadae51ef9e35b87aa430d3e904e362c55e78513c283ff8ae63753c",
+  "catalogShows": 4,
+  "commentPositions": 8,
+  "distinctAuthors": 2,
+  "outputs": {
+    "exceptions.json": "b6520b80c3be349dd5aee65011691136e9bdc6d1c33e4bc1981abed9ecab4220",
+    "seed.json": "fa72b6f5e508c7880450046a37de596fd6e6d442137617f883ffb6d2dcdb6ef6"
+  },
+  "parserVersion": 1,
+  "rawTextsReleased": 0,
+  "releasedMentions": 7,
+  "reviewSHA256": "2182930c4d6f6a82b6867d59237f5278a35b43e4a94fe7f771631b7af7fce2a8",
+  "reviewSpans": {
+    "approved": 8,
+    "candidate": 1,
+    "quarantine": 2
+  },
+  "revision": "28dc909c583eb27f96aef44edba9fa0d3b73a6d552be22f94d130cac76cc96aa",
+  "snapshotDate": "2026-12-14",
+  "sourceSHA256": "457f01962d4b01bdab7bc65812da2c02fcf33c9d659e089b7b2103d58962ea2f",
+  "states": {
+    "deleted": 1,
+    "present": 7,
+    "unavailable": 1
+  },
+  "story": 50876124
+}

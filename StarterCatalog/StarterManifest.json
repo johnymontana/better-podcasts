@@ -1,0 +1,2624 @@
+{
+  "format": 1,
+  "captured": "2026-12-14",
+  "catalogSHA256": "91c046eddd117ab9ca487cece2fe34299e96ca11cfd7991b27ffc59f0dad10ed",
+  "frozenSHA256": "a630a1eb90f55e9d27ea3258468c7189284f08e3bd430c3409c4210f6a9cc95f",
+  "outputSHA256": "dee49b85c6cd79cdefbe7dee790ab35c8c8bb8e6b093167a263436c3380efff1",
+  "bytes": 309786,
+  "listings": 897,
+  "shows": 318,
+  "missing": [
+    "1793783665",
+    "1474001390",
+    "1513817688",
+    "1896666596",
+    "1680094699",
+    "360084272",
+    "1449631195",
+    "6814871504",
+    "1520403988",
+    "427377900",
+    "1121407665",
+    "1233834541",
+    "6784807422",
+    "1260742439",
+    "1480270157",
+    "1616682405",
+    "1335814741",
+    "1502782720"
+  ],
+  "distribution": "Approved 2026-12-15. Generated labels and public listing metadata only. No publisher text, images or audio.",
+  "sources": [
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/technology-brother",
+      "sha256": "ecb8642f3c18ad213c079df509dc34e72103e6b70a90c70335e59a94b2ea9d47",
+      "showID": "1772360235",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.amperwave.net/v2/feed/audacynetwork/cc2b59fa44d0151fa8987e1b01e424bc",
+      "sha256": "dc303789b64e7be7e6b2607e9244c5d3843c004b5598a42e7b245fbd8c179035",
+      "showID": "1896760409",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT6357967095",
+      "sha256": "33baa8d8b74ea9950970ab77026f1828f5e4dec2e4de9a8723f7900677bdffd4",
+      "showID": "6806979595",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/profgmarkets",
+      "sha256": "79ab7273a78603ca8ebd9c85ce5d32eb502b8d753aa0d47ec8b37c149cecfe21",
+      "showID": "1744631325",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/QCD6036500916",
+      "sha256": "bed10bab54b52955c7850eb843fd89c572ae66633f348e26c41e64d444690b52",
+      "showID": "659155419",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/604590/destinations/5264190.xml",
+      "sha256": "76dd720ca6b1c7ad71a4da91f83e92e4521aabfc4cd42d4ec53c36ea3885215d",
+      "showID": "1406534739",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/cheeky-pint-with-john-collison",
+      "sha256": "25676f1f4c9a364e26a720a6cf2353db8b83da118de9b9af17eebc2abe7381b6",
+      "showID": "1821055332",
+      "count": 3,
+      "commentID": 50876124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/acquired",
+      "sha256": "5498f08a8eadf98b131e413cf35927e27a0984d2c59f61bb2569e8cb1ab6fed3",
+      "showID": "1050462261",
+      "count": 3,
+      "commentID": 50876509
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.feedburner.com/dancarlin/history?format=xml",
+      "sha256": "caace1b83466912ec2545122e763531c8dfe549bc4f787962f5d578c70b87385",
+      "showID": "173001861",
+      "count": 3,
+      "commentID": 50876509
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/FSMI7575968096",
+      "sha256": "24a4cd921f3ea6ed8e17b84c9726508943e01699b69558c1c75ffd83f5d6f902",
+      "showID": "990149481",
+      "count": 3,
+      "commentID": 50876551
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/BqbsxVfO",
+      "sha256": "2a1632573fafb351aacc4ecf6e0a6d414791ab62df5f2bc262e8aa773c1ca80a",
+      "showID": "394775318",
+      "count": 3,
+      "commentID": 50876597
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/hackedpodcast",
+      "sha256": "245e7a15f3df7480ff96595c18e8e1d7a8bca400aa3cb864612330240c511656",
+      "showID": "1049420219",
+      "count": 3,
+      "commentID": 50876597
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/2040953.rss",
+      "sha256": "702eb64c92a74ed0364667037018a1904dbe268f30ef9248e2807b36f2d5f585",
+      "showID": "1651876897",
+      "count": 3,
+      "commentID": 50876597
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.metaebene.me/lnp/mp3",
+      "sha256": "f6017e498754965e7e84a0d7adde5aa026e5f1dc031ee6eb2f1d5eef06600fd4",
+      "showID": "476856034",
+      "count": 3,
+      "commentID": 50876597
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/2d4b16/feeds.simplecast.com/_IjaDYAj",
+      "sha256": "146537241ffb013bcd1e1c86e4bbd7e1e473173a74645c2ad1c110c70a84b489",
+      "showID": "1515786216",
+      "count": 3,
+      "commentID": 50876640
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/8a94442e-5a74-4fa2-8b8d-ae27003a8d6b/982f5071-765c-403d-969d-ae27003a8d83/podcast.rss",
+      "sha256": "2b4c409f0383b4a56be6fd2b88fa26439a398d9cfecd5a29df01daab0d046e1d",
+      "showID": "1056200096",
+      "count": 3,
+      "commentID": 50876645
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/dHoohVNH",
+      "sha256": "1c6149a71113639fd795ed6f4b8dd21acf14ca0166ca453f07e60af1630ad926",
+      "showID": "1438054347",
+      "count": 3,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/good-hang-with-amy-poehler",
+      "sha256": "c89e0c81f10d3eb4ed5780cffd08711eff31acd7b82b2fae94ebe644069a796c",
+      "showID": "1795483480",
+      "count": 3,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/_SOsoLHg",
+      "sha256": "0bfe6433a649248190a6ce95f6655933fd06bbe876cb4afd722fdefa686b5ea9",
+      "showID": "1510058141",
+      "count": 3,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/the-rewatchables",
+      "sha256": "294994facb52333e0ccb9bf6162f9e74b4c17177ee086e78f7e5dcfd5e72d48a",
+      "showID": "1268527882",
+      "count": 3,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/the-magnificent-others",
+      "sha256": "c5ab0f3cd252d0866279e72adc61623b058cd1fafa3063815b5bf8e623d1c5c8",
+      "showID": "1793783665",
+      "withheldURLs": 98,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/94068/destinations/476680.xml",
+      "sha256": "414a9fc772b102785da25d746006761c4532d561faf646630833d82a66dde00a",
+      "showID": "1204885502",
+      "count": 3,
+      "commentID": 50876666
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/TzbxCT1l",
+      "sha256": "b393c1d82637bda64a8fb8a6f9d7ca8e8982540ca7ae0cd5717fdd142211e00a",
+      "showID": "120315823",
+      "exception": "Too few eligible enclosures",
+      "count": 2,
+      "commentID": 50881146
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.castos.com/mqv6",
+      "sha256": "277d9de72f2d37267501ef769536d9fcdd02f913d53dd3fcd83afeb7786ac910",
+      "showID": "366931951",
+      "count": 3,
+      "commentID": 50876670
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/pivot",
+      "sha256": "4bc7b3e27af7a9352af5a925ad7c16d29306cfe3255d0ae0434d1f0c56f55a9c",
+      "showID": "1073226719",
+      "count": 3,
+      "commentID": 50876692
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss2.flightcast.com/xmsftuzjjykcmqwolaqn6mdn",
+      "sha256": "cda87db9578e0a5ef2d9b957b93015fd556fefbf2b196f07a65d3bd24dbf30da",
+      "showID": "1291423644",
+      "count": 3,
+      "commentID": 50876692
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/FSI1483080183",
+      "sha256": "1dbdc49d40c4cd3871a2876e03c91816daca78250beb04f65d540fb7e8ecaa26",
+      "showID": "1253186678",
+      "count": 3,
+      "commentID": 50876698
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.deutschlandfunk.de/tatort-kunst-102.xml",
+      "sha256": "19b8117a9a505d735a7ffd0e86c21f40904c7dd203a6cdd8f94c442547fec68b",
+      "showID": "1704972975",
+      "count": 3,
+      "commentID": 50876698
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/106346b90/podcast/rss",
+      "sha256": "9c3780a9b2528dd543f06e7a5b6ab27630e7c0029d95f3685d324f46b74ba92c",
+      "showID": "1777363835",
+      "count": 3,
+      "commentID": 50876716
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://apple.dwarkesh-podcast.workers.dev/feed.rss",
+      "sha256": "bd70786137237056e45500e40e34900ef0f5dac03c6426ea9b5a6ba2f6dde2e8",
+      "showID": "1516093381",
+      "count": 3,
+      "commentID": 50883217
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.patreon.com/public-rss/2963533?show=875184",
+      "sha256": "7d8334706cd84938846d2ea3c046c00221a4fd97feba13afb19f2b272b09d6e5",
+      "showID": "1474001390",
+      "withheldURLs": 572,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50876769
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.patreon.com/public-rss/2799152?show=866475",
+      "sha256": "6bf83a9365d46083a2ed3bc6f09b67415bdcf386319763aa61f290a2122e0764",
+      "showID": "1513817688",
+      "withheldURLs": 210,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50878456
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/f94a82ac/podcast/rss",
+      "sha256": "973d4178dc600bdd21e9ce0063867b9190a0d0ff15cd9f2e51cea168ffc0d891",
+      "showID": "1760414713",
+      "count": 3,
+      "commentID": 50882152
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/ARML4460792039",
+      "sha256": "2aa6e7c31cd2e794c4cda10c844b11df82cd2ac84d710ee8031f908f547e01cf",
+      "showID": "1502178774",
+      "count": 3,
+      "commentID": 50882152
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/a-life-engineered",
+      "sha256": "51b8684b3c779b87ba855a4aafd1714de4edfd5821ab192f6a0cd82f71bf1064",
+      "showID": "1835557540",
+      "count": 3,
+      "commentID": 50876827
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/101adcf44/podcast/rss",
+      "sha256": "24215cbb85786f89d42f79b4fb58be8ce0d8ffd1fc008d20495af7bc4e01865e",
+      "showID": "1449884495",
+      "count": 3,
+      "commentID": 50876855
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/906465.rss",
+      "sha256": "1951209872916cbdec541795a9e8ff88e8bf19e9ed56e804191ed22555a8ee61",
+      "showID": "1630160928",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/lateralcast",
+      "sha256": "cfe5df46f982754a6507bd3631d5cd16e1d1b5a6756b147e3d23df91e96853ee",
+      "showID": "1648140033",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/humans",
+      "sha256": "de8d796f6780fd99c60ae2522b00da04bb8dec355cab4cbb48cc8d4d4d188040",
+      "showID": "1896666596",
+      "withheldURLs": 27,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/233006/destinations/1723082.xml",
+      "sha256": "323ca7a4dc6928f00abe630821a1475f2b45a9d9d84b18c4098b71c9930a7802",
+      "showID": "1494635006",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.amperwave.net/v2/feed/audacynetwork/search-engine",
+      "sha256": "584e5c60a434506dee119de2c36b0be1ec0322342a33bf76747b5d3352f81612",
+      "showID": "1614253637",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/thats-absurd-please-elaborate",
+      "sha256": "f9b8f92a0e2bcb9869f447a03971453259ec099b00bb4fd1bd8fc61c17eb400a",
+      "showID": "1680094699",
+      "withheldURLs": 168,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/1822302.rss",
+      "sha256": "6babd37b97907c3e4b0c84897e698b8a9371c961f66be7f05c50ed8cae2fa27e",
+      "showID": "1578405214",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/e9c2ee3c/podcast/rss",
+      "sha256": "74b33edc91c82fa3722e5f56f6552f9e3713af6d0c7cd4ede0821beb4e3651ff",
+      "showID": "1738545065",
+      "count": 3,
+      "commentID": 50876890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/632nm",
+      "sha256": "654f1700c0ada6c6932b9b62febe398c5ffb88558eeb4cd78534e33c6f9b17e4",
+      "showID": "1751170269",
+      "count": 3,
+      "commentID": 50876917
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT4787413333",
+      "sha256": "7104657713087d0d10841fe45f39d4889bbc64f36570ac359f590f89ad48ea64",
+      "showID": "1537788786",
+      "count": 3,
+      "commentID": 50876918
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT8434431415",
+      "sha256": "94f6718daa55700f708ee1e7f6ffd3a13972dc350162bfefae69cb0651855301",
+      "showID": "1457552694",
+      "count": 3,
+      "commentID": 50883070
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/empirepodcast",
+      "sha256": "bd7ab0b1de42d6715b57874b0ce8fec3ce96dafdf30b931539ca2d71cdaef53a",
+      "showID": "1639561921",
+      "count": 3,
+      "commentID": 50883163
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT1412515089",
+      "sha256": "7224baac147a59ad2c496821451092684349e295b82f03e2a9424fc5121f9051",
+      "showID": "360084272",
+      "exception": "The publisher's podcast feed couldn\u2019t be read.",
+      "count": 0,
+      "commentID": 50884544
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://lexfridman.com/feed/podcast/",
+      "sha256": "89a8c908ed081d2040d77c265c81bda2c8088ebb9be6217f53511a5beac9c8c1",
+      "showID": "1434243584",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/Y8lFbOT4",
+      "sha256": "025aab4ad291bf61e9eaf87c600b6a82718dc78c0117a78d910a6c0adfb6ca86",
+      "showID": "354668519",
+      "count": 3,
+      "commentID": 50881402
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/hubermanlab",
+      "sha256": "106826d256300164ccfd057a15d2e016bfe6ef0ab3c986f2e9432db47ef67eb9",
+      "showID": "1545953110",
+      "count": 3,
+      "commentID": 50880470
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/FGP6717686883",
+      "sha256": "5b72e576dce44680461a16f88c6bbb6e685dcbfac75fcdf9a3f3e962c65154bb",
+      "showID": "1584397047",
+      "count": 3,
+      "commentID": 50876961
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/644d3eb26d7c8a0011cf2a0b",
+      "sha256": "1779975a507685e3417ba4177f5e9bc275695452ebb76a414ae4524389cb4625",
+      "showID": "1685475850",
+      "count": 3,
+      "commentID": 50879768
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/6a96d424b0faeccb23c6c558",
+      "sha256": "6268e6ed780b763013f054e6403f7b0132103252a00b9fdad53d4b0ab5b93870",
+      "showID": "6807519047",
+      "count": 3,
+      "commentID": 50876970
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT6907573392",
+      "sha256": "ad8a9095342f3e049a9638878af3631a92903dc87aadae37a7e9233b7f6604c7",
+      "showID": "1853007888",
+      "count": 3,
+      "commentID": 50876977
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/DSLLC6297708582",
+      "sha256": "91a1faa9cf6e6054127d6f430a551c00981f01e7038447b8000982398fab1108",
+      "showID": "1141877104",
+      "count": 3,
+      "commentID": 50876979
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.thisamericanlife.org/podcast/rss.xml",
+      "sha256": "9eec715778cccf5c1cdba9276c209341fc7bc1016b4e37f38aa2fdbb99fae890",
+      "showID": "201671138",
+      "count": 3,
+      "commentID": 50877003
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.npr.org/g-s1-143588/podcast.xml",
+      "sha256": "6aa1f21c51be67a1057624d80a6eec4f1dbe8867dbc95d86834de7abfbdb7b98",
+      "showID": "6812430636",
+      "count": 3,
+      "commentID": 50877003
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/6HKOhNgS",
+      "sha256": "74eb0927d2de9235d7cc506b7fe8e338b1233dbb40395e9bde13b3ecfb2003d5",
+      "showID": "1528594034",
+      "count": 3,
+      "commentID": 50877003
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/2617061.rss",
+      "sha256": "2ac8e4ccd5fa3259e1bba7bda1c3cd96f8128bda39ccf340aee69f2c4d48d630",
+      "showID": "1759333374",
+      "count": 3,
+      "commentID": 50877071
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcast.latent.space/feed.xml",
+      "sha256": "377131efe9298cf018b23e0d32ebf189b35059a25aa62ae7d2af947cc7f50aac",
+      "showID": "1674008350",
+      "count": 3,
+      "commentID": 50877100
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:457245963/sounds.rss",
+      "sha256": "4e1513c524d0d55e52aa0ccb861b2c5d76b63bc7389212bdebea04642476ee32",
+      "showID": "1393845532",
+      "count": 3,
+      "commentID": 50877173
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/f84ea4/feeds.twit.tv/sn.xml",
+      "sha256": "15815314ec579c50afe44dc5756a8852658b0f2852a90993a1eb98dd066bd972",
+      "showID": "79016499",
+      "count": 3,
+      "commentID": 50877173
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/5093219.rss",
+      "sha256": "cd0fd3c6b98e8900d966a424e7ace605a6ecf59b5db8826281db95ecee468e0a",
+      "showID": "1135137367",
+      "count": 3,
+      "commentID": 50877173
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/YMH9003607771",
+      "sha256": "5bb4d3a1b0210773242537abdcbe7dbe0b027f8829cfc25eab003673642ddf94",
+      "showID": "1641200259",
+      "count": 3,
+      "commentID": 50877183
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/acmbytecast/feed.xml",
+      "sha256": "2346ffc0930b62938c765d2d385d580f9ba4664b66d25e939d2a4cfc9ba3fe43",
+      "showID": "1510829794",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/comparchpodcast/feed.xml",
+      "sha256": "40f048c0093f6bb5d009c81409ccd320b33916702e60a214fbcf97f617d97a17",
+      "showID": "1515736114",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.zencastr.com/f/oSn1i316.rss",
+      "sha256": "f785f388732e74fdc1d42d9e816eb9a08c4c8cb9239420526283c265e1ad904d",
+      "showID": "1687271887",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/futurology",
+      "sha256": "ca5098a07588215cda2b999745ca1954b57307591a7a5ec7e0d8989690d57822",
+      "showID": "1821718921",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://joy.quantamagazine.org/",
+      "sha256": "edf239e754d33bf0d05763f4de613021da953110422f559c697fb31b2d9445ea",
+      "showID": "1608948873",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/1e4a0eac/podcast/rss",
+      "sha256": "350a9614242e98be166234f8701aa2f90684e2596f4f95dbf8cf98edf605430c",
+      "showID": "1510472996",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/manifold-one",
+      "sha256": "ed3020f4d3c41ba4d7964805029aa71baac9e9bd15a26850e75a5bc6e1ff31d4",
+      "showID": "1450540825",
+      "count": 3,
+      "commentID": 50879559
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/664fde3eda02bb0012bad909",
+      "sha256": "46856e6a8098d77f9cd132a06a4c2b5a2f01faea2e17fe5f3de0d777bde0824c",
+      "showID": "1602572955",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/theoriesofeverything",
+      "sha256": "05466815c34579c698604761df4b6135b76325a32be9edd2fecb72658118cca0",
+      "showID": "1521758802",
+      "count": 3,
+      "commentID": 50877239
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/wgl4xEgL",
+      "sha256": "3c49cf793a36cc96be1b1f532de4944099ff4a7024b450fb467007adb09da43d",
+      "showID": "135066958",
+      "count": 3,
+      "commentID": 50877250
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/ee4336cb-155f-4488-90e0-b1400134e40e/77e6a3a7-290d-4a82-8164-b14001353ef2/podcast.rss",
+      "sha256": "8dec9ee5e9b422134d596ef26055a508bfef2f17086583c9f86e4ddb8d9299f0",
+      "showID": "1739582836",
+      "count": 3,
+      "commentID": 50877602
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/47475/destinations/159998.xml",
+      "sha256": "6611d398e2c450ac036b677bb5854fcc9fe483a95f057cf4f7e44745c4c97c29",
+      "showID": "703889772",
+      "count": 3,
+      "commentID": 50879040
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/17332/destinations/5627.xml",
+      "sha256": "328ce7b6d6598b4f6a13169da845d441176876aa97f039561a3558b2116f5674",
+      "showID": "261654474",
+      "count": 3,
+      "commentID": 50879040
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/68b1d0ea993d10acb9c3fe4f",
+      "sha256": "877e5c7507a49460634b4e05093afa62c322083fd14f5b1ad8855d58f37766d2",
+      "showID": "1685093486",
+      "count": 3,
+      "commentID": 50879515
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/complex-systems-with-patrick-mckenzie-patio11",
+      "sha256": "7c177587b8b29e5bf409eae7e68150a9c103d473baf91a7eab4c47bcdc2ac742",
+      "showID": "1753399812",
+      "count": 3,
+      "commentID": 50879559
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/294662/destinations/2315993.xml",
+      "sha256": "ac0f2525a5bc9076e9c6fec597ae075f17cada598c0a49b42ab0ad8e952ed496",
+      "showID": "1542136715",
+      "count": 3,
+      "commentID": 50879559
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/podcast.theworthyhouse.com/feed.xml",
+      "sha256": "161ce077b39e608b919d3d3410fcf20b94090166b394b271daa6f0da6c238277",
+      "showID": "1467085487",
+      "count": 3,
+      "commentID": 50879559
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/104219ecc/podcast/rss",
+      "sha256": "46eed1ed5666ebcc741f2c55191c379fe2b12970d065a4c84623ebb54cbb8604",
+      "showID": "1675310669",
+      "count": 3,
+      "commentID": 50879573
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://cdn.atp.fm/rss/public?wtvryzdm",
+      "sha256": "f3b9c749d8d30734748a4f9e43abbed7c40a466375d618a5790b9a1fffc6d962",
+      "showID": "617416468",
+      "count": 3,
+      "commentID": 50880143
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/vergecast",
+      "sha256": "f905dcdb1453048da35721bc3e6d666a617df34b3ef5c8962a8ef38f4b237906",
+      "showID": "430333725",
+      "count": 3,
+      "commentID": 50883202
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/recodedecode",
+      "sha256": "a0d362bfed06719cc12efe874bf533c097a981af6c9e07650c3f3b590b12d1f1",
+      "showID": "1011668648",
+      "count": 3,
+      "commentID": 50883202
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/Sl5CSM3S",
+      "sha256": "c620c731dc7facf174599e00ac98bde72faabbf07ffe3f245ecd096663b22270",
+      "showID": "1200361736",
+      "count": 3,
+      "commentID": 50887799
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://einschlafen-podcast.de/feed/mp3/",
+      "sha256": "bd0b60156c9697da2cfc685c6cfa18908261cc5703ecba72f31b59be5f9ca1b7",
+      "showID": "404463014",
+      "count": 3,
+      "commentID": 50880143
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/94577/destinations/480596.xml",
+      "sha256": "705cb32a2736ab90d4463c03be8c1ac57909b70f46c6260f1b4f92673b7c855a",
+      "showID": "733163012",
+      "count": 3,
+      "commentID": 50880248
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/1915447.rss",
+      "sha256": "84f7fe3ec23d726232e5a9b4eac034b8c8b90bb45aaf8df903c199c75ce1a4df",
+      "showID": "1603912731",
+      "count": 3,
+      "commentID": 50880784
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/2399216.rss",
+      "sha256": "1bec844515050cec889dbcc5663cd2af90cd5d4f043131253a71398f1dffb248",
+      "showID": "840986946",
+      "count": 3,
+      "commentID": 50880808
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/tractionmediaproductions/feed.xml",
+      "sha256": "25aa118bfa0aeefba29badf0f531c77d4c5c38ff96f96556de8eb25bb21c6433",
+      "showID": "1631699827",
+      "count": 3,
+      "commentID": 50882607
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/5d8327/feed.sleepwithmepodcast.com/",
+      "sha256": "5e72102e3a3a472ab8ef06b7d57716a4c0f34f91495c90aef5999ec2dc85619b",
+      "showID": "740675898",
+      "count": 3,
+      "commentID": 50883903
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/replyall",
+      "sha256": "6b70d2e9d5d3bad5a97aa1352e852d666526d03b44b8d0e9629ab88b788f1b57",
+      "showID": "941907967",
+      "count": 3,
+      "commentID": 50880678
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.strongsongspodcast.com/main",
+      "sha256": "2fc5836eb1a0c7d08e65da814bba3efe7f2e8e7d0abfe7ca5e787739daecea29",
+      "showID": "1443417194",
+      "count": 3,
+      "commentID": 50879687
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://500songs.com/feed/podcast/a-history-of-rock-music-in-500-songs/",
+      "sha256": "8037d0543ae479b661644127cf893eb02bf21fb795eae1c7edde9f451693271e",
+      "showID": "1437402802",
+      "count": 3,
+      "commentID": 50880869
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/d_wVsbEs",
+      "sha256": "c1b1a7592c5f753bbeaa010eb4ad5fe68dad5ee6df330f9ed2c5526c93a53798",
+      "showID": "1495604041",
+      "count": 3,
+      "commentID": 50883697
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/69f4fc80417b02e93870238b",
+      "sha256": "382b19648b59949aa0c916e5af9a2c723a173b42283e73b8ad6a9c79e7958ad6",
+      "showID": "1896449326",
+      "count": 3,
+      "commentID": 50883712
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/52444bf0/podcast/rss",
+      "sha256": "eda8ff0b2da3eda1bd676f1ab20dc451ec7c8dd6f6f9ecab8e446484eed4246c",
+      "showID": "1304192102",
+      "count": 3,
+      "commentID": 50883731
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/oxide-and-friends",
+      "sha256": "278821e5e23fda810e8a3290324102dcd1f53ebac8130a4ec6342adbb5a6baf7",
+      "showID": "1625932222",
+      "count": 3,
+      "commentID": 50879700
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/byb4nhvN",
+      "sha256": "254e377048519cd47da72b44283856908c541158c41bdf9b659cc45cf52524d2",
+      "showID": "316045799",
+      "count": 3,
+      "commentID": 50879710
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.twoscomplement.org/podcast/feed.xml",
+      "sha256": "a4dbd518cc9a99575225e88e98f629d2c050e9867bf09e2c4abb5b9c69cd7a84",
+      "showID": "1546393988",
+      "count": 3,
+      "commentID": 50879713
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcast.darknetdiaries.com",
+      "sha256": "bee19c004b90bfd20aa9e2919dbd576b57c3bac5508416f3d522e9cbc1034c4e",
+      "showID": "1296350485",
+      "count": 3,
+      "commentID": 50879713
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/683850ae998551779f11b31c",
+      "sha256": "7a9bc14a2d2249e6e84e6987ec74b254fafc741cefc08c0374c20c709fb81645",
+      "showID": "1818119776",
+      "count": 3,
+      "commentID": 50879713
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.runway23.fm/episodes?format=rss",
+      "sha256": "d47a16e4979fc9d60191e4d4fdc7f36747e4bd6c1714682030dccbd717d2b553",
+      "showID": "1896917264",
+      "count": 3,
+      "commentID": 50879713
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.hellointernet.fm/podcast?format=rss",
+      "sha256": "588fa50a9e0424f66713bd16586ab59a07545f9ac12efa5a95ae5b6ea9190aa6",
+      "showID": "811377230",
+      "count": 3,
+      "commentID": 50879713
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/3525780.rss",
+      "sha256": "10d5804857b995f2a4fffc2ca61fc55e3be09667a53187891fee3316c33ee836",
+      "showID": "1840154537",
+      "count": 3,
+      "commentID": 50879799
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/407036/destinations/3367133.xml",
+      "sha256": "ab072a42b57315f964cbdd092da183a3b85ebcb5185098211b57cca788ce2322",
+      "showID": "1615778073",
+      "count": 3,
+      "commentID": 50879809
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.cohostpodcasting.com/y3zHW5ae",
+      "sha256": "9493fd85497d38ec04640b80452a8501cffa5833b05e05615db7b8d155700e27",
+      "showID": "1663945029",
+      "count": 3,
+      "commentID": 50879809
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.redcircle.com/b6f505a9-f29d-4915-9e94-85182953a0ba",
+      "sha256": "14b7263bc62583b1ca446c4a580138f92fbe5075bed9cddfc290a8c140892ad5",
+      "showID": "1497785843",
+      "count": 3,
+      "commentID": 50879817
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/5166629.rss",
+      "sha256": "05732b376ba4718827f15995cefa99ea29bdfafa73daa14198143229a48e30c4",
+      "showID": "1469168641",
+      "count": 3,
+      "commentID": 50879869
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://my.slate.com/podcasts/feeds/amicus/",
+      "sha256": "314cf52b5e3afeccb236e4d70c0676eee23109f962f7d2a03233a904d755a689",
+      "showID": "928790786",
+      "count": 3,
+      "commentID": 50879869
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/DISPME4573820108",
+      "sha256": "dfd916ba827f6b337f13915005f758a7d13d2948e57674a83fa0cbca0b0da4be",
+      "showID": "1490993194",
+      "count": 3,
+      "commentID": 50879869
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/qjknXbdF",
+      "sha256": "a8bca2b259b532830e4c7ef8c1d6b9d04abdf1b26d817f0957d73cc4947baec1",
+      "showID": "1679657705",
+      "count": 3,
+      "commentID": 50879869
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.podcastmirror.com/bound-by-oath",
+      "sha256": "71217b6ea1bab17dba49428df998fe661d81d44230dd17217e331e5fbf5372d8",
+      "showID": "1445199346",
+      "count": 3,
+      "commentID": 50884064
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://badvoltage.org/feed/mp3/",
+      "sha256": "43ae56ac7057121845e5a65a1f147a535b3e602c4bcc8ff877f3936ba0ec57da",
+      "showID": "732017066",
+      "count": 3,
+      "commentID": 50880508
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/dd7643a4/podcast/rss",
+      "sha256": "c2e3d49fcef7c37a0cae9aedd58ca28d5d3f4dbf7ea6f384667937c47239dd13",
+      "showID": "1683109481",
+      "count": 3,
+      "commentID": 50879859
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://risky.biz/feeds/risky-business/",
+      "sha256": "cd9376c302a90338edce7574c97e83366e7fc15b52faa7b2a178291202570ca9",
+      "showID": "216478078",
+      "count": 3,
+      "commentID": 50879883
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:390557799/sounds.rss",
+      "sha256": "b98b6fd41d399f98a63f1f3c08827090d3b39685f3d4aa09bf5926555081a751",
+      "showID": "1399619562",
+      "count": 3,
+      "commentID": 50879955
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/1870388.rss",
+      "sha256": "4f852ae95bc54e31a615bc25c44fad92e2459e96fbd30833ff94c65994a9cbdd",
+      "showID": "1592855440",
+      "count": 3,
+      "commentID": 50879955
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/L9810DOa",
+      "sha256": "351b315052df3cf106bd1fb06bba64a304bfc42ac966034079a8c8f29d790962",
+      "showID": "1528917129",
+      "count": 3,
+      "commentID": 50879991
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/generalintellectunit.net/feed.xml",
+      "sha256": "0ddba16fc2a3eaad60964403618f3af1a02891c340cf5c074c31e0daeb27cd57",
+      "showID": "1304361213",
+      "count": 3,
+      "commentID": 50880012
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:861066976/sounds.rss",
+      "sha256": "80345fec042680fb1a12befb94947410ea7a7eca01541b0b34300553784413f2",
+      "showID": "1526914048",
+      "count": 3,
+      "commentID": 50880012
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/418103/destinations/3473495.xml",
+      "sha256": "01210a4d8e7c855afa7d0080c16cce2dc21b78ca514df174d68ddb8e3c35832c",
+      "showID": "1627427933",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:492135420/sounds.rss",
+      "sha256": "d09eaea3a67ab40709f7e15e3fbcc0f2028e57d15623960890803b5c26c5f3bd",
+      "showID": "1428209307",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcast.silverado.org/feed.xml",
+      "sha256": "e9c5f5de993b1551dd1b596325f9759f20d8ec0ca0023e4ab7a25ec4e01d6e31",
+      "showID": "1614010500",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/6a13c15d-181a-4a2e-a662-739d0e7f731a",
+      "sha256": "e895cb88cc5bcf917e1ca331c5416dbd26a760593a75f6e68774d35880c2bc61",
+      "showID": "1376303362",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/561260/destinations/4849865.xml",
+      "sha256": "94cdc1c5c8decf0a2b279573092ca143bbca11f2d9a65aee3f7b242b1162195f",
+      "showID": "1788550490",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/27f28f/feeds.megaphone.fm/dataoverdogma",
+      "sha256": "a6dd463668af7af050645c9538775056f20e4cb67af5702fc103767d8ce59bc2",
+      "showID": "1681418502",
+      "count": 3,
+      "commentID": 50880085
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://softskills.audio/feed.xml",
+      "sha256": "ca87488b9125401bd5799f07d37a5befebeacd95fff54c290e697aa3a52351e8",
+      "showID": "1091341048",
+      "count": 3,
+      "commentID": 50880091
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/137081/destinations/850607.xml",
+      "sha256": "7462f5afb6f94def20056fad212ca51941316f60274f7a65a027aacc508feaeb",
+      "showID": "983795625",
+      "count": 3,
+      "commentID": 50880153
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/not-so-quiet-on-the-western-front",
+      "sha256": "6f6a9485f46305ef3b267f0bbec149a8764fbede911afa7e4ef632f6dabca96e",
+      "showID": "1716885995",
+      "count": 3,
+      "commentID": 50880168
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/6e7d4d/feeds.megaphone.fm/ISML9402684841",
+      "sha256": "55028465c35ed9de187b0e66d94288509f69dbf7077ba161fecab1527eb3b89f",
+      "showID": "1247526593",
+      "count": 3,
+      "commentID": 50880198
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://access.acast.com/rss/d556eb54-6160-4c85-95f4-47d9f5216c49",
+      "sha256": "df8fc36e1acae553b99b075048db01418f623bffcb0900e3468e318de41fa47c",
+      "showID": "1449631195",
+      "withheldURLs": 2086,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50880198
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/9d5c107b-68d6-4c1b-8c80-45ee6a84c947",
+      "sha256": "217308375c0a2186247ea87f7da552628f5660b415cd5a5dc7b326503525e79a",
+      "showID": "1300577518",
+      "count": 3,
+      "commentID": 50889346
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/f6fb9cc/podcast/rss",
+      "sha256": "04dc5739e32bdcaf2df8be0637b5c88ec82ee3280c4e4dde4b31f4640b21e42b",
+      "showID": "1484451923",
+      "count": 3,
+      "commentID": 50880244
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://publicfeeds.net/f/18969/feed-rss.xml",
+      "sha256": "bea18f27b54789fc95ca3e936f012ad5a684c9100f154bb11e42be56c5ae6aaa",
+      "showID": "1896260781",
+      "count": 3,
+      "commentID": 50880291
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.wgbh.org/4614/feed-rss.xml",
+      "sha256": "6060a6a52c202f79c5aa30c9578810cf52943be352749e73a8a3d1be9500ea77",
+      "showID": "1705087719",
+      "count": 3,
+      "commentID": 50880360
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/EmVW7VGp",
+      "sha256": "e621dcead45c2289a8c19d72ef1cd5400639caea79445490f7ca7da5145bc97c",
+      "showID": "152249110",
+      "count": 3,
+      "commentID": 50880360
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.npr.org/510289/podcast.xml",
+      "sha256": "83215c7e11824e2bc6c475f1fabf6b552535f5d6de03f2c22158103af4755c14",
+      "showID": "290783428",
+      "count": 3,
+      "commentID": 50880360
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/2385534.rss",
+      "sha256": "4b72a9e313db3041f56144beb2e11a0276af9a0d62d674943257848e79f1727f",
+      "showID": "1380601120",
+      "count": 3,
+      "commentID": 50880360
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/rP60Wf24",
+      "sha256": "e170c58f91771cd4f80aceb3bf8c9951973aac4f21d158f12536d0fd0dcbcba8",
+      "showID": "1525936566",
+      "count": 3,
+      "commentID": 50880360
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://shwep.net/podcast/feed/",
+      "sha256": "dd9cee79b945f5977beba6a58dfe4e2506530c23ec28b201114bb34e886f26a6",
+      "showID": "1295957854",
+      "count": 3,
+      "commentID": 50880398
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/4NOSW3hj",
+      "sha256": "f67db13b6af3b06971302ee2aa808cd48adafa273f5c8f85a3f2c578f1e7f3b8",
+      "showID": "1022024768",
+      "count": 3,
+      "commentID": 50880399
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/471f49a0/podcast/rss",
+      "sha256": "2e53c40de3e7b0ae48f74a53948e39e4aab628691b9de6b7fbb2c9b37e3bb4e9",
+      "showID": "1573808070",
+      "count": 3,
+      "commentID": 50882974
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.riverside.com/hosting/fx6C2Wra.rss",
+      "sha256": "c707f532bd9ca708406d64ae66063e616dc32bc3c3c6d3ec0b656882c50331ed",
+      "showID": "6814871504",
+      "withheldURLs": 13,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50885559
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/19421/destinations/16399.xml",
+      "sha256": "3a845cc7c71fc8f62ae6357a907867bdf8acacb2ebc7975ba38e241c88620085",
+      "showID": "318345767",
+      "count": 3,
+      "commentID": 50884237
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://subtextpodcast.com/feed/podcast/",
+      "sha256": "b436750936ded2c25ceb95bc25b1ea007fc34b411aac8ccefbc7681b008d44e7",
+      "showID": "1526882382",
+      "count": 3,
+      "commentID": 50886802
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/hopwag/feed.xml",
+      "sha256": "d39ee80c9380e7cad7780299af6eaf8942ff85b29b5314076154944696d693a4",
+      "showID": "396903391",
+      "count": 3,
+      "commentID": 50889048
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/CNI7735748991",
+      "sha256": "cbb8065613b3806dd892d32ea2e8dc70fa388a2efdca4be2f07077ff53d66473",
+      "showID": "1740187810",
+      "count": 3,
+      "commentID": 50880473
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://talkpython.fm/episodes/rss",
+      "sha256": "42e306ea7aacddef543b5470a47168f6be1c1236cfe91d2de8f82da8a9b2f381",
+      "showID": "979020229",
+      "count": 3,
+      "commentID": 50885718
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/127327/destinations/763774.xml",
+      "sha256": "02519343399791dfaa80a42309004eedaaad6c859c9cd3882abaee546c944e45",
+      "showID": "1426530582",
+      "count": 3,
+      "commentID": 50880543
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/8164a88/podcast/rss",
+      "sha256": "27a3ac24fdb09f0f70797e75b5089bd0daa63c76571777090637a85f1481d2af",
+      "showID": "1454048279",
+      "count": 3,
+      "commentID": 50880543
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://barrouxchant.com/podcast.rss",
+      "sha256": "1cd2232c3725c3c88d09fb0011a9bda9c629f2da6afbd06908470526b37a484f",
+      "showID": "589172786",
+      "count": 3,
+      "commentID": 50880553
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/LI3617121267",
+      "sha256": "1e973b35d931ab0a23b6d7b3a59c4cdaf44e3c29c5fe7e09f3e066f755965711",
+      "showID": "1522960417",
+      "count": 3,
+      "commentID": 50880605
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:211911700/sounds.rss",
+      "sha256": "97eedecb5e5a716dfdd020d834df572e4f3b573592c9d1b68a3004d98f35e959",
+      "showID": "1097417804",
+      "count": 3,
+      "commentID": 50880605
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/QCD3550222091",
+      "sha256": "5af46b2b4102c7c0fa0b862815cea0474fd3c117bdc167e1fadda5ca7c590d79",
+      "showID": "1636336675",
+      "count": 3,
+      "commentID": 50880605
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/vchibanter/feed.xml",
+      "sha256": "237e43877c6cadbd4dc4b66022b4b861264614ddbc6d4f78b77757689047eebf",
+      "showID": "1784132870",
+      "count": 3,
+      "commentID": 50880605
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/TPG7656426334",
+      "sha256": "801abcd205285b546c38ff11a8e86e662c8e1e1dc502c52bb2a757f506a419a9",
+      "showID": "1878437990",
+      "count": 3,
+      "commentID": 50880683
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/81455/destinations/378284.xml",
+      "sha256": "4181bd12d8b81ed605203804a0e68c7d743b55fa2f4da91956b90362f8b947aa",
+      "showID": "1113853090",
+      "count": 3,
+      "commentID": 50880683
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/brettroberthall/feed.xml",
+      "sha256": "fbbbbfcd3ed504b1a39c239a575608bd56f581e37500838413c12b88b1b8ee55",
+      "showID": "1447087694",
+      "count": 3,
+      "commentID": 50880883
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/3729475.rss",
+      "sha256": "28d1dc9fd05027e9b85f50b4ff6fada2e969c0ee8c1512e379a8025e03497953",
+      "showID": "1791682745",
+      "count": 3,
+      "commentID": 50880929
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/HS2300184645",
+      "sha256": "2fc8022b1c6d42364c2c705aef53c86c42076805a6fcb7c431c51d6f2ab1a2d0",
+      "showID": "1469759170",
+      "count": 3,
+      "commentID": 50880961
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT9190936013",
+      "sha256": "d25d680b533188d6d56456a1a163e0d226949350dd175772e21e4b47238f2dbb",
+      "showID": "1611374685",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT9029505120",
+      "sha256": "e1a09621cb66e5d618f2d750483d65e70c51b908bc7432761c8d101d914b9453",
+      "showID": "1665265193",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT5336643697",
+      "sha256": "fe892ce6307980b015cea83dcd18f5cae281be6ad675a7d30ab1b33a9784eab8",
+      "showID": "1743030473",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/2315966.rss",
+      "sha256": "f4e893a155545c63f6fd4b6c70af591bb826ea6a63bea6033e2277c61d445a08",
+      "showID": "1734530193",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/plain-english",
+      "sha256": "9063b33306ed8311549a8df9c4925146cc287e1329c6de18ff83124da14ed1a9",
+      "showID": "1594471023",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/91567/destinations/457899.xml",
+      "sha256": "ba95fe23b74cd1c90992a676246dd2c24af70a7e1cb2f07596073c25b2b90aa7",
+      "showID": "1205359334",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/hNaFxXpO",
+      "sha256": "b5eccf10c68708996c197e32416fdf18c36c972b58981deb9f8ca6dd644d06dc",
+      "showID": "1521578868",
+      "count": 3,
+      "commentID": 50880975
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/193024.rss",
+      "sha256": "59b70328514efd13cd813ac059f61e5e7cb03e177887c086df6ee6859ed1a2a3",
+      "showID": "1548554104",
+      "count": 3,
+      "commentID": 50880996
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/shift-key",
+      "sha256": "fc80cc480dc7ef3dfeb1b69e5d398198c4e661333e2ad2b070a0390f833973fa",
+      "showID": "1728932037",
+      "count": 3,
+      "commentID": 50884124
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/458709.rss",
+      "sha256": "c5be564767c5d30ca7e057b5a6453bddfd8bd8e5ceca7dde845a33cb1da8d0e0",
+      "showID": "1769051199",
+      "count": 3,
+      "commentID": 50881251
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://thisislow.com/podcast.rss",
+      "sha256": "0b2cea4fa784cc5b2330e628ab5aeeae47e5124db9160a166b685a94d0234c70",
+      "showID": "6809689703",
+      "count": 3,
+      "commentID": 50881308
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/1163f4320/podcast/rss",
+      "sha256": "28dfefd565cd42b271485f2d9b7ac1acb278ec14524f08e05a5654946e39a36e",
+      "showID": "1798267956",
+      "count": 3,
+      "commentID": 50881308
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcast.firewallsdontstopdragons.com/feed/podcast/",
+      "sha256": "8c8a20b3cd032f4c255eb50a81c3f8cab1927a0c751b615c9c7cf984e15f6713",
+      "showID": "1213366517",
+      "count": 3,
+      "commentID": 50881308
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/2222783.rss",
+      "sha256": "006e9229393cda468768b0cbf4c94550d9f355bbaea1f7bf9e01935729deb195",
+      "showID": "1700004600",
+      "count": 3,
+      "commentID": 50881338
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/kEKXbjuJ",
+      "sha256": "c6e9214fe1303a10c58e6c268c727ee2b7d187f4df0a77b8f81a3ac6b271a305",
+      "showID": "1548604447",
+      "count": 3,
+      "commentID": 50881402
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/c0ae8c6e-22f0-4e9b-ac1c-ae390037ac53/7f5a4714-6b10-4ccf-a424-ae390037ac70/podcast.rss",
+      "sha256": "8e66704d6d055874701b53eafd713c8632718dbb56eafd058bbf79ad9e6fe895",
+      "showID": "1484511465",
+      "count": 3,
+      "commentID": 50881402
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/0e563f45-9d14-4ce8-8ef0-ae32006cd7e7/0d4cc74d-fff7-4b89-8818-ae32006cd7f0/podcast.rss",
+      "sha256": "08d5703fe7ee655f78ed8b00bf14610ce2a82b33fc7ea6f9b474aebc983f676e",
+      "showID": "1119389968",
+      "count": 3,
+      "commentID": 50881402
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/1143240.rss",
+      "sha256": "34254b87a979eac3081fbe7fec4b2c690014bb16c3298e68f830a722f0f6b484",
+      "showID": "1696214128",
+      "count": 3,
+      "commentID": 50881430
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.jupiterbroadcasting.com/lup",
+      "sha256": "7326d6c0b479b9d6c0eeaa47b40c5fb117e6427bedd3a73477555fe021c5dacd",
+      "showID": "687598126",
+      "count": 3,
+      "commentID": 50881808
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://access.acast.com/rss/f2925f7a-eb08-471a-9958-387cb5ee6353",
+      "sha256": "5ec753fa5244560afa76ea2e95d89fc8b731cc60af0d2688692acdf4483d6807",
+      "showID": "1520403988",
+      "withheldURLs": 683,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50882131
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/ADV3162807280",
+      "sha256": "e6376587327d1c28cdd31ba9675a07de345abad69fd914d5e010efb5866b3354",
+      "showID": "1521870190",
+      "count": 3,
+      "commentID": 50882141
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://api.substack.com/feed/podcast/10845.rss",
+      "sha256": "7d565e0556b9aec29d68c63c2500834ef5beeb6a115f36c5488fa5c9cbb7ad8e",
+      "showID": "1627920305",
+      "count": 3,
+      "commentID": 50882350
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/675858676d1777b3683ec351",
+      "sha256": "5d417576ae8ad3fb4858695db1c20c9b3938787c4ea82056df0243c1b355905f",
+      "showID": "1554567118",
+      "count": 3,
+      "commentID": 50882350
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss2.flightcast.com/xwn8rowh2w6x1hbyvleypcsj.xml",
+      "sha256": "00e90b62178d7427610a82cbe14ad4bcfa45f07b1f031ac714931e82672e27a6",
+      "showID": "1830375095",
+      "count": 3,
+      "commentID": 50882374
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.deutschlandfunk.de/deutschlandfunk-der-rest-ist-geschichte-100.xml",
+      "sha256": "a461acd83e5886e35a2d03538abc225dbf113514afba488c8f1554aade0a3917",
+      "showID": "1673952611",
+      "count": 3,
+      "commentID": 50882426
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/68935df5eef665d629ba5e4c",
+      "sha256": "eea4d1ed1d362417534fa8cec705f7b2e137a1ebe99415ea993edec84b8f0143",
+      "showID": "1733559978",
+      "count": 3,
+      "commentID": 50882426
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://geschichten-aus-der-geschichte.podigee.io/feed/mp3",
+      "sha256": "faed8fc27ca587eb8deb25928d13b61ac93bfe2f32509d3fdc6ca933ec404db8",
+      "showID": "1044844618",
+      "count": 3,
+      "commentID": 50883384
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/VMP2035168248",
+      "sha256": "eda80d24612739d7a33a117c7c554b9dbcfbc68f410207f254940989959b2b8c",
+      "showID": "1150510297",
+      "count": 3,
+      "commentID": 50882497
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://my.slate.com/podcasts/feeds/slate-money/",
+      "sha256": "ff4a25eda5275bf6dbdbc9dd871cc772c81e6519ec5017893e3c269ec0abf467",
+      "showID": "876523888",
+      "count": 3,
+      "commentID": 50882557
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/afbd76b8-eff2-442a-b938-b28e0126edad/d08826cd-f888-4cd3-b700-b28e0126edbb/podcast.rss",
+      "sha256": "727cfe235b273a7cca05a203eb87bf43f2f1b2204cb8df212304fb5148cacd19",
+      "showID": "1150800298",
+      "count": 3,
+      "commentID": 50882569
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/63aba8bc-2dc8-4f89-807a-ae280065a7cd/3892b9a1-a960-4f9e-bee7-ae280065a7db/podcast.rss",
+      "sha256": "02889058c4450568238c922e9ed29ab1644d8381b4385bc5996c79e3f281d466",
+      "showID": "960902903",
+      "count": 3,
+      "commentID": 50882602
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.captivate.fm/geopolitical-cousins/",
+      "sha256": "9748f7dcc527d48ad1453ca83c445f51d9fbb8fe5a59a2031b79525ff8df3f54",
+      "showID": "1802258017",
+      "count": 3,
+      "commentID": 50882682
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/254861/destinations/1928300.xml",
+      "sha256": "d6e8521fef169ae2fa1c1892bd4beb82dd6699d5765346e5473ec347e63e1aac",
+      "showID": "1502871393",
+      "count": 3,
+      "commentID": 50882829
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/5174627.rss",
+      "sha256": "cb015ff7a7b4e855614121f78637a33e71c842e0ed38ec373d656d870b2ec1ad",
+      "showID": "6804845033",
+      "count": 3,
+      "commentID": 50882841
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/ESP8794877317",
+      "sha256": "dbeda1f4054097ea60300df101e3f348d2cf0b84149853bba0fece78a69d2322",
+      "showID": "1077418457",
+      "count": 3,
+      "commentID": 50882841
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/62713b2fba62b7001272b4f9",
+      "sha256": "5472b7dec76db8fb04b29f5f77c2c6cd968aa45036a6d4aafa4197b418913cf6",
+      "showID": "1487406662",
+      "count": 3,
+      "commentID": 50882890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcasts.files.bbci.co.uk/w13xtvg9.rss",
+      "sha256": "4cfa4547f625e779e7d3a12aeca982eb2754b43d4e2c4eee5030bc3d17970227",
+      "showID": "1561990291",
+      "count": 3,
+      "commentID": 50882890
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/103dbb9d4/podcast/rss",
+      "sha256": "d453e10090d1eda65993f39f3f7437b9b3b110c03c354182fcb0e5a1a36c6b48",
+      "showID": "1809423411",
+      "count": 3,
+      "commentID": 50883046
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/JHM6229164720",
+      "sha256": "1002014f8c08d83c03c9e1357eb8bb4f8caeba765dac62d735aebf8629f3a330",
+      "showID": "1412849921",
+      "count": 3,
+      "commentID": 50883046
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://relay.fm/mpu/feed",
+      "sha256": "1aa6ea4ee93accb704bb5fc609c3d3a4bcec459d2323c7f727062d90ebeeec69",
+      "showID": "458066753",
+      "count": 3,
+      "commentID": 50883046
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://relay.fm/designed/feed",
+      "sha256": "9abe3080730afe00cdf33d0cddabe8ebda2612dd79ebb876de6d6c481bf2d6f0",
+      "showID": "6805068234",
+      "count": 3,
+      "commentID": 50883046
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/imTmqqal",
+      "sha256": "27f317c73ed86f96b0718ac06a6f80d9dc45f39dbfb47e1a20206ec126dc0ba4",
+      "showID": "1478036186",
+      "count": 3,
+      "commentID": 50882948
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.programmingthrowdown.com/rss/pt.rss",
+      "sha256": "3190b4ac97f2708f3365b91213793b111d62cd1b95ca359cefb5804fe8270d2f",
+      "showID": "427166321",
+      "count": 3,
+      "commentID": 50882948
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/46e42ca7-4921-5f04-a297-1970e72fd86d",
+      "sha256": "c8abd2f80ff60c354d8f1b9321af128e43418fca80b5b557d74cddd22eff4653",
+      "showID": "1450241676",
+      "count": 3,
+      "commentID": 50883054
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/63e2bf33319a5500113c9dd4",
+      "sha256": "dc8028a23b943f61e146d9f1a8bb86cd995238ecfaa5d6b6a19f1bd99b697bab",
+      "showID": "1670518893",
+      "count": 3,
+      "commentID": 50884288
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/587740/destinations/5102025.xml",
+      "sha256": "ceec2d376b00716a588e595735e02256790d0ec1be18db917b3f37c508df34a2",
+      "showID": "1829726898",
+      "count": 3,
+      "commentID": 50884288
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.redcircle.com/486f19ee-4001-41bb-a3cf-8bcbcaa10bac",
+      "sha256": "acc9386c2445bbee3ca5e8b1814686dffddd5d0d5b1b210a7a5c0ab7061f5f73",
+      "showID": "1746100837",
+      "count": 3,
+      "commentID": 50884288
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/mental-illness-happy-hour",
+      "sha256": "3f609124b556f60c0417465954339a5a5f63e6feca27ee618173af234668bb3f",
+      "showID": "427377900",
+      "withheldURLs": 724,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50883320
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://showfeed.rubenerd.au",
+      "sha256": "1f3e114f38137221b0d71c936b815f8be59baa2e453ec2143f382afd1f3f55d3",
+      "showID": "1003680071",
+      "count": 3,
+      "commentID": 50883464
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/112428/destinations/628353.xml",
+      "sha256": "f5b5685f5be3bda698b1820926fbfdcc7ab44cbeec01ae8615f1257d056d45b9",
+      "showID": "1330329512",
+      "count": 3,
+      "commentID": 50883483
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://my.slate.com/podcasts/feeds/political-gabfest/",
+      "sha256": "b3b3b69a819828793e8c5707cb3b1a630324b744185471c845690608d7a703fa",
+      "showID": "158004641",
+      "count": 3,
+      "commentID": 50883521
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/o4jAFXaw",
+      "sha256": "e480e4303112aa3cc9f2100536bc7d04c296b96c7fdad9062b085ef605ade009",
+      "showID": "73330715",
+      "count": 3,
+      "commentID": 50883599
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/jZLi00b4",
+      "sha256": "447f5416f82968abb179740b10723d2fe5bbc585eb63e30ed8a46bc45b89e70f",
+      "showID": "1242537529",
+      "count": 3,
+      "commentID": 50883618
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/TBIEA2761282490",
+      "sha256": "297b1ded8f5cc0bd3a75ab8daf71103ef6229e33850b33c0696affa4b8c012ee",
+      "showID": "1703615331",
+      "count": 3,
+      "commentID": 50883618
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.fireside.fm/selfhosted/rss",
+      "sha256": "21905122a50e3b2a98954925dcb56afc19723d843a2c98822830c0167a87455b",
+      "showID": "1477997392",
+      "count": 3,
+      "commentID": 50883745
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://bitflip.show/rss.xml",
+      "sha256": "6caec71fc37510f9d3ee87f162c2c08aaaeb8f69510674a8139f679e8ce533b4",
+      "showID": "1882773674",
+      "count": 3,
+      "commentID": 50883845
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/5178191.rss",
+      "sha256": "7b9d42defa27aefbc24272f7aa8793a2ef2302b9e5ab3cb264a25c783e662f11",
+      "showID": "6831815263",
+      "count": 3,
+      "commentID": 50883912
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.spreaker.com/show/6019906/episodes/feed",
+      "sha256": "47eeb0edb3db5afd53dda79c9fc2062f025ba86777fd4a5276395a38ecec1e64",
+      "showID": "1719025552",
+      "count": 3,
+      "commentID": 50883912
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/85177/destinations/408828.xml",
+      "sha256": "8f72d6e1aab0b7cc9509bf0054f071222a55d9f408c865d52faf82008af7b47f",
+      "showID": "1150623452",
+      "count": 3,
+      "commentID": 50883912
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://pinecast.com/feed/gundam-podcast",
+      "sha256": "e69e4791bf03ef5b13659c36f3670932cc54434a3572046fb93cb25d9238e624",
+      "showID": "1434773197",
+      "count": 3,
+      "commentID": 50883912
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/sinica",
+      "sha256": "c439b9870be2e6070709b96365d25406619c17147f0ae34fe4c7134ba76779cc",
+      "showID": "1121407665",
+      "withheldURLs": 569,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50883922
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/196289/destinations/1390991.xml",
+      "sha256": "366cf9ef72c08f8252ca870b8859907980bb663e5788f488d6e1fce1872a886c",
+      "showID": "1439837349",
+      "count": 3,
+      "commentID": 50883932
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcasts.files.bbci.co.uk/b006qykl.rss",
+      "sha256": "23e5ecfe1a48435758b4b8f00d864f0437ec3db66d7bdec976207e5a85a690fd",
+      "showID": "73330895",
+      "count": 3,
+      "commentID": 50884248
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/magic-the-gathering-drive-to-work-podcast",
+      "sha256": "7feb218f72374a6bed297568b7202830a7991b56b8fc722e86841e7f5b58bbae",
+      "showID": "580709168",
+      "count": 3,
+      "commentID": 50884313
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/d3d3abca-191a-4010-8160-b3530112d393/c639b22c-ee8c-43dd-86c1-b3530112d3a3/podcast.rss",
+      "sha256": "40e4ab49608008bc622917e56f12b16694350836cfdc7063a486748abf900571",
+      "showID": "1753117762",
+      "count": 3,
+      "commentID": 50884616
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://publicfeeds.net/f/17748/feed-rss.xml",
+      "sha256": "ad5e4bdd4f26edd776fbf3cad6d03c9107a77015f0e1a8aa330616106bbbbee4",
+      "showID": "6798327577",
+      "count": 3,
+      "commentID": 50884616
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/GLT1158789509",
+      "sha256": "e8910187e1681fc6d37e7d4d31693c7765897b7241b97334c59d672ea6323dcd",
+      "showID": "1177068388",
+      "count": 3,
+      "commentID": 50884639
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/572590/destinations/4955385.xml",
+      "sha256": "e667c168167b7498df87375ff716fb7a75785e55cf46b95e7b3456cbe6ad9f07",
+      "showID": "1802872853",
+      "count": 3,
+      "commentID": 50884656
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/177941/destinations/1206722.xml",
+      "sha256": "ee713b80b564b4a99aa7b7ef511755f96893699a33b8fea5054ea4a62f25abd8",
+      "showID": "1459202600",
+      "count": 3,
+      "commentID": 50884816
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.noagendaassets.com/noagenda.xml",
+      "sha256": "c4ebedb40ea904d711a9023ae71292d1d36190b9811d9162b7ef6fc514280332",
+      "showID": "269169796",
+      "count": 3,
+      "commentID": 50884911
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.captivate.fm/zeroknowledge/",
+      "sha256": "3420a05402d1a840f141518186a465cec31b9c2547e4bdbdbe7bf52ecbcc1461",
+      "showID": "1326503043",
+      "count": 3,
+      "commentID": 50885007
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/2632181.rss",
+      "sha256": "fd7c59ad40f14b3b5b5c4d3f8e5b153a3c5eeb7d50d21d9f1ac8bb48cf353687",
+      "showID": "6794345650",
+      "count": 3,
+      "commentID": 50885007
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.captivate.fm/future-ecologies/",
+      "sha256": "d981084cc1cafad52f7ee6ac4025721509987f4a7e915423ac39a3d65205e60a",
+      "showID": "1413365130",
+      "count": 3,
+      "commentID": 50885036
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/diggnation",
+      "sha256": "f5c4738edc43691aa9487b99869f30ad421f3218d731df7abe8392fc13b79d65",
+      "showID": "1766027468",
+      "count": 3,
+      "commentID": 50885069
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/633424/destinations/5592589.xml",
+      "sha256": "e1efa1b22b1d0988d08b49a40fe5929b12783e90caf014413e72302420cbc283",
+      "showID": "1818671690",
+      "count": 3,
+      "commentID": 50885102
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/1198b32c8/podcast/rss",
+      "sha256": "fdf7302c431e8030597c3aa9081cf297569722298c6434f3de486559a80a7a9a",
+      "showID": "6831799358",
+      "count": 3,
+      "commentID": 50885102
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.krpoliticaljunkie.com/feed/podcast/",
+      "sha256": "03a541d26b29bf05b61b8b3b0c743f0279761de161e227a175542b226c744e41",
+      "showID": "841181081",
+      "withheldURLs": 48,
+      "exception": "Too few eligible enclosures",
+      "count": 2,
+      "commentID": 50885654
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/259733/destinations/1970093.xml",
+      "sha256": "29ba5ce1c1ce13db0e1f226cddde8adf1ef04576bf5940e440319140eeddcc96",
+      "showID": "1505615678",
+      "count": 3,
+      "commentID": 50885654
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/LTN9584319601",
+      "sha256": "ce0b11499b5564a1160be9a371b1e6c3dc5d914dea8841a9099479140d2df6a5",
+      "showID": "976331027",
+      "count": 3,
+      "commentID": 50885654
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/4d466b38/podcast/rss",
+      "sha256": "28de5fb1983f9991d08e290ebab6e75c304b94012976bc751fd74f4fd52d5935",
+      "showID": "1556833187",
+      "count": 3,
+      "commentID": 50885654
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/STM2682689129",
+      "sha256": "904f38b52c9f45c9755c930beda1a09b609a5ebf3e49e33c7f13f891487f65ee",
+      "showID": "1808957243",
+      "count": 3,
+      "commentID": 50885253
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/wow-in-the-world",
+      "sha256": "a17cbe1580e12d410a8c560b9303b96c2749cd13957a2c153cd02570f3e0885e",
+      "showID": "1233834541",
+      "withheldURLs": 1115,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50885342
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/BB0tfiQq",
+      "sha256": "84b01419387926db395e507b9efa97e8138e73e2d438be384c8b9fd165ecd260",
+      "showID": "1483233279",
+      "count": 3,
+      "commentID": 50885342
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/fantastic-castle",
+      "sha256": "8f9bacd4d31810b11f3b0583fcc35921b2e85a25044abf77a5b0cd2bfb2abbc2",
+      "showID": "6784807422",
+      "withheldURLs": 25,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50885342
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.wbur.org/circleround/podcast",
+      "sha256": "1f8654e225abbfebe6e0f5793f150324563229cf7c50489c511dfab1022ab134",
+      "showID": "1246443751",
+      "count": 3,
+      "commentID": 50885342
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.abc.net.au/feeds/7388142/podcast.xml",
+      "sha256": "428e5faeede86aa967f9750b973ed748da55d191eec59a707b004b4b5d837ffb",
+      "showID": "1093699006",
+      "count": 3,
+      "commentID": 50885498
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/FO6kxYGj",
+      "sha256": "cfcda69ede7f57290bc8bf54eed5fc6ffefcc83568e5803c934328c89336e0cd",
+      "showID": "1278815517",
+      "count": 3,
+      "commentID": 50885306
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/4T39_jAj",
+      "sha256": "d241b920360e6975762a8abe0fec12b1ac6e44610c4b5e061524468855094528",
+      "showID": "325404506",
+      "count": 3,
+      "commentID": 50885306
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/VMP1872211679",
+      "sha256": "4c1e455e24a0ede6d3583f45648a396d8fa9bd1f8ccc0a3837d03c5cbe719ce1",
+      "showID": "1840983742",
+      "count": 3,
+      "commentID": 50885306
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/6628460c6b51e80012b834c2",
+      "sha256": "5b59f50b602b3cb4ece73ad6c9593dc3340c20a0d912605fe92cc03c1fcb6386",
+      "showID": "1743702376",
+      "count": 3,
+      "commentID": 50885306
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/7f3d9150-a284-4eb5-afdd-b36b012c131c/d0eda9ea-f1f7-4dbc-aeac-b36b012c1726/podcast.rss",
+      "sha256": "3b157a77234fcd098b4b80555f3a56d2066ac8062b5729ede5674c3a806ac99c",
+      "showID": "1844409167",
+      "count": 3,
+      "commentID": 50885430
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/32c25e85-1667-4acb-99fd-ae3c0021f33e/beacef48-19d2-4f52-b9e8-ae3c0021f347/podcast.rss",
+      "sha256": "e8fdebdff72479e5d5a2cebc954b61ba186055e9f2a2d4ed48a5b349caa596be",
+      "showID": "1602541473",
+      "count": 3,
+      "commentID": 50885430
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.redcircle.com/456de9ed-9382-4c5d-ad65-05f30aa96e07",
+      "sha256": "d6eefdd85f89d03d949a8c4e13c9c884926e53850ec8c31bced2daba498cea41",
+      "showID": "1721813926",
+      "count": 3,
+      "commentID": 50885580
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/78150/destinations/353920.xml",
+      "sha256": "1104d81ae10cb21d1c93749f84892c988c333857bafc6c3a1a0f522fa5574a35",
+      "showID": "1086182629",
+      "count": 3,
+      "commentID": 50885647
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/5a0d96c0/podcast/rss",
+      "sha256": "0d370f414886193443a6ea1a68ce81045f82421eeffcccd2debb272f190ece7d",
+      "showID": "1566662429",
+      "count": 3,
+      "commentID": 50885668
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.abc.net.au/feeds/9593214/podcast.xml",
+      "sha256": "deb9a501061938ad81ebb662a5b7120e4830fdb9881e5f4f927689c5eed14343",
+      "showID": "1381291342",
+      "count": 3,
+      "commentID": 50885723
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/DVVTS2890392624",
+      "sha256": "d3825cf129d8c8c666b94397edc190db01a6830039616bc7eba09262f29f2bf1",
+      "showID": "1648228034",
+      "count": 3,
+      "commentID": 50885963
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://changelog.com/podcast/feed",
+      "sha256": "013cf995977ca127781020f2d10c63b976fe5503c17210f84257e2287ec3cf97",
+      "showID": "341623264",
+      "count": 3,
+      "commentID": 50885967
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/2V4dK4EE",
+      "sha256": "e89ae0d767ee3adf062c1c43db829c326ed95d7e75dcad3456c662736b3223d4",
+      "showID": "897623231",
+      "count": 3,
+      "commentID": 50886000
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/4997224.rss",
+      "sha256": "a9b413e458542c7f882ba9a2291d95ee418da18e6343d8b40ac12e3154961b39",
+      "showID": "281400220",
+      "count": 3,
+      "commentID": 50886000
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.publicradio.org/public_feeds/marketplace",
+      "sha256": "332f194a11ed147187496a6b406ae13404da08aa273a5b5444c0fec681d0dbf0",
+      "showID": "201853034",
+      "count": 3,
+      "commentID": 50886000
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.publicradio.org/public_feeds/marketplace-tech",
+      "sha256": "455a5ed7b90757d5082938370e52e90d204e87ab751eab73c5ead26b6268709f",
+      "showID": "73330855",
+      "count": 3,
+      "commentID": 50886000
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.npr.org/510325/podcast.xml",
+      "sha256": "043ad198b51f4af55808e64f63b372482d1bef75234e1f02e3097310e8e8fea6",
+      "showID": "1320118593",
+      "count": 3,
+      "commentID": 50886000
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/b034de0e-930d-434b-9822-a7140060b2c0/95d715e5-10a7-4e54-b114-a9b4001be172/c47481a8-e548-4c2b-8592-ad48003dc9c2/podcast.rss",
+      "sha256": "784c238eabb8183c8457f9aefd2317f3689bf76495d605ba19d53ce5ecf1228a",
+      "showID": "1572748112",
+      "count": 3,
+      "commentID": 50886065
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/off-book",
+      "sha256": "efc28d92658465a33763df37c6cd0e982c11d7bd086ee5cdf222c97144ebed28",
+      "showID": "1260742439",
+      "withheldURLs": 384,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50886065
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/kZ0W9vjc",
+      "sha256": "0ab7be897de7e99efd77ec58968eefc9e5c557f0a58ec6693014d2cc3ce1ec00",
+      "showID": "1481398762",
+      "count": 3,
+      "commentID": 50886065
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/6624afac/podcast/rss",
+      "sha256": "b077b975f413819e3e1a253b92709979470a6af1468db16852bfa5fbf6dddc02",
+      "showID": "1595705633",
+      "count": 3,
+      "commentID": 50886519
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/NSR6851453137",
+      "sha256": "f8a79c115b56991265090350f3e4826d92f51d534e7d100fe3e3ee1a0dd90340",
+      "showID": "1704344656",
+      "count": 3,
+      "commentID": 50887114
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/67fd565089f827a873487345",
+      "sha256": "6a1f95c0a38ac470cbdb8b4dcab3397914638fe02099d7b312d4b0a613427113",
+      "showID": "1812415752",
+      "count": 3,
+      "commentID": 50887192
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/5128892.rss",
+      "sha256": "c83dc52233044a13673bd5a88792d35ec51c1f1a7d396f7b19ffc4baea0881dc",
+      "showID": "1737751787",
+      "count": 3,
+      "commentID": 50887359
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.fountain.fm/UZSKQcrOnhqYS1JopxGg",
+      "sha256": "cedf047b41b463bcd6e77608203ce2b7ff202d805cf821e554ac3dfcee8a0ab3",
+      "showID": "1482455669",
+      "count": 3,
+      "commentID": 50887422
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/JT6pbPkg",
+      "sha256": "5f15246e90059c93735f830f813f592694b5992b99ec170aca9b920c0260e98e",
+      "showID": "1476316441",
+      "count": 3,
+      "commentID": 50887601
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/534dc725-2971-42a1-b1bf-afaa0107416e/bee00526-7528-4581-b6b6-afaa01083a3d/podcast.rss",
+      "sha256": "7fa34461fd895fd723707b7f5e5f42bad62f0a9a5fdee106bb4ddf0d2bd1a1de",
+      "showID": "1677842672",
+      "count": 3,
+      "commentID": 50887601
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/66f5255eae48e0cfdb0b36bb",
+      "sha256": "85732b10db91132cf6f88b0cc25fb17000642aa452581e3f9d65d365fd6149ca",
+      "showID": "1770745380",
+      "count": 3,
+      "commentID": 50887712
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.ausha.co/vVW80F6lQwAm",
+      "sha256": "3b7a9ec6e40e370bb9537a3cc0e440336af8406635537fcaa3644532138f1202",
+      "showID": "1485527777",
+      "count": 3,
+      "commentID": 50887712
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/VMP7229898872",
+      "sha256": "83e25b63afe0692c99c735a4f94fbfaed6c3cf7b42516b45d1e749049e9f7d97",
+      "showID": "1774505095",
+      "count": 3,
+      "commentID": 50887799
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/86307/destinations/417698.xml",
+      "sha256": "f339a901c901748e1247f975c2a3ff08697f14ebe4aef32e3a1ce983d9b7d639",
+      "showID": "1158506284",
+      "count": 3,
+      "commentID": 50887845
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/70702/destinations/298196.xml",
+      "sha256": "3219115abdf5310ce921efb6d4e093ead3c6c168bea4680d3463de48b2d640af",
+      "showID": "682478916",
+      "count": 3,
+      "commentID": 50887893
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/byzantiumandfriends/feed.xml",
+      "sha256": "e9c788d5408b80a8eaf0d3b1a7105530458bb64a083d8eb0eb6cec1dab84d9bc",
+      "showID": "1480963005",
+      "count": 3,
+      "commentID": 50887893
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/e5f91208-cc7e-4726-a312-ae280140ad11/d64f756d-6d5e-4fae-b24f-ae280140ad36/podcast.rss",
+      "sha256": "a345edeb863a73847d311717fa068a6c4bae176f445182ed8c119aa66599e21b",
+      "showID": "1373812661",
+      "count": 3,
+      "commentID": 50887925
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/78d30acb-8463-4c40-a5ae-ae2d0145c9ff/bc7f369b-dce6-43c2-897e-ae2d0145ca12/podcast.rss",
+      "sha256": "0d9cf9795feeab5bea2b2315ae40e3ba670e8b6e4fed9793749c67b46d192a14",
+      "showID": "1449762156",
+      "count": 3,
+      "commentID": 50887925
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://anchor.fm/s/fc0914e0/podcast/rss",
+      "sha256": "97f093d0bb6a4e97bf1fb01a81541df26fb77615de3650b40bf04ef47ec2bf44",
+      "showID": "1547740313",
+      "count": 3,
+      "commentID": 50888196
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/dfh_verV",
+      "sha256": "c2296a493ff2ed3add60121c7fe6b09e99d43d0ce382ae4c176eba7da6abbc4e",
+      "showID": "1510056899",
+      "count": 3,
+      "commentID": 50888370
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/wtyppod/feed.xml",
+      "sha256": "f19621ddd26cc8695533cffa81bc2725deb6531efdd1fb0a700b895046044b7f",
+      "showID": "1487829595",
+      "count": 3,
+      "commentID": 50888372
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/NSR9305764198",
+      "sha256": "d151b9817103ae5ad367db76d39716c78e11a60bf5e572ff5a2fd7c2b754fe19",
+      "showID": "1656654358",
+      "count": 3,
+      "commentID": 50888701
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://audioboom.com/channels/1405050.rss",
+      "sha256": "d06126a8f2db7ae41fa3ebd5adae8098f7dc59549b01e764edf432d44047f281",
+      "showID": "665713706",
+      "count": 3,
+      "commentID": 50888701
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.megaphone.fm/NSR4657020948",
+      "sha256": "8d60d766c48e8ed45d633d82a2e243be6e2f5ef181972c5d85964cdeb1b09354",
+      "showID": "1508724464",
+      "count": 3,
+      "commentID": 50888701
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.dontgaslightmejesus.com/feed.xml",
+      "sha256": "aa0217b905c1a9728ee603501b22eceb97821899fd1d3bea40068dbe8a75ea0f",
+      "showID": "1839123390",
+      "count": 3,
+      "commentID": 50888701
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcasts.files.bbci.co.uk/p07nkd84.rss",
+      "sha256": "a2d39ce0c27b6b1bd50408504588cd8aad49e38ac58367341e92a77ba29c2105",
+      "showID": "1480370173",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcasts.files.bbci.co.uk/p05r6cgx.rss",
+      "sha256": "8fff8893f7a16c78457c28ae843cca72eb8063e2122b0de210831fe189710c91",
+      "showID": "1326104053",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.pdrl.fm/f2808b/www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/6a4a4e0f-8e8d-40e5-9d99-ae8601259b78/0f0d9558-3e6e-4af7-971b-ae860127535c/podcast.rss",
+      "sha256": "3ca2dead05d356e807d609e2f745b8cb1196f72003b3eb0439f8b648911d7206",
+      "showID": "1621757273",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/196460/destinations/1392473.xml",
+      "sha256": "c476e3ab84be3b2d1c768b5d2feb9f5c6bfd3ce1d6d4a91d5b3f578a4e316e03",
+      "showID": "1472354896",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://podcasts.files.bbci.co.uk/p060ms2h.rss",
+      "sha256": "aa85a17eaed7078aef67a998a428492d37e649cac14998b5ec85e10203aa8d5a",
+      "showID": "1357695290",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.cbc.ca/podcasting/includes/huntingwarhead.xml",
+      "sha256": "c892a52b488a17c363f656c64d802b901755f97ee2a620a27d312b486b242421",
+      "showID": "1480270157",
+      "withheldURLs": 5,
+      "editorialExclusions": [
+        "3445f93ebb0eaef6710a538506d070b5afe9eb430faf82e7ee46c88f0a371aa5",
+        "7a37000d11322454361035b6de22b1776a874e4e9829b5349db0d42a8fd939c1",
+        "8356dfaa8a92026986ce0833069f291617eb654edab76ecd2aacf69fc329b6b8"
+      ],
+      "exception": "All three listings belong to season two of the shared feed. Hunting Warhead is season one.",
+      "count": 0,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/9c074afa-3313-47e8-b802-a9f900789975/64247cc6-b987-4d5d-9358-ad5001241eb8/430db8e3-7d8f-457d-a050-ad5001241ec6/podcast.rss",
+      "sha256": "a6e5349d863e2775fa9d30f6490cbe1f1da47ce948902891157863fd639aea10",
+      "showID": "1488977521",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.simplecast.com/P0BiJiki",
+      "sha256": "545c495dee360236893058d07198809e9517d9d39650172d769a09d70c6b93ae",
+      "showID": "1212558767",
+      "count": 3,
+      "commentID": 50888779
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/scamfluencers",
+      "sha256": "55199dd127a61bff069134d52fced00d61cca73501ec8327649a98b976a1284d",
+      "showID": "1616682405",
+      "withheldURLs": 158,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50888931
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/business-wars",
+      "sha256": "af13257930a38d56b46b496b955d34ecacd9b49cf4519db3131a83314cce77bb",
+      "showID": "1335814741",
+      "withheldURLs": 719,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50888931
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.captivate.fm/thesocialradars/",
+      "sha256": "daca98c266670eec78da2ab3f3bd399ca990f2c47562587108c0a90a8220cfbe",
+      "showID": "1677066062",
+      "count": 3,
+      "commentID": 50888931
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/120710/destinations/704103.xml",
+      "sha256": "625abbf6e53c23413028dd21bb61baf66da3989dcefb60f9308c931f9ca5cae3",
+      "showID": "1375630453",
+      "count": 3,
+      "commentID": 50888931
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.transistor.fm/men-talking-mindfulness",
+      "sha256": "179a674c240fc43dd59cdae9c7fdda77bd469963907c8cc89a0c7380497fac94",
+      "showID": "1536077981",
+      "count": 3,
+      "commentID": 50888789
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.podbean.com/multiverseemployeehandbook/feed.xml",
+      "sha256": "896b0184753e3700348482e5867f23223723f3b6e32a4183ac05ea7e40fd7a94",
+      "showID": "1764134739",
+      "count": 3,
+      "commentID": 50888957
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.art19.com/last-week-in-ai",
+      "sha256": "221c8e0ddf503860fd836eb2422f914c304722140060681bddb08a5e58c6e6e6",
+      "showID": "1502782720",
+      "withheldURLs": 305,
+      "exception": "All URLs withheld",
+      "count": 0,
+      "commentID": 50888985
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/66510864c0852400122bc7be",
+      "sha256": "571a737f6de4586777da43a59913714b61dc0fc0984a157331e698201bde4129",
+      "showID": "1538788132",
+      "count": 3,
+      "commentID": 50889055
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.buzzsprout.com/1026985.rss",
+      "sha256": "75d6f4aa9d25b49ea34725a59b13815526ffe7f740a99e26f28478a8373fd645",
+      "showID": "1510124746",
+      "count": 3,
+      "commentID": 50889070
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://publicfeeds.net/f/8376/clickhere",
+      "sha256": "5a9864f47cdfa0c6685620b0128964bec017e509c3fe1522571be692cadc8217",
+      "showID": "1225077306",
+      "count": 3,
+      "commentID": 50889070
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feed.cdnstream1.com/zjb/feed/download/1b/c6/58/1bc65871-3b5b-4b18-a05e-b5a2c1eec713.xml",
+      "sha256": "99ec4a3f9133e017ceb1ee53afde280986e023eb4e064298316122bd2b57f518",
+      "showID": "73330616",
+      "count": 3,
+      "commentID": 50889346
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.abc.net.au/feeds/2888650/podcast.xml",
+      "sha256": "75b9be870c599d57a15749698a8a4b6cb180df7f199055a0c5dcc0eb23db546b",
+      "showID": "73330911",
+      "count": 3,
+      "commentID": 50889346
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://rss.libsyn.com/shows/474285/destinations/4022211.xml",
+      "sha256": "29e747886ce1ae37efa3aa108ba8b18880cc768294687eb806bd8f70d9f9e701",
+      "showID": "557975157",
+      "count": 3,
+      "commentID": 50889346
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/f4e26994-3ddb-4ec7-b855-ae32006cd5de/ea4fae0c-3282-4cfd-b315-ae32006cd5ec/podcast.rss",
+      "sha256": "f7fec744f9db52f88bef5b6440eaf854c01ea1d9393806652d1ec914239d9aa9",
+      "showID": "1455379351",
+      "count": 3,
+      "commentID": 50889346
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/b53d3462-8bc8-46b5-875c-99d8b173ed52",
+      "sha256": "27ae218e6b36356f0a2d11787b0bb57e6f582af2a26763a16aa6b3a71417e960",
+      "showID": "527579475",
+      "count": 3,
+      "commentID": 50889374
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.acast.com/public/shows/68e4c0be965488b63a6987c5",
+      "sha256": "8ec31540a115cc21a8c75e0ebfeb17bc0e5fce072cc899b0e0c028cc21f2197d",
+      "showID": "1711362652",
+      "count": 3,
+      "commentID": 50883163
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://redbarradio.net/feed/rbr",
+      "sha256": "9126a7b5a54553ac52f0795a81e61ca6356983d5eccc560b803ad8123ca0241f",
+      "showID": "redbar",
+      "editorialExclusions": [
+        "4a5de7df43f403280338dbcf3ad995e605fa0425dc95db08ac46993201cab92d"
+      ],
+      "exception": "The same 15-second audio clip appears on 28 distinct entries.",
+      "count": 2,
+      "commentID": 50883971
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://feeds.soundcloud.com/users/soundcloud:users:320774653/sounds.rss",
+      "sha256": "b5d4520a6f4237908c9cfb0ac41edb5547a14a22a4d42f1e2bb89f5b9c6a8bd3",
+      "showID": "1269408057",
+      "count": 3,
+      "commentID": 50880121
+    }
+  ]
+}

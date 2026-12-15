@@ -19,7 +19,9 @@
 		8E26FEC9EC1938A50C22A11C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1660315740E5E746ECE306C /* Theme.swift */; };
 		92F2AF5A88B4D3BC54EA57EE /* cover142.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0B7A171B6B8C0A38F5E881B4 /* cover142.jpg */; };
 		954404D5A0921A8E289A68F1 /* CollectionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DDBFB7EF13ECE34125809B3 /* CollectionViews.swift */; };
+		A42F954CF6F9D66D5E1F2BBC /* TideScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F9C83633245C7E76B9FF1FC /* TideScrubber.swift */; };
 		A4A8FCFE7EDA123F8F603A42 /* cover35.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1566A19374530F352B7357A8 /* cover35.jpg */; };
+		AA24CC0FAE88D25C0FEDC154 /* CoastArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 730CAD700AEB5B47418D9829 /* CoastArt.swift */; };
 		AD5007C84547DD9EABEE8348 /* cover10.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9D66E9ADB18DC1C6FCBDEEF1 /* cover10.jpg */; };
 		C888D031BB9F5383547EDD18 /* cover15.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C93BDCEA7B3E2196C31F4DA7 /* cover15.jpg */; };
 		C92DD38BB236E742A08BF4AA /* Discover.swift in Sources */ = {isa = PBXBuildFile; fileRef = F52B670EB298C1299A5922D6 /* Discover.swift */; };
@@ -54,6 +56,8 @@
 		4548BFB333E90C7BB009DE8A /* CoastWalkthrough.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CoastWalkthrough.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5656E906CD6F9851BDD23EB8 /* cover59.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover59.jpg; sourceTree = "<group>"; };
 		592111C793ECEE284B806A5C /* cover4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover4.jpg; sourceTree = "<group>"; };
+		6F9C83633245C7E76B9FF1FC /* TideScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TideScrubber.swift; sourceTree = "<group>"; };
+		730CAD700AEB5B47418D9829 /* CoastArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastArt.swift; sourceTree = "<group>"; };
 		783085910B1D2E1079267FF1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9D66E9ADB18DC1C6FCBDEEF1 /* cover10.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover10.jpg; sourceTree = "<group>"; };
 		A56D230B3CF8518EF11F07D4 /* Walkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walkthrough.swift; sourceTree = "<group>"; };
@@ -89,6 +93,7 @@
 			children = (
 				783085910B1D2E1079267FF1 /* Assets.xcassets */,
 				F5A32C6DC8134D1185D4B3FE /* Covers */,
+				FEDD663E5F362EA0E8064179 /* Shared */,
 				7D165369495E1A0454207135 /* Sources */,
 				E77B4DB5574A3BA8BC58B4FC /* Walkthrough */,
 				E5415196521554BFBD657EF7 /* Products */,
@@ -129,6 +134,16 @@
 				15272DB963DD75D627C2BC4A /* cover143.jpg */,
 			);
 			path = Covers;
+			sourceTree = "<group>";
+		};
+		FEDD663E5F362EA0E8064179 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				730CAD700AEB5B47418D9829 /* CoastArt.swift */,
+				6F9C83633245C7E76B9FF1FC /* TideScrubber.swift */,
+			);
+			name = Shared;
+			path = ../Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -233,6 +248,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7C16E170F65333274509BF21 /* CoastApp.swift in Sources */,
+				AA24CC0FAE88D25C0FEDC154 /* CoastArt.swift in Sources */,
 				954404D5A0921A8E289A68F1 /* CollectionViews.swift in Sources */,
 				7E0BF9171DD9192FBCDBF962 /* Demo.swift in Sources */,
 				CECD6023BFDB5667B1C32087 /* Details.swift in Sources */,
@@ -240,6 +256,7 @@
 				518B11E4A94C7A2B293A33E3 /* PlayerScreen.swift in Sources */,
 				DFCEB94A7AC7498D3F8BFA95 /* SearchScreen.swift in Sources */,
 				8E26FEC9EC1938A50C22A11C /* Theme.swift in Sources */,
+				A42F954CF6F9D66D5E1F2BBC /* TideScrubber.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
