@@ -212,6 +212,26 @@ uv run --locked jupyter nbconvert --to notebook --execute --ExecutePreprocessor.
 
 The notebook checks the saved mention and pair totals against fresh queries. It recomputes the broader match set locally and reads the saved GDS results. Only clicking a source link needs network access.
 
+#### December 15 review
+
+The [executed notebook](Analysis.ipynb) uses a reviewed replay of the December 15, 2026 capture. Both passes used the same 519 available posts and 785 saved source records. The original extraction produced 1,029 spans and 1,261 hypotheses. Reported usage cost an estimated USD 1.115928, with USD 0.36702225 reserved for nine attempts with unknown usage. The review made no new requests.
+
+| Selection | Spans | Shows | Episodes | Show endorsers | Show pairs |
+|---|---:|---:|---:|---:|---:|
+| Original headline | 190 | 134 | 3 | 88 | 33 |
+| Reviewed headline | 187 | 123 | 8 | 83 | 32 |
+| Original broader | 274 | 155 | 5 | 110 | 48 |
+| Reviewed broader | 284 | 148 | 15 | 107 | 57 |
+
+The [matching rules](Resolution.md#which-associations-count) now check the whole normalized title and the evidence for each association. Seven original headline spans moved to the broader set alone. Review excluded eight headline and three broader-only associations, including [a TV recommendation](https://news.ycombinator.com/item?id=50885146) and [a host mismatch](https://news.ycombinator.com/item?id=50877602). Of 35 added spans, 12 qualified for both sets, nine for the broader set alone and 14 for neither. All original hypotheses remain in the file.
+
+- **Show rankings changed.** [A recovered endorsement](https://news.ycombinator.com/item?id=50876509) raised Acquired to seven posts and four supporters. [A longer reference](https://news.ycombinator.com/item?id=50882011) to Darknet Diaries now qualifies only under the broader rule. That leaves six headline posts and three supporters for the former leader. Darknet Diaries leads the broader set with 14 posts and six supporters.
+- **Shared support stays thin.** All 32 headline pairs depend on one supporter each. Dropping the longest list leaves 26 pairs. The Rest Is Politics replaces The Ezra Klein Show at the top of the betweenness ranking. Only the broader set has a pair with two shared supporters, Search Engine and Darknet Diaries, even after removing the two longest lists.
+- **Episodes still tie.** The original three headline episodes came from [one post](https://news.ycombinator.com/item?id=50884198). Each of the eight now appears in just one post. [Numbered links](https://news.ycombinator.com/item?id=50880996) supply three more, and the [Acquired](https://news.ycombinator.com/item?id=50877348) and [Search Engine](https://news.ycombinator.com/item?id=50888985) posts supply one each. The broader set includes 15 episodes from six posts. [Two guest leads](https://news.ycombinator.com/item?id=50888985) lack matching entries in the short archive and [another interview](https://news.ycombinator.com/item?id=50885581) has two plausible matches.
+- **Few replies permit comparison.** Of 1,057 headline reply–target pairs, 908 come from replies to the opening post. Thirteen identify the same target and five permit a stance comparison, up from eleven and four. The additional agreement comes from [the reply](https://news.ycombinator.com/item?id=50877348) to the recovered Acquired endorsement. All five agree. This small, selected sample cannot establish consensus.
+
+Review targeted omissions and conflicts identified in a sample. Remaining title collisions, missed references and mixed opinions reduced to one stance can change these results. The notebook reports each set separately and includes digests for the original evidence, review, revised evidence and projection.
+
 ### Inspect the records
 
 Verification reconstructs the typed records and recomputes coverage, support, pair evidence and projection. It checks metric coverage and settings without running GDS. The graph can be read directly in Python.
