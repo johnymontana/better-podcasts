@@ -67,12 +67,6 @@ def _metadata(graph: Neo4jGraph) -> dict:
     return root.properties
 
 
-def _support(headline: Measures) -> dict:
-    paths = {(r.left, r.right): [s.model_dump(mode="json") for s in r.support]
-             for r in headline.links}
-    return {"supporters": headline.supporters, "support": paths}
-
-
 def _read_metrics(graph: Neo4jGraph) -> GDSRun:
     props = _metadata(graph)
     rows = []
@@ -113,7 +107,7 @@ def verify(path: Path) -> Study:
             or metrics.gds_version != gds.VERSION or metrics.settings != gds.settings_for(projection)):
         raise ValueError("Incomplete or inconsistent GDS provenance")
     expected = build_graph(thread, results, resolution, provenance)
-    add_analysis(expected, projection, metrics, **_support(headline))
+    add_analysis(expected, headline, metrics)
     if canonical(graph) != canonical(expected):
         raise ValueError("Graph records, references or analysis differ from verified evidence")
     return Study(thread, results, resolution, provenance, _metadata(expected)["evidence_digest"],
@@ -155,7 +149,7 @@ async def _publish(directory: Path, graph: Neo4jGraph) -> Path:
         thread, results, resolution, _ = evidence(read_graph(writer.path))
         headline = measure(thread, results, resolution)
         metrics = gds.analyze(headline.projection)
-        writer.write_analysis(headline.projection, metrics, **_support(headline))
+        writer.write_analysis(headline, metrics)
 
         isolated = Path(folder) / "isolated" / OUTPUT
         isolated.parent.mkdir()

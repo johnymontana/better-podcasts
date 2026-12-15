@@ -12,12 +12,13 @@ from neo4j_graphrag.components.kg_writer import KGWriter, KGWriterModel
 from neo4j_graphrag.components.types import (
     LexicalGraphConfig, Neo4jGraph, Neo4jNode, Neo4jRelationship,
 )
-from pydantic import JsonValue, validate_call
+from pydantic import validate_call
 
 from .contracts import (
-    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Hypothesis, Item, Mention, Projection,
+    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Hypothesis, Item, Mention,
     Resolution, RunProvenance, stable_id, validate_extractions,
 )
+from .measures import Measures
 
 
 def _json(value) -> str:
@@ -205,25 +206,21 @@ class RelateWriter(KGWriter):
                 raise ValueError("Closed Relate file differs from the input graph")
             stage.replace(self.path)
 
-    def write_analysis(
-        self, projection: Projection, gds_run: GDSRun, *, supporters: dict[str, int],
-        support: dict[tuple[str, str], JsonValue],
-    ) -> None:
+    def write_analysis(self, headline: Measures, gds_run: GDSRun) -> None:
         """Add the headline projection, pair audit paths and streamed scores by show ID."""
         graph = read_graph(self.path)
-        add_analysis(graph, projection, gds_run, supporters=supporters, support=support)
+        add_analysis(graph, headline, gds_run)
         self._stage(graph)
 
 
-def add_analysis(
-    graph: Neo4jGraph, projection: Projection, gds_run: GDSRun, *, supporters: dict[str, int],
-    support: dict[tuple[str, str], JsonValue],
-) -> None:
+def add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None:
     """Attach the same derived records during writing and independent read-back."""
+    projection = headline.projection
     gds_run.validate_against(projection)
-    if supporters.keys() != set(projection.show_ids) or support.keys() != {
-        (p.left, p.right) for p in projection.pairs
-    }:
+    supporters = headline.supporters
+    links = {(r.left, r.right): r for r in headline.links}
+    if (supporters.keys() != set(projection.show_ids) or len(links) != len(headline.links)
+            or links.keys() != {(p.left, p.right) for p in projection.pairs}):
         raise ValueError("Support coverage differs from the projection")
     shows = {n.id: n for n in graph.nodes if n.label == "Show"}
     capture, = (n for n in graph.nodes if n.label == "Capture")
@@ -241,12 +238,13 @@ def add_analysis(
         )
     for pair in projection.pairs:
         a, b = pair.left, pair.right
-        if pair.weight > min(supporters[a], supporters[b]):
-            raise ValueError("Pair weight exceeds show support")
-        union = supporters[a] + supporters[b] - pair.weight
-        graph.relationships.append(_edge(a, "CO_RECOMMENDED", b, weight=pair.weight,
-                                         jaccard=pair.weight / union,
-                                         support_json=_json(support[a, b])))
+        link = links[a, b]
+        if link.weight != pair.weight or link.weight > min(supporters[a], supporters[b]):
+            raise ValueError("Pair weight differs from projection or exceeds show support")
+        graph.relationships.append(_edge(
+            a, "CO_RECOMMENDED", b, weight=link.weight, jaccard=link.jaccard,
+            support_json=_json([row.model_dump(mode="json") for row in link.support]),
+        ))
 
 
 def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, RunProvenance]:

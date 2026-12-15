@@ -121,6 +121,34 @@ def test_resume_replay_and_move(services, monkeypatch, tmp_path):
     assert list(alone.parent.iterdir()) == [alone] and alone.read_bytes() == before
 
 
+@pytest.mark.parametrize("field", ["weight", "jaccard", "support_json"])
+def test_recommendation_readback(services, field):
+    # Split Bea's posts between two people. Only Ada recommends both shows.
+    request = services.hn.side_effect
+
+    def split_author(client, hn_id):
+        item = json.loads(request(client, hn_id))
+        if hn_id == 5:
+            item["by"] = "Fran"
+        return json.dumps(item).encode()
+
+    services.hn.side_effect = split_author
+    main(["run", str(services.folder), *PAID])
+    path = services.folder / OUTPUT
+    link, = verify(path).headline.links
+    assert link.weight == 1 and link.jaccard == 1 / 3
+    support, = link.support
+    assert support.left_posts == support.right_posts == [2, 3]
+    changed = support.model_dump()
+    changed["left_posts"] = [2, 4]
+    values = {"weight": 2, "jaccard": 1.0,
+              "support_json": json.dumps([changed], sort_keys=True, separators=(",", ":"))}
+    with relate.connect(str(path)) as db:
+        db.execute(f"MATCH ()-[r:CO_RECOMMENDED]->() SET r.{field} = $value", {"value": values[field]})
+    with pytest.raises(ValueError, match="analysis differ"):
+        verify(path)
+
+
 def test_incomplete_retrieval_and_failed_extraction(services):
     folder = services.folder
     services.hn.side_effect = ValueError("synthetic retrieval failure")
