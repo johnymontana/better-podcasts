@@ -241,7 +241,9 @@ final class PostcardShellTests: XCTestCase {
         tap(retry, in: app)
         XCTAssertTrue(app.buttons["Offline"].firstMatch.waitForExistence(timeout: 15))
         app.buttons["Offline"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Ready to play"].waitForExistence(timeout: 5))
+        let audio = app.descendants(matching: .any)["Offline audio"].firstMatch
+        XCTAssertTrue(audio.waitForExistence(timeout: 5))
+        XCTAssertTrue(audio.label.contains("No audio downloaded"))
     }
 
     func testFirstLaunchAndSettings() {
@@ -917,11 +919,10 @@ private extension XCTestCase {
         let options = app.buttons.matching(identifier: "Episode options")
         if !app.navigationBars["Show"].waitForExistence(timeout: 3), show.isHittable { show.tap() }
         XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 8))
-        // The new availability control can put even the first lazy row below the fold.
-        app.swipeUp()
-        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
+        // A lazy show list can expose just one row at a time at larger sizes.
         for index in 0..<count {
-            options.element(boundBy: index).tap()
+            let label = "More actions for Local episode \(index + 1)"
+            tap(options.matching(NSPredicate(format: "label == %@", label)).firstMatch, in: app)
             app.buttons["Play Last"].tap()
         }
         return app
@@ -946,6 +947,9 @@ private extension XCTestCase {
 
     func localQueue(downloadAll: Bool = false) -> XCUIApplication {
         let app = queueLocalEpisodes(3)
+        // Up Next keeps these three download controls together, independent of the lazy show list.
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
         let download = app.buttons.matching(identifier: "Download episode")
         download.firstMatch.tap()
         let downloaded = app.buttons.matching(identifier: "Remove download")
@@ -956,6 +960,7 @@ private extension XCTestCase {
             download.firstMatch.tap()
             XCTAssertTrue(downloaded.element(boundBy: 2).waitForExistence(timeout: 5))
         }
+        app.navigationBars.buttons.firstMatch.tap()
 
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)
@@ -1668,7 +1673,7 @@ final class FlightTests: XCTestCase {
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
         checkFlight(2, minutes: 1)
-        XCTAssertTrue(app.staticTexts["Missing audio · Local episode 2"].exists)
+        XCTAssertTrue(app.buttons["Local episode 2, Acquired"].exists)
         capture("Flight interrupted")
         app.terminate()
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
@@ -1744,7 +1749,7 @@ final class FlightTests: XCTestCase {
         XCTAssertEqual(mini.value as? String, time)
         openPreparedPlaylist(app, named: "Flight")
         checkFlight(2, minutes: 1)
-        XCTAssertTrue(app.staticTexts["Missing audio · Local episode 3"].exists)
+        XCTAssertTrue(app.buttons["Local episode 3, Acquired"].exists)
         checkQueue()
         third.tap()
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
@@ -1777,10 +1782,164 @@ final class FlightTests: XCTestCase {
 
 @MainActor
 final class TripJourneyTests: XCTestCase {
+    func testOneMissingAtSmallestTextOffline() { checkMissing(count: 1, largest: false, strict: true) }
+    func testOneMissingAtLargestTextOnline() { checkMissing(count: 1, largest: true, strict: false) }
+    func testTwentyMissingAtSmallestTextOnline() { checkMissing(count: 20, largest: false, strict: false) }
+    func testTwentyMissingAtLargestTextOffline() { checkMissing(count: 20, largest: true, strict: true) }
+
+    private func checkMissing(count: Int, largest: Bool, strict: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline",
+            "BP_TEST_TRIP_QUEUE": String(count), "BP_TEST_REQUEST_COUNTS": "1",
+            "BP_TEST_FORBID_STREAMING": "1"
+        ]
+        if strict {
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+            app.buttons["Offline"].firstMatch.tap()
+            toggleOfflineMode(app, on: true)
+            app.terminate()
+            app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+            app.launchEnvironment["BP_TEST_TRIP_QUEUE"] = nil
+        }
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName",
+                               largest ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryXS"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        func requests() -> String {
+            app.buttons["Search"].firstMatch.tap()
+            tap(app.buttons["Filters"], in: app)
+            let counter = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fixture requests'")).firstMatch
+            for _ in 0..<5 where !counter.exists { app.swipeUp() }
+            XCTAssertTrue(counter.waitForExistence(timeout: 5))
+            XCTAssertEqual(counter.value as? String, "Transfers 0")
+            let reading = counter.label
+            XCTAssertTrue(reading.hasSuffix("blocked 0"))
+            app.buttons["Done"].tap()
+            app.buttons["Offline"].firstMatch.tap()
+            return reading
+        }
+        let before = requests()
+        if strict { XCTAssertEqual(before, "Fixture requests 0, blocked 0") }
+        checkOfflineMode(app, on: strict)
+        waitForOfflineProgress(app, ready: 0, total: count)
+        let summary = app.buttons["Missing audio · \(count)"]
+        let titles = (1...count).map { "The long way around the Pacific by overnight ferry, part \($0)" }
+        let labels = titles.map { $0 + ", Local fixture 6" }
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        if count > 1 {
+            XCTAssertEqual(summary.value as? String, "Collapsed")
+            tap(summary, in: app)
+        }
+        XCTAssertEqual(summary.value as? String, "Expanded")
+        let links = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'The long way'"))
+        XCTAssertEqual(links.allElementsBoundByIndex.map(\.label), labels)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved · ≈'")).firstMatch.exists)
+        let ends = count == 1 ? [0] : [0, count - 1]
+        for index in ends {
+            let row = app.buttons[labels[index]]
+            if largest { XCTAssertGreaterThan(row.frame.height, 150) }
+            if index == 0 {
+                for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+                capture("Missing audio · \(count) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+                // At maximum text the first line can be tappable while the part number is below the screen.
+                if row.frame.maxY > app.frame.maxY {
+                    app.swipeUp()
+                    XCTAssertTrue(row.isHittable)
+                    capture("Complete missing title · \(count)")
+                }
+            }
+            row.tap()
+            XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 6))
+            XCTAssertTrue(app.staticTexts[titles[index]].exists)
+            XCTAssertTrue(app.staticTexts[strict ? "Offline mode · Audio unavailable" : "Not downloaded"].exists)
+            capture("Missing episode details · \(index + 1)")
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons["Prepare Up Next"].waitForExistence(timeout: 5))
+            XCTAssertEqual(summary.value as? String, "Expanded")
+            checkOfflineMode(app, on: strict)
+        }
+        XCTAssertEqual(requests(), before)
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        if !strict {
+            // Finish just the selected items and check the list while the preview remains mounted.
+            for (offset, index) in ends.reversed().enumerated() {
+                app.buttons[labels[index]].tap()
+                tap(app.buttons["Download episode"], in: app)
+                if app.navigationBars["Episode"].exists {
+                    app.navigationBars.buttons.firstMatch.tap()
+                }
+                let ready = offset + 1
+                waitForOfflineProgress(app, ready: ready, total: count)
+                XCTAssertFalse(app.buttons[labels[index]].exists)
+                if ready == count {
+                    XCTAssertFalse(summary.exists)
+                } else {
+                    XCTAssertTrue(app.buttons["Missing audio · \(count - ready)"].exists)
+                    XCTAssertEqual(links.count, count - ready)
+                }
+            }
+        }
+    }
+
+    func testAudioCardAndQueueShortcutAcrossStrictRelaunch() {
+        let app = openDiscover(feed: "normal")
+        tap(app.buttons["show.1050462261"], in: app)
+        tap(app.buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Play Last"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        let audio = app.descendants(matching: .any)["Offline audio"].firstMatch
+        func checkEmpty() {
+            XCTAssertTrue(audio.waitForExistence(timeout: 8))
+            XCTAssertTrue(audio.label.contains("No audio downloaded"))
+            XCTAssertTrue(audio.label.contains("internet connection"))
+            XCTAssertFalse(audio.label.contains("Ready to play"))
+            XCTAssertFalse(app.buttons["Open player"].exists)
+        }
+        checkEmpty()
+        capture("No audio downloaded")
+        toggleOfflineMode(app, on: true)
+        app.buttons["View Up Next"].tap()
+        XCTAssertTrue(app.staticTexts["1 queued"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        checkEmpty()
+        waitForOfflineProgress(app, ready: 0, total: 1)
+        toggleOfflineMode(app, on: false)
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        waitForOfflineProgress(app, ready: 1, total: 1)
+        XCTAssertTrue(audio.label.contains("Ready to play"))
+        XCTAssertTrue(audio.label.contains("1 downloaded"))
+        app.swipeDown()
+        capture("One verified download")
+        tap(app.buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Mark Played"].tap()
+        XCTAssertTrue(audio.label.contains("All downloads played"))
+        XCTAssertFalse(audio.label.contains("0 min"))
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        capture("All downloads played")
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = "vanished"
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        checkEmpty()
+        waitForOfflineProgress(app, ready: 0, total: 1)
+        XCTAssertTrue(app.buttons["Missing audio · 1"].exists)
+        capture("Missing file after relaunch")
+    }
+
     func testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch() throws {
         let app = queueLocalEpisodes(2)
         let prepare = app.buttons["Make available offline"]
-        let total = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2 downloaded ·'")).firstMatch
+        let total = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'Offline audio' AND label CONTAINS '2 downloaded ·'")).firstMatch
         let toggle = app.buttons["Mini player play or pause"]
         let mini = app.buttons["Open player"]
 
@@ -1850,6 +2009,13 @@ final class TripJourneyTests: XCTestCase {
         let cancel = app.buttons["Cancel preparation"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         capture("Large text pending queue")
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        let audio = app.descendants(matching: .any)["Offline audio"].firstMatch
+        XCTAssertTrue(audio.label.contains("No audio downloaded"))
+        XCTAssertFalse(audio.label.contains("Ready to play"))
+        capture("Paused with no verified audio")
+        toggleOfflineMode(app, on: false)
         tap(cancel, in: app)
         XCTAssertTrue(app.staticTexts["Canceled · 1 skipped"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.progressIndicators["Available offline"].firstMatch.value as? String, "0 of 1 ready")
@@ -1865,6 +2031,12 @@ final class TripJourneyTests: XCTestCase {
         tap(app.buttons["Make available offline"], in: app)
         XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 5))
         capture("Show window")
+        tap(app.buttons["Crossing the bay, 99% Invisible"], in: app)
+        let detail = app.navigationBars["Episode"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Crossing the bay"].exists)
+        detail.buttons.firstMatch.tap()
+        XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         openNewPlaylistPicker(app, named: "Island hopping")
         app.buttons["Morning ferry"].tap()

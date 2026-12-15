@@ -156,6 +156,9 @@ final class AppModel {
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
             install(state, catalog: podcasts, store: database)
+            #if DEBUG
+            services.fixtures?.seedTripQueue(in: self)
+            #endif
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {
                 player.start(record.episode, show: show, localURL: downloads.localURL(for: record.episode),

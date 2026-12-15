@@ -33,7 +33,8 @@ struct AppServices: Sendable {
             let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()
             let root = URL.temporaryDirectory.appending(component: id.uuidString, directoryHint: .isDirectory)
             databaseURL = root.appending(component: "BetterPodcasts.rl")
-            downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
+            let downloads = environment["BP_TEST_DOWNLOAD"] == "vanished" ? "EmptyDownloads" : "Downloads"
+            downloadsDirectory = root.appending(component: downloads, directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             policy = NetworkPolicy(suite: sessionID)

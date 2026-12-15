@@ -235,6 +235,7 @@ private struct EpisodeFilters: View {
                 if ProcessInfo.processInfo.environment["BP_TEST_REQUEST_COUNTS"] == "1",
                    let fixtures = AppServices.current.fixtures {
                     Text("Fixture requests \(fixtures.dispatched.values.reduce(0, +)), blocked \(fixtures.blocked.values.reduce(0, +))")
+                        .accessibilityValue("Transfers \(fixtures.dispatched[.backgroundTransfer, default: 0])")
                 }
                 #endif
             }

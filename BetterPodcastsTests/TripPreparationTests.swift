@@ -94,6 +94,51 @@ final class TripPreparationTests: XCTestCase {
         await app.prepareTrip(queue, episodes: [first, second])
     }
 
+    func testOnlyVerifiedUnfinishedAudioContributesRemainingTime() async throws {
+        let services = offlineServices()
+        let file: URL
+        do {
+            let app = await open(services)
+            XCTAssertTrue(app.tripSummary([]).ready.isEmpty)
+            XCTAssertFalse(app.tripSummary([first]).allPlayed)
+            app.download(first)
+            await app.downloads.waitForIdle()
+            let ready = app.tripSummary([first, second])
+            XCTAssertEqual(ready.ready, [first])
+            XCTAssertEqual(ready.seconds, first.duration)
+            XCTAssertFalse(ready.allPlayed)
+            app.markPlayed(first)
+            XCTAssertTrue(app.tripSummary([first, second]).allPlayed)
+            app.setOffline(true)
+            try await waitUntilOffline(app)
+            file = try XCTUnwrap(app.downloads.localURL(for: first))
+            await app.checkpoint()
+        }
+        try FileManager.default.removeItem(at: file)
+        let restored = await open(services)
+        let missing = restored.tripSummary([first])
+        XCTAssertTrue(missing.ready.isEmpty)
+        XCTAssertEqual(missing.missing, [first])
+        XCTAssertFalse(missing.allPlayed)
+        XCTAssertEqual(missing.seconds, 0)
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
+    }
+
+    func testPendingTransferDoesNotCountWhilePaused() async throws {
+        let services = offlineServices(download: "hanging")
+        let app = await open(services)
+        app.download(first)
+        await app.downloads.waitForIdle()
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        XCTAssertEqual(services.fixtures?.transfers.first?.state, .suspended)
+        let summary = app.tripSummary([first])
+        XCTAssertTrue(summary.ready.isEmpty)
+        XCTAssertEqual(summary.missing, [first])
+        XCTAssertFalse(summary.allPlayed)
+        XCTAssertEqual(summary.bytes, 0)
+    }
+
     func testVerifiedCountsBytesTimeSpeedAndMissingFile() async throws {
         let app = await open(offlineServices())
         await prepareTwoEpisodeQueue(app)
@@ -112,6 +157,10 @@ final class TripPreparationTests: XCTestCase {
         XCTAssertEqual(app.tripSummary(items).seconds, 3_000)
         app.library.records[first.id]?.finished = true
         XCTAssertEqual(app.tripSummary(items).seconds, 0)
+        XCTAssertFalse(app.tripSummary(items).allPlayed)
+        app.markPlayed(second)
+        XCTAssertTrue(app.tripSummary(items).allPlayed)
+        XCTAssertEqual(app.tripSummary(items).unknownDurations, 0)
         try FileManager.default.removeItem(at: path)
         XCTAssertEqual(app.tripSummary(items).missing, [first])
         await app.checkpoint()

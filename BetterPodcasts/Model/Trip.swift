@@ -57,6 +57,8 @@ struct TripSummary {
     var seconds = 0.0
     var unknownDurations = 0
 
+    var allPlayed: Bool { !ready.isEmpty && seconds == 0 && unknownDurations == 0 }
+
     func needsSpace(_ free: Int64?) -> Bool {
         guard let free, !missing.isEmpty else { return false }
         return free <= 0 || remainingBytes > free
@@ -69,20 +71,20 @@ extension AppModel {
         var seen = Set<String>()
         for episode in episodes where seen.insert(episode.id).inserted {
             let record = library.records[episode.id]
-            let observed = record?.duration ?? 0
-            let duration = observed > 0 ? observed : episode.duration
             let item = downloads.manifest[episode.id]
             if downloads.localURL(for: episode) != nil, let audio = item?.audio {
                 summary.ready.append(episode)
                 summary.bytes += audio.stamp.bytes
-                if duration.isFinite, duration > 0 {
-                    let left = record?.finished == true ? 0 : max(0, duration - (record?.position ?? 0))
-                    summary.seconds += left / Double(library.rate > 0 ? library.rate : 1)
+                guard record?.finished != true else { continue }
+                if let remaining = SearchRepository.remainingSeconds(episode, in: library) {
+                    summary.seconds += remaining
                 } else {
                     summary.unknownDurations += 1
                 }
             } else {
                 summary.missing.append(episode)
+                let observed = record?.duration ?? 0
+                let duration = observed > 0 ? observed : episode.duration
                 let transferred = item?.state == .pending ? item?.receivedBytes ?? 0 : 0
                 let total = item?.expectedBytes ?? (duration > 0 && duration <= 31_536_000 ? Int64(duration * 16_000) : 0)
                 if total > 0 { summary.remainingBytes += max(0, total - transferred) }
