@@ -54,6 +54,98 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertTrue(app.buttons["Following"].exists)
     }
 
+    private func captureShow(_ title: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "\(title) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)"
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testSearchFindsOlderTitleAndResetsAfterConfirmedMiss() {
+        let app = application(feed: "pages")
+        open("1050462261", in: app)
+        let field = app.textFields["Search episodes"]
+        let beacon = app.buttons["Play Voyage 1 Beacon"]
+        let reset = app.buttons["Show all episodes"]
+        XCTAssertTrue(app.buttons["More episodes"].waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("bex" + XCUIKeyboardKey.delete.rawValue + "acon\n")
+        XCTAssertTrue(beacon.waitForExistence(timeout: 6))
+        XCTAssertFalse(reset.exists)
+        XCTAssertFalse(app.buttons["More episodes"].exists)
+        app.buttons["Download episode"].tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 6))
+        app.buttons["On this device"].tap()
+        XCTAssertTrue(beacon.waitForExistence(timeout: 6))
+        app.buttons["Episode options"].tap()
+        app.buttons["Mark Played"].tap()
+        app.buttons["Newest first"].tap()
+        app.buttons["Unplayed only"].tap()
+        XCTAssertTrue(app.staticTexts["No matching downloads"].waitForExistence(timeout: 6))
+        reset.tap()
+        XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Clear search"].exists)
+        field.tap()
+        field.typeText("absent\n")
+        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons.matching(identifier: "Show all episodes").count, 1)
+        XCTAssertFalse(app.buttons["More episodes"].exists)
+        reset.tap()
+        XCTAssertTrue(app.buttons["More episodes"].waitForExistence(timeout: 6))
+        app.buttons["Offline"].firstMatch.tap()
+        app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        open("1050462261", in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("beacon\n")
+        revealFirstEpisode(beacon, in: app)
+        XCTAssertTrue(beacon.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Remove download"].exists)
+        captureShow("Offline match · larger text")
+    }
+
+    func testSortPaginatesFilteredShowAndRestartsOnPublisherChange() {
+        let app = application(feed: "pages")
+        open("1050462261", in: app)
+        let field = app.textFields["Search episodes"]
+        let more = app.buttons["More episodes"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("voyage\n")
+        let newest = app.buttons["Play Voyage 61"]
+        let oldest = app.buttons["Play Voyage 1 Beacon"]
+        XCTAssertTrue(newest.waitForExistence(timeout: 6))
+        for direction in ["Oldest first", "Newest first"] {
+            let ascending = direction == "Oldest first"
+            app.buttons[ascending ? "Newest first" : "Oldest first"].tap()
+            app.buttons[direction].tap()
+            let first = ascending ? oldest : newest
+            XCTAssertTrue(first.waitForExistence(timeout: 6))
+            XCTAssertEqual(field.value as? String, "voyage")
+            captureShow(direction)
+            for _ in 0..<2 {
+                XCTAssertTrue(more.waitForExistence(timeout: 6))
+                more.tap()
+            }
+            XCTAssertTrue(more.waitForNonExistence(timeout: 6))
+            app.swipeUp()
+            XCTAssertTrue(app.buttons["Play Voyage 62"].waitForExistence(timeout: 6))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.01)).tap()
+            XCTAssertTrue(first.waitForExistence(timeout: 6))
+        }
+        app.buttons["Newest first"].tap()
+        app.buttons["Oldest first"].tap()
+        XCTAssertTrue(oldest.waitForExistence(timeout: 6))
+        app.pullToRefreshShow()
+        XCTAssertTrue(app.buttons["Play Voyage 1 Beacon revised"].waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, "voyage")
+        XCTAssertTrue(more.exists)
+    }
+
     func testFreshAndReusedLibraryAreUsableWhileRefreshHangs() {
         let app = application(feed: "hanging")
         for fresh in [true, false] {
@@ -64,10 +156,7 @@ final class CachedBrowseTests: XCTestCase {
             XCTAssertTrue(app.activityIndicators["Refreshing episodes"].exists)
             if !play.isHittable { app.swipeUp() }
             XCTAssertTrue(play.isHittable)
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            image.name = fresh ? "Fresh cached listing" : "Cached listing after relaunch"
-            image.lifetime = .keepAlways
-            add(image)
+            captureShow(fresh ? "Fresh cached listing" : "Cached listing after relaunch")
             if fresh {
                 XCTAssertFalse(app.buttons["Remove download"].exists)
                 app.buttons["Download episode"].tap()
@@ -87,10 +176,7 @@ final class CachedBrowseTests: XCTestCase {
         revealFirstEpisode(play, in: app)
         XCTAssertTrue(play.exists)
         XCTAssertTrue(app.staticTexts["Episodes may be out of date."].exists)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Stale listing and retry"
-        image.lifetime = .keepAlways
-        add(image)
+        captureShow("Stale listing and retry")
         retry.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         revealFirstEpisode(play, in: app)
