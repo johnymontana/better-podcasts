@@ -22,6 +22,7 @@ struct AppServices: Sendable {
     var fixtures: FixtureServices?
     var artworkResponse: (@Sendable () async throws -> Data)?
     var retractPair = false
+    var reviewedDiscussion = false
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -49,6 +50,7 @@ struct AppServices: Sendable {
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
             let discussion = environment["BP_TEST_DISCUSSION"]
+            reviewedDiscussion = !live && discussion == "reviewed"
             if !live, discussion == "pair" || discussion == "retracted" {
                 catalogName = "FixturePairCatalog"
                 retractPair = discussion == "retracted"

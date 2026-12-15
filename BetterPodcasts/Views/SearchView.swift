@@ -10,6 +10,7 @@ struct LibrarySearchRoute: Hashable {
 
 struct SearchView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let seed: Episode?
     private let isRoot: Bool
     @State private var query: SearchRepository.Query
@@ -92,28 +93,31 @@ struct SearchView: View {
 
     @ViewBuilder private var ordinarySearch: some View {
         AvailabilityPicker(localOnly: $query.localOnly)
-        topics
-        HStack {
+        let controls = typeSize >= .xxLarge || term.hasSuffix("?")
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 18))
+        controls {
             Button { editing = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
+                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
             }
-            Spacer()
-            if !summary.isEmpty {
-                Button("Clear filters") { query = .init(term: query.term, seedEpisodeID: seed?.id) }
-            }
+            if seed == nil { AnswerPreference(searchTerm: term) }
         }
-        .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         if !summary.isEmpty {
-            Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
-        }
-        if seed == nil { AnswerPreference() }
-        if seed == nil && term.isEmpty && summary.isEmpty {
-            if let show = app.featuredCatalog.first {
-                suggestion(LocalAnswers.question(for: show), icon: "bubble.left.and.bubble.right")
+            ViewThatFits(in: .horizontal) {
+                HStack { activeFilters }
+                VStack(alignment: .leading) { activeFilters }
             }
-            suggestion("Build a 90-minute mix", icon: "timer")
-            Text("Find a show, creator, guest or phrase in cached episodes, notes and approved discussion excerpts.")
-                .font(.subheadline).foregroundStyle(Color.mutedInk)
+        }
+        if seed == nil && term.isEmpty && summary.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Try a search").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                if let show = app.featuredCatalog.first {
+                    suggestion(LocalAnswers.question(for: show), icon: "bubble.left.and.bubble.right")
+                    Divider()
+                }
+                suggestion("Build a 90-minute mix", icon: "timer")
+            }
         }
         let show = questionShow
         if !episodeOnly, show == nil, app.library.following.count > 1 {
@@ -140,43 +144,16 @@ struct SearchView: View {
         let location = asking && term.hasSuffix("?") && term.lowercased().hasPrefix(prefix.lowercased())
         let phrase = location ? String(term.dropFirst(prefix.count).dropLast()) : term
         return SearchResults(query: $query, ranking: ranking, term: show?.title ?? phrase, question: asking ? term : nil,
-                             episodeOnly: episodeOnly, hasGuests: hasGuests)
+                             showQuestionID: show?.id, episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(asking).id(app.snapshot?.id).id(app.feedRevision)
             .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
     }
 
-    private var topics: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                chip(nil, "All topics")
-                ForEach(app.selectableTopics) { chip($0.id, $0.label) }
-                ForEach(query.topicIDs.subtracting(app.selectableTopics.map(\.id)).sorted(), id: \.self) { id in
-                    chip(id, "Topic unavailable")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func chip(_ id: String?, _ label: String) -> some View {
-        let selected = id.map(query.topicIDs.contains) ?? query.topicIDs.isEmpty
-        return Button {
-            if let id {
-                if selected { query.topicIDs.remove(id) } else { query.topicIDs.insert(id) }
-            } else { query.topicIDs.removeAll() }
-        } label: {
-            HStack(spacing: 6) {
-                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-                Text(label)
-            }
-            .font(.subheadline.bold()).padding(.horizontal, 15).frame(minHeight: 44)
-            .foregroundStyle(selected ? .white : Color.ink)
-            .background(selected ? Color.action : Color.seaGlass, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("topic." + (id ?? "all"))
+    @ViewBuilder private var activeFilters: some View {
+        Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
+        Button("Clear filters") { query = .init(term: query.term, seedEpisodeID: seed?.id) }
+            .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
     }
 }
 
@@ -230,9 +207,43 @@ private struct EpisodeFilters: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var query: SearchRepository.Query
 
+    private var topics: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                chip(nil, "All topics")
+                ForEach(app.selectableTopics) { chip($0.id, $0.label) }
+                ForEach(query.topicIDs.subtracting(app.selectableTopics.map(\.id)).sorted(), id: \.self) { id in
+                    chip(id, "Topic unavailable")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip(_ id: String?, _ label: String) -> some View {
+        let selected = id.map(query.topicIDs.contains) ?? query.topicIDs.isEmpty
+        return Button {
+            if let id {
+                if selected { query.topicIDs.remove(id) } else { query.topicIDs.insert(id) }
+            } else { query.topicIDs.removeAll() }
+        } label: {
+            HStack(spacing: 6) {
+                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                Text(label)
+            }
+            .font(.subheadline.bold()).padding(.horizontal, 15).frame(minHeight: 44)
+            .foregroundStyle(selected ? .white : Color.ink)
+            .background(selected ? Color.action : Color.seaGlass, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("topic." + (id ?? "all"))
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                Section("Topics") { topics }
                 Section {
                     SeedShowButton(query: $query)
                     Toggle("Require shared recommendation", isOn: $query.requireShared)
@@ -275,6 +286,7 @@ private struct SearchResults: View {
     let ranking: AppModel.RankedSearch
     let term: String
     let question: String?
+    let showQuestionID: String?
     private var topicID: String? { query.topicIDs.first }
     let episodeOnly: Bool
     let hasGuests: Bool
@@ -320,16 +332,17 @@ private struct SearchResults: View {
     var body: some View {
         let matches = shows
         LazyVStack(alignment: .leading, spacing: 16) {
-            if let question, !loading, !failed {
+            if let question, !loading, !failed, !sources.isEmpty {
                 AnswerPrompt(question: question, query: query, sources: $sources)
             }
             if !matches.isEmpty {
                 heading("Shows")
                 ForEach(matches) { show in
                     ShowLink(show: show)
-                    if show.title.localizedStandardCompare(term) == .orderedSame, app.discussion != nil,
+                    if show.title.localizedStandardCompare(term) == .orderedSame,
                        !sources.contains(where: { $0.post?.id == show.commentID }) {
-                        DiscussionSource(show: show)
+                        DiscussionSource(show: show, explainMissingText: show.id == showQuestionID
+                                         && !loading && !failed && sources.isEmpty)
                     }
                 }
             }
@@ -412,6 +425,8 @@ private struct SearchResults: View {
                 } description: {
                     if noRelatedPassages {
                         Text("No related episodes or transcripts match this phrase and your filters.")
+                    } else if topicID != nil && !episodeOnly {
+                        Text("No results match this topic. Clear it to search all topics.")
                     } else {
                         Text(episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
                     }
