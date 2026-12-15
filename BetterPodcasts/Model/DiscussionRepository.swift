@@ -25,7 +25,7 @@ struct DiscussionRepository: Sendable {
         }
     }
 
-    struct Revision: Equatable, Sendable {
+    struct Revision: Hashable, Sendable {
         let catalog: String
         let starter: String?
         let feed: String?

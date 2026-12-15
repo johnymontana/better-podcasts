@@ -525,6 +525,48 @@ final class SearchNavigationTests: XCTestCase {
 
 @MainActor
 final class ThreadNavigationTests: XCTestCase {
+    func testReviewedEpisodeLinksAndUnavailableListing() {
+        let app = openDiscover(discussion: "episodes")
+        tap(app.buttons["Episodes mentioned on HN"], in: app)
+        XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Possible episodes"].exists)
+        let lights = app.buttons["episode.65fb261ceebec19907ed14c272ed23d4bd3ffc202a2544cafffb96affbf48c1b"]
+        XCTAssertTrue(lights.label.contains("Atlas"))
+        XCTAssertTrue(lights.label.contains("This episode"))
+        XCTAssertTrue(lights.label.contains("Listing only"))
+        capture("Reviewed episode mentions")
+        tap(lights, in: app)
+        let possible = app.buttons["discussion.source.3"]
+        XCTAssertTrue(possible.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["discussion.source.2"].label.contains("This episode"))
+        XCTAssertTrue(possible.label.contains("Possible match"))
+        XCTAssertTrue(possible.label.contains("The guest appeared twice."))
+        capture("Two sources with different certainty")
+        tap(possible, in: app)
+        XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(lights.label.contains("Possible match"))
+        XCTAssertFalse(app.buttons["Play First trip of the day"].exists)
+        let night = app.buttons["episode.ee104b5016f1a3d16fa864152cb363d30780404b7f1e87a75c2dbe60461c5db9"]
+        capture("Nested reply and its possible matches")
+        tap(night, in: app)
+        XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].label.contains("The guest appeared twice."))
+        for _ in 0..<3 { app.navigationBars.buttons.firstMatch.tap() }
+        let unavailable = app.buttons["unavailable.port.4"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertTrue(unavailable.label.contains("A vanished film"))
+        XCTAssertTrue(unavailable.label.contains("Listing unavailable"))
+        tap(unavailable, in: app)
+        XCTAssertTrue(app.staticTexts["Item 4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Play A vanished film"].exists)
+        // Item 4 also names one eligible Port episode. Only that episode has controls.
+        XCTAssertEqual(app.buttons.matching(identifier: "Episode options").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 1)
+        XCTAssertTrue(app.buttons["Play Lights at the harbor"].exists)
+        capture("Source-only reference beside an eligible listing")
+    }
+
     func testOfflineNestedRepliesAtLargeText() {
         let app = openDiscover(largeText: true)
         app.buttons["See all shows"].tap()
