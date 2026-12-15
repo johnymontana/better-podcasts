@@ -1,6 +1,7 @@
 """All publisher observations in this suite are synthetic, including failures."""
 
 import gzip
+import hashlib
 import json
 from contextlib import contextmanager
 from pathlib import Path
@@ -385,6 +386,48 @@ def test_cross_promotion_keeps_independent_page_and_stable_evidence(network, tmp
     reversed_result = resolver.resolve_frozen(capture, results, tmp_path)
     assert reversed_result.candidates == initial.candidates[::-1]
     assert reversed_result.targets == initial.targets
+
+
+def test_series_rejects_conflicting_rss_alternate_on_frozen_review(network, tmp_path, monkeypatch):
+    routes, _, _ = network
+    routes[PAGE] = f"""<html><script type="application/ld+json">
+        {{"@type":"PodcastSeries","name":"Gardeners"}}</script>
+        <link rel="alternate" type="application/rss+xml" href="{FEED}"></html>"""
+    capture, results = source(("Gardeners", "show", [guess()], PAGE),
+                              ("this show", "show", [guess("Gardeners")], PAGE))
+    added = results[0].mentions.pop()
+    baseline = resolve(capture, results, tmp_path)
+    gardeners = candidate_target(baseline)
+    assert gardeners.id == stable_id("show", "page", PAGE)
+    assert gardeners.name == "Gardeners" and baseline.candidates[0].headline
+    assert any("term=gardeners" in c.url for c in gardeners.checks)
+    digest = hashlib.sha256(routes[FEED].encode()).hexdigest()
+    assert any(c.url == FEED and c.digest == digest and "Example" in c.reason
+               and c.outcome == "inconclusive" for c in gardeners.checks)
+
+    monkeypatch.setattr(resolver, "_request", lambda *a: pytest.fail("network"))
+    assert resolve(capture, results, tmp_path, replay=True) == baseline
+    assert resolver.resolve_frozen(capture, results, tmp_path) == baseline
+    review = Revision(capture_digest=capture.digest, normalization=capture.normalization,
+                      baseline_digest="a" * 64,
+                      additions=[Addition(hn_id=1, mention=added, reason="Missed link")])
+    revised = resolve(capture, results, tmp_path, replay=True, baseline=baseline, corrections=review)
+    assert revised.targets == [gardeners]
+    assert all(c.target_id == gardeners.id and c.headline and c.broader for c in revised.candidates)
+
+
+def test_matching_series_alternate_and_author_feed_share_identity(network, tmp_path):
+    routes, _, _ = network
+    routes[PAGE] = f"""<html><script type="application/ld+json">
+        {{"@type":"PodcastSeries","name":"EXAMPLE!"}}</script>
+        <link rel="alternate" type="application/rss+xml" href="{FEED}"></html>"""
+    args = source(("their site", "show", [guess("Ex")], PAGE),
+                  ("their feed", "show", [guess("Ex")], FEED))
+    result = resolve(*args, tmp_path)
+    assert len(result.targets) == 1
+    assert result.targets[0].id == stable_id("show", "apple", "1")
+    assert all(c.headline and c.broader for c in result.candidates)
+    assert resolver.resolve_frozen(*args, tmp_path) == result
 
 
 def test_conflicting_publisher_guids_across_mentions(network, tmp_path):

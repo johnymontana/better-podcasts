@@ -374,8 +374,8 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
     checks = result.checks
     episode = hypothesis.name if mention.kind == "episode" else ""
     name = hypothesis.name if mention.kind == "show" else hypothesis.show_hint or ""
-    apple = _apple_id(link)
-    direct = web.get(link, checks) if link and not apple else None
+    linked_apple = _apple_id(link)
+    direct = web.get(link, checks) if link and not linked_apple else None
     page = result.page
     header = direct.body[:4096] if direct else b""
     if (re.search(rb"<(?:html|head|!doctype html)\b", header, re.I)
@@ -385,10 +385,10 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
             result.page_check = direct.check("inconclusive", "Publisher page requires podcast attribution")
         except (ValueError, RecursionError, AssertionError):
             checks.append(direct.check("failed", "Could not parse publisher page"))
-        apple = page.apple
-        direct = web.get(page.alternate, checks) if page.alternate else None
+        direct = None
+    apple = linked_apple or page.apple
 
-    def inspect(source: _Response, identifier: str = "", supplied: bool = False) -> None:
+    def inspect(source: _Response, identifier: str = "", *, expected: str | None = None) -> None:
         try:
             listing = _feed(source, episode, page)
         except (ParseError, DefusedXmlException, LookupError, ValueError):
@@ -397,17 +397,21 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
         if not listing:
             checks.append(source.check("inconclusive", "No podcast RSS with audio metadata"))
             return
-        # A site's lone Apple anchor may be a cross-promotion.
-        if not (supplied or _apple_id(link) or _norm(listing.name) == _norm(name)):
+        # An advertised feed or Apple link may be a cross-promotion.
+        if expected is not None and _norm(listing.name) != _norm(expected):
             checks.append(source.check("inconclusive", f"Conflicting RSS title {listing.name}"))
             return
         listing.apple = identifier
         reciprocal = apple and (listing.publisher_page or page.show)
-        listing.direct = supplied or bool(_apple_id(link) or reciprocal)
+        listing.direct = not identifier or bool(linked_apple or reciprocal)
         result.listings.append(listing)
 
     if direct:
-        inspect(direct, supplied=True)
+        inspect(direct)
+    elif page.alternate:
+        alternate = web.get(page.alternate, checks)
+        if alternate:
+            inspect(alternate, expected=page.show or None)
     if result.listings:
         name = result.listings[0].name
     elif page.show:
@@ -417,7 +421,7 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
     for identifier, url in entries:
         source = web.get(url, checks)
         if source:
-            inspect(source, identifier)
+            inspect(source, identifier, expected=None if linked_apple else name)
     if result.page_check:
         if not result.listings and page.show and page.show_url:
             if urlsplit(page.show_url).hostname == urlsplit(page.canonical).hostname:
