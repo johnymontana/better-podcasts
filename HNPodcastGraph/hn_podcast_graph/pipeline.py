@@ -16,7 +16,7 @@ from neo4j_graphrag.experimental.pipeline import Pipeline
 from . import gds
 from .capture import NORMALIZATION, ROOT, SOURCE, capture, save_checkpoint
 from .contracts import (
-    Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, RunProvenance,
+    Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, Revision, RunProvenance,
     validate_extractions,
 )
 from .extract import PROMPT_DIGEST, SCHEMA_DIGEST, extract, read_cost
@@ -48,7 +48,9 @@ def _counts(results: list[Extraction], resolution: Resolution) -> dict[str, int]
         "posts": len(results), "ok": statuses["ok"], "unavailable": statuses["unavailable"],
         "failed": statuses["failed"],
         "zero_mentions": sum(e.status == "ok" and not e.mentions for e in results),
-        "mentions": sum(len(e.mentions) for e in results), "candidates": len(resolution.candidates),
+        "mentions": sum(len(e.mentions) for e in results) + len(resolution.additions),
+        **({"additions": len(resolution.additions)} if resolution.additions else {}),
+        "candidates": len(resolution.candidates),
         "corrections": len(resolution.corrections),
         "headline": sum(c.headline for c in resolution.candidates),
         "broader": sum(c.broader for c in resolution.candidates),
@@ -101,6 +103,14 @@ def verify(path: Path) -> Study:
             or provenance.counts != _counts(results, resolution)
             or provenance.correction_digest != hashlib.sha256(_choices(resolution)).hexdigest()):
         raise ValueError("Incomplete or inconsistent evidence provenance")
+    if provenance.baseline_digest:
+        review = Revision(capture_digest=thread.digest, normalization=thread.normalization,
+                          baseline_digest=provenance.baseline_digest, additions=resolution.additions,
+                          corrections=resolution.corrections)
+        if review.digest() != provenance.revision_digest:
+            raise ValueError("Review digest mismatch")
+    elif provenance.revision_digest or resolution.additions:
+        raise ValueError("Missing revision provenance")
     headline = measure(thread, results, resolution)
     projection = headline.projection
     if (not projection.show_ids or metrics.neo4j_version != gds.VERSION
@@ -162,7 +172,7 @@ async def _publish(directory: Path, graph: Neo4jGraph) -> Path:
 
 
 async def run(directory: Path, *, mode: str, model: str | None = None, budget: Budget | None = None,
-              corrections: list[Correction] | None = None) -> Path:
+              corrections: list[Correction] | Revision | None = None) -> Path:
     """Capture once per run directory. Once sealed, only frozen inputs are allowed."""
     plan_path, manifest = directory / "plan.json", directory / "manifest.json"
     if mode not in ("run", "resume", "replay") or (corrections is not None and mode != "replay"):
@@ -197,29 +207,45 @@ async def run(directory: Path, *, mode: str, model: str | None = None, budget: B
     if failures:
         raise ValueError(f"Incomplete extraction {dict(failures)}")
     cost = read_cost(directory, budget)
-    resolution = resolve(thread, results, directory, replay=frozen)
 
-    def assemble(resolved):
+    def assemble(resolved, review=None):
         provenance = RunProvenance(
             run_id=plan["run_id"], model=model, budget=budget, cost=cost,
             prompt_digest=PROMPT_DIGEST, schema_digest=SCHEMA_DIGEST,
             dependencies=plan["dependencies"], capture_digest=thread.digest,
             counts=_counts(results, resolved),
+            baseline_digest=review.baseline_digest if review else None,
+            revision_digest=review.digest() if review else None,
             correction_digest=hashlib.sha256(_choices(resolved)).hexdigest(),
         )
         return build_graph(thread, results, resolved, provenance)
 
-    graph = assemble(resolution)
+    review = baseline = None
+    if corrections is not None:
+        # Authenticate the stored decisions against the inputs, without asking
+        # today's resolver to reproduce an older algorithm's decisions.
+        baseline = verify(directory / OUTPUT)
+        original = _metadata(assemble(baseline.resolution))
+        if original != json.loads(manifest.read_bytes()) or original["evidence_digest"] != baseline.evidence_digest:
+            raise ValueError("Frozen inputs or manifest differ from baseline")
+        review = corrections if isinstance(corrections, Revision) else Revision(
+            capture_digest=thread.digest, normalization=thread.normalization,
+            baseline_digest=baseline.evidence_digest, corrections=corrections,
+        )
+        if review.baseline_digest != baseline.evidence_digest:
+            raise ValueError("Stale baseline digest")
+
+    resolution = resolve(thread, results, directory, replay=frozen, corrections=review,
+                         baseline=baseline.resolution if baseline else None)
+    graph = assemble(resolution, review)
     # Freeze before Docker startup so an interrupted analysis costs no extra requests.
-    if frozen:
+    if review:
+        directory = directory / "revisions" / review.digest()
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        save_checkpoint(directory / "review.json", review.canonical())
+    elif frozen:
         if _metadata(graph) != json.loads(manifest.read_bytes()):
             raise ValueError("Frozen evidence differs from the run manifest")
     else:
         save_checkpoint(manifest, json.dumps(_metadata(graph), indent=2).encode())
-    if corrections is not None:
-        revised = resolve(thread, results, directory, corrections=corrections, replay=True)
-        graph = assemble(revised)
-        choices = directory / "corrections"
-        choices.mkdir(exist_ok=True)
-        save_checkpoint(choices / (_metadata(graph)["correction_digest"] + ".json"), _choices(revised))
     return await _publish(directory, graph)

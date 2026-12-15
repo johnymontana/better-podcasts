@@ -1,6 +1,7 @@
 """Offline integration fixture. The GraphRAG components and embedded database are real."""
 
 import asyncio
+import gzip
 import json
 import shutil
 import subprocess
@@ -13,13 +14,13 @@ import pytest
 import relate
 from pydantic import TypeAdapter
 
-from hn_podcast_graph import capture, gds
+from hn_podcast_graph import capture, gds, resolve
 from hn_podcast_graph.__main__ import main
-from hn_podcast_graph.contracts import Extraction, GDSResult, GDSRun
+from hn_podcast_graph.contracts import Addition, Correction, Extraction, GDSResult, GDSRun, Mention, Revision
 from hn_podcast_graph.pipeline import OUTPUT, compare, verify
 from hn_podcast_graph.store import RelateWriter, query
 from test_extract import provider, response
-from test_resolve import feed, hit, network
+from test_resolve import feed, guess, hit, network
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAID = ["--model", "fixture-2026-01-01", "--max-usd", "1",
@@ -216,12 +217,14 @@ def test_corrections_and_different_metrics(services, portable, tmp_path):
     path.write_text(json.dumps([dict(mention_id=choices[0]["id"], hypothesis_index=1,
                                      reason="Synthetic review", stance="neutral")]))
     main(["replay", str(services.folder), "--corrections", str(path)])
-    study = verify(portable)
+    revised, = services.folder.glob("revisions/*/" + OUTPUT)
+    study = verify(revised)
     assert study.resolution.corrections[0].stance == "neutral" and study.headline.episodes
-    digest = study.provenance.correction_digest
-    assert (services.folder / "corrections" / (digest + ".json")).is_file()
+    assert revised.parent.name == study.provenance.revision_digest
+    assert (revised.parent / "review.json").is_file()
     with pytest.raises(ValueError, match="evidence"):
-        compare(original, portable)
+        compare(original, revised)
+    assert original.read_bytes() == portable.read_bytes()
     main(["replay", str(services.folder)])
     compare(original, portable)
     with relate.connect(str(portable)) as db:
@@ -233,3 +236,139 @@ def test_corrections_and_different_metrics(services, portable, tmp_path):
         db.execute("MATCH (s:Show) SET s.betweenness = 1.0")
     with pytest.raises(ValueError, match="betweenness"):
         compare(original, portable)
+
+
+def review_for(study, additions):
+    return Revision(capture_digest=study.capture.digest, normalization=study.capture.normalization,
+                    baseline_digest=study.evidence_digest, additions=additions)
+
+
+def test_recover_empty_post_and_replay_changed_resolver(services, tmp_path, monkeypatch):
+    text = "A, Interview part one, Missing, Unknown"
+    request = services.hn.side_effect
+
+    def missed(client, hn_id):
+        item = json.loads(request(client, hn_id))
+        if hn_id == 9:
+            item["text"] = text
+        return json.dumps(item).encode()
+
+    services.hn.side_effect = missed
+    folder = services.folder
+    main(["run", str(folder), *PAID])
+    baseline = verify(folder / OUTPUT)
+    frozen = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    def add(name, hint=None):
+        start = text.index(name)
+        mention = Mention(start=start, end=start + len(name), quote=name, stance="positive",
+                          kind="episode" if hint else "show", context_ids=[capture.ROOT],
+                          hypotheses=[guess(name, show=hint)])
+        return Addition(hn_id=9, mention=mention, reason="Reviewer found omitted reference")
+
+    review = review_for(baseline, [add("A"), add("Interview part one", "A"),
+                                   add("Missing", "A"), add("Unknown", "Uncached")])
+    missing = baseline.capture.mention_id(9, review.additions[-1].mention)
+    review.corrections.append(Correction(mention_id=missing, hypothesis_index=0,
+                                         reason="Cannot supply publisher evidence"))
+    original = next(e for e in baseline.extractions if e.hn_id == 2).mentions[0]
+    review.corrections.append(Correction(mention_id=baseline.capture.mention_id(2, original),
+                                         hypothesis_index=None, reason="Exclude original"))
+    path = tmp_path / "review.json"
+    path.write_text(review.model_dump_json())
+    monkeypatch.delenv("OPENAI_API_KEY")
+    services.hn.side_effect = services.provider.side_effect = AssertionError("Unexpected requests")
+    monkeypatch.setattr(resolve, "_request", lambda url: pytest.fail("publisher request"))
+    # Simulate attribution drift since the baseline was published.
+    supported = resolve._supported_name
+    monkeypatch.setattr(resolve, "_supported_name",
+                        lambda m, t, c: t.name != "C" and supported(m, t, c))
+    with pytest.raises(ValueError, match="manifest"):
+        main(["replay", str(folder)])
+    match = Mock(wraps=resolve._match)
+    monkeypatch.setattr(resolve, "_match", match)
+    args = ["replay", str(folder), "--corrections"]
+    main([*args, str(path)])
+    assert match.call_count == 1
+    export = folder / "revisions" / review.digest() / OUTPUT
+    saved = export.with_name("review.json")
+    assert saved.read_bytes() == review.canonical()
+    moved = tmp_path / "alone" / OUTPUT
+    moved.parent.mkdir()
+    export.rename(moved)
+    data = moved.read_bytes()
+    study = verify(moved)
+    assert moved.read_bytes() == data and list(moved.parent.iterdir()) == [moved]
+    assert study.extractions == baseline.extractions and study.provenance.cost == baseline.provenance.cost
+    assert study.provenance.baseline_digest == baseline.evidence_digest
+    assert study.provenance.revision_digest == review.digest()
+    assert study.provenance.counts["zero_mentions"] == baseline.provenance.counts["zero_mentions"]
+    assert study.provenance.counts["additions"] == 4
+    effective = study.resolution.effective(study.extractions)
+    assert len(next(r for r in effective if r.hn_id == 9).mentions) == 4
+    assert not next(r for r in study.extractions if r.hn_id == 9).mentions
+    assert len(study.headline.episodes) == 1
+    assert study.headline.episodes[0].sources[0].hn_id == 9
+    assert len(study.headline.shows) < len(baseline.headline.shows)
+    rows = query(moved, '''
+        MATCH (:Post {hn_id:9})-[:HAS_MENTION]->(m:Mention)-[c:CANDIDATE]->(t)
+        RETURN m.quote AS quote, m.addition_reason AS reason, c.status AS status,
+               c.headline AS headline, c.broader AS broader, c.support_note AS note ORDER BY quote
+    ''')
+    assert [r["quote"] for r in rows] == ["A", "Interview part one", "Missing", "Unknown"]
+    assert all(r["reason"] == review.additions[0].reason for r in rows)
+    assert all(r["headline"] and r["broader"] for r in rows[:2])
+    assert all(not r["broader"] and r["status"] == "provisional" and r["note"] for r in rows[2:])
+    assert all(c.status == "rejected" for c in study.resolution.candidates
+               if c.mention_id == review.corrections[-1].mention_id)
+
+    main([*args, str(saved)])
+    compare(moved, export)
+    assert match.call_count == 2
+    prior = export.read_bytes()
+    services.analytics.side_effect = RuntimeError("Synthetic GDS failure")
+    with pytest.raises(RuntimeError, match="GDS failure"):
+        main([*args, str(saved)])
+    assert export.read_bytes() == prior
+    assert all(p.read_bytes() == old for p, old in frozen.items())
+    with relate.connect(str(moved)) as db:
+        db.execute("MATCH (m:Mention {quote:'Unknown'}) SET m.addition_reason = 'changed'")
+    with pytest.raises(ValueError, match="digest"):
+        verify(moved)
+
+
+def test_reject_tampered_baseline_and_stale_review(services, portable, tmp_path):
+    baseline = verify(portable)
+    prior = portable.read_bytes()
+    folder = services.folder
+    path = tmp_path / "review.json"
+    args = ["replay", str(folder), "--corrections", str(path)]
+    review = review_for(baseline, [])
+    for field in ("capture_digest", "normalization", "baseline_digest"):
+        path.write_text(review.model_copy(update={field: "0" * 64}).model_dump_json())
+        with pytest.raises(ValueError, match="Stale"):
+            main(args)
+    path.write_bytes(review.canonical())
+    manifest = folder / "manifest.json"
+    saved = folder / "resolve/revision.json"
+    observation = next((folder / "resolve").glob("*.json.gz"))
+    source = json.loads(gzip.decompress(observation.read_bytes()))
+    source["retrieved_at"] = "2021-01-01T00:00:00Z"
+    bad = dict(json.loads(saved.read_bytes()), corrections=[
+        dict(mention_id="foreign", hypothesis_index=1, reason="Invalid saved change")
+    ])
+    for target, replacement in [
+        (manifest, b"{}"), (saved, json.dumps(bad).encode()),
+        (observation, gzip.compress(json.dumps(source).encode())), (observation, None),
+    ]:
+        before = target.read_bytes()
+        if replacement is None:
+            target.unlink()
+        else:
+            target.write_bytes(replacement)
+        with pytest.raises(ValueError):
+            main(args)
+        target.write_bytes(before)
+    assert portable.read_bytes() == prior
+    assert services.analytics.call_count == 1
+    assert not (folder / "revisions").exists()

@@ -24,7 +24,7 @@ from pydantic import AwareDatetime, ConfigDict, TypeAdapter
 
 from .contracts import (
     Candidate, Capture, Correction, Extraction, Hypothesis, Mention, PublisherCheck,
-    Record, Resolution, Target, stable_id, validate_extractions,
+    Record, Resolution, Review, Revision, Target, stable_id, validate_extractions,
 )
 
 DIRECTORY = "itunes.apple.com"
@@ -130,6 +130,25 @@ class _Web:
         self.folder = folder
         self.replay = replay
         self.next_visit: dict[str, float] = {}
+        self.frozen: set[str] | None = None
+
+    def bind(self, baseline: Resolution) -> None:
+        """Only observations attested by the original graph can support a new lead."""
+        checks = {check.url: check for t in baseline.targets for check in t.checks}
+        self.frozen = set(checks)
+        for url, check in checks.items():
+            record = self.read(url)
+            if record.digest != check.digest or record.retrieved_at != check.retrieved_at:
+                raise ValueError("Frozen metadata differs from baseline")
+            if record.status in REDIRECTS:
+                if check not in (
+                    record.check("inconclusive", f"Redirect to {record.location}"),
+                    record.check("failed", "Invalid, repeated or excessive redirect"),
+                ):
+                    raise ValueError("Frozen redirect differs from baseline")
+            elif record.error or record.status != 200:
+                if not record.error or check != record.check("failed", record.error):
+                    raise ValueError("Frozen lookup failure differs from baseline")
 
     def read(self, url: str) -> _Response:
         path = self.folder / (hashlib.sha256(url.encode()).hexdigest() + ".json.gz")
@@ -137,7 +156,8 @@ class _Web:
             result = _Response.model_validate_json(gzip.decompress(path.read_bytes()))
             complete = result.status == 200 and not result.error
             digest = hashlib.sha256(result.body).hexdigest() if complete else None
-            if result.url != url or result.digest != digest:
+            if (result.url != url or result.digest != digest or (not complete and result.body)
+                    or (result.location and result.status not in REDIRECTS)):
                 raise ValueError("Frozen metadata URL or digest mismatch")
             return result
         if self.replay:
@@ -166,6 +186,8 @@ class _Web:
     def get(self, url: str, checks: list[PublisherCheck]) -> _Response | None:
         visited = set()
         while url:
+            if self.frozen is not None and url not in self.frozen:
+                return None
             visited.add(url)
             result = self.read(url)
             if result.status in REDIRECTS:
@@ -538,58 +560,67 @@ def _supported_name(mention: Mention, target: Target, context: list[str]) -> boo
     )
 
 
-def _revision(folder: Path, capture: Capture, extractions: list[Extraction],
-              corrections: list[Correction] | None, replay: bool) -> list[Correction]:
-    """Bind saved choices to the exact ordering of the frozen hypotheses."""
-    revision = stable_id("revision", capture.digest, capture.normalization,
-                         TypeAdapter(list[Extraction]).dump_json(extractions).decode())
-    path = folder / "revision.json"
-    if path.exists():
-        data = json.loads(path.read_bytes())
-        if data["revision"] != revision:
-            raise ValueError("Stale resolver revision, use a new run for a new extraction")
-        if corrections is None:
-            corrections = TypeAdapter(list[Correction]).validate_python(data["corrections"])
-    elif replay:
-        raise ValueError("Missing resolver revision for replay")
-    corrections = corrections or []
-    if not replay:
-        folder.mkdir(parents=True, exist_ok=True)
-        data = {"revision": revision, "corrections": [c.model_dump() for c in corrections]}
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(path)
-    return corrections
+class _Saved(Record):
+    revision: str
+    corrections: list[Correction]
 
 
 def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
-            corrections: list[Correction] | None = None, replay: bool = False) -> Resolution:
-    """Resolve every hypothesis. Frozen observations include negative results and failures."""
-    mentions = validate_extractions(capture, extractions)
+            corrections: list[Correction] | Revision | None = None, replay: bool = False,
+            baseline: Resolution | None = None) -> Resolution:
+    """Bind the review to the ordered original extraction before matching once."""
     folder = run_dir / "resolve"
-    for change in corrections or []:
-        if change.mention_id not in mentions or (
-            change.hypothesis_index is not None
-            and change.hypothesis_index >= len(mentions[change.mention_id].hypotheses)
-        ):
-            raise ValueError("Stale or invalid correction")
-    if len({c.mention_id for c in corrections or []}) != len(corrections or []):
-        raise ValueError("Duplicate correction")
-    corrections = _revision(folder, capture, extractions, corrections, replay)
-    return _match(capture, extractions, mentions, _Web(folder, replay), corrections)
+    path = folder / "revision.json"
+    key = stable_id("revision", capture.digest, capture.normalization,
+                    TypeAdapter(list[Extraction]).dump_json(extractions).decode())
+    saved = Review()
+    if path.exists():
+        data = _Saved.model_validate_json(path.read_bytes())
+        if data.revision != key:
+            raise ValueError("Stale resolver revision, use a new run for a new extraction")
+        saved = Review(corrections=data.corrections)
+        if corrections is not None:
+            # Even an explicit replacement must not hide a corrupt saved choice.
+            saved.validate_choices(validate_extractions(capture, extractions))
+    elif replay:
+        raise ValueError("Missing resolver revision for replay")
+
+    web = _Web(folder, replay)
+    if isinstance(corrections, Revision):
+        if not replay or baseline is None:
+            raise ValueError("Review requires frozen baseline")
+        if (corrections.capture_digest != capture.digest or corrections.normalization != capture.normalization
+                or sorted(saved.corrections, key=lambda c: c.mention_id)
+                != sorted(baseline.corrections, key=lambda c: c.mention_id)):
+            raise ValueError("Stale review or changed baseline corrections")
+        review = corrections
+        web.bind(baseline)
+    else:
+        review = saved if corrections is None else Review(corrections=corrections)
+    if not replay:
+        folder.mkdir(parents=True, exist_ok=True)
+    result = _match(capture, extractions, web, review)
+    if not replay:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(_Saved(revision=key, corrections=review.corrections).model_dump_json())
+        tmp.replace(path)
+    return result
 
 
 def resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
                    corrections: list[Correction] | None = None) -> Resolution:
     """Match original or reviewed spans without reading or changing the saved review choices."""
+    return _match(capture, extractions, _Web(run_dir / "resolve", replay=True),
+                  Review(corrections=corrections or []))
+
+
+def _match(capture: Capture, extractions: list[Extraction], web: _Web, review: Review) -> Resolution:
+    extractions = review.effective(extractions)
     mentions = validate_extractions(capture, extractions)
-    return _match(capture, extractions, mentions, _Web(run_dir / "resolve", replay=True), corrections or [])
-
-
-def _match(capture: Capture, extractions: list[Extraction], mentions: dict[str, Mention],
-           web: _Web, corrections: list[Correction]) -> Resolution:
+    review.validate_choices(mentions)
+    additions = {capture.mention_id(a.hn_id, a.mention) for a in review.additions}
     items = {i.hn_id: i for i in capture.items}
-    changes = {c.mention_id: c for c in corrections}
+    changes = {c.mention_id: c for c in review.corrections}
     evidence = {}
     for result in extractions:
         for mention in result.mentions:
@@ -601,6 +632,8 @@ def _match(capture: Capture, extractions: list[Extraction], mentions: dict[str, 
                 supplied.update(_url(l.url) for l in items[hn_id].links)
             for i, hypothesis in enumerate(mention.hypotheses):
                 link = _url(hypothesis.url or "")
+                if key in additions and hypothesis.url and (not link or link not in supplied):
+                    raise ValueError("Added URL absent from post and attributed context")
                 if len(overlap) == 1:
                     link = next(iter(overlap))
                 elif link not in supplied:
@@ -634,8 +667,13 @@ def _match(capture: Capture, extractions: list[Extraction], mentions: dict[str, 
                 broader = headline or (hypothesis.confidence == scores[0] and scores[0] >= 0.65
                                        and (len(scores) == 1 or scores[0] >= scores[1] + 0.15))
                 status = "resolved" if headline else "ambiguous"
+            note = None
+            if key in additions and not verified:
+                note = ("Competing publisher matches" if conflict
+                        else "No matching publisher support in frozen observations")
             candidates.append(Candidate(mention_id=key, hypothesis_index=i, target_id=target.id,
-                                        status=status, headline=headline, broader=broader))
+                                        status=status, headline=headline, broader=broader,
+                                        support_note=note))
 
             # A target's combined evidence and display name must never decide a later mention.
             for record in local.values():
@@ -647,6 +685,6 @@ def _match(capture: Capture, extractions: list[Extraction], mentions: dict[str, 
                     _merge_checks(shared, record.checks)
 
     resolution = Resolution(targets=[targets[k] for k in sorted(targets)], candidates=candidates,
-                            corrections=corrections)
+                            corrections=review.corrections, additions=review.additions)
     resolution.validate_against(mentions)
     return resolution

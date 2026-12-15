@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from .contracts import Budget, Correction
+from .contracts import Budget, Correction, Revision
 from .pipeline import compare, run, verify
 
 
@@ -45,7 +45,7 @@ def main(argv=None):
     if args.command == "replay":
         changes = None
         if args.corrections:
-            changes = TypeAdapter(list[Correction]).validate_json(args.corrections.read_bytes())
+            changes = TypeAdapter(Revision | list[Correction]).validate_json(args.corrections.read_bytes())
         output = asyncio.run(run(args.directory, mode=args.command, corrections=changes))
     else:
         if not os.environ.get("OPENAI_API_KEY"):

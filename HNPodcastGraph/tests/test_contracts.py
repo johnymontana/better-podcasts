@@ -6,8 +6,8 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from hn_podcast_graph.contracts import (
-    Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Hypothesis, Pair, Projection,
-    Resolution, RunProvenance, stable_id, validate_extractions,
+    Addition, Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Hypothesis, Pair, Projection,
+    Resolution, Revision, RunProvenance, stable_id, validate_extractions,
 )
 
 
@@ -168,3 +168,37 @@ def test_budget_uses_decimal_dollars():
     for bad in (Decimal("-0.01"), Decimal("NaN"), 0.1):
         with pytest.raises(ValidationError):
             Budget(max_usd=bad, **prices)
+
+
+def test_review_spans_and_digest(capture, extractions):
+    first = extractions[1].mentions.pop()
+    second = extractions[6].mentions.pop()
+    a = Addition(hn_id=2, mention=first, reason="Missing show")
+    b = Addition(hn_id=7, mention=second, reason="Missing episode")
+    revision = Revision(capture_digest=capture.digest, normalization=capture.normalization,
+                        baseline_digest="a" * 64, additions=[a, b])
+    expected = revision.digest()
+    revision.additions.reverse()
+    assert revision.digest() == expected
+    assert Revision.model_validate_json(revision.canonical()).digest() == expected
+    b.mention.hypotheses.reverse()
+    assert revision.digest() != expected
+
+    duplicate = Addition(hn_id=2, mention=extractions[1].mentions[0], reason="Already present")
+    for invalid in ([a, a], [duplicate], [a.model_copy(update={"hn_id": 8})],
+                    [a.model_copy(update={"hn_id": 1000})]):
+        revision.additions = invalid
+        with pytest.raises(ValueError):
+            validate_extractions(capture, revision.effective(extractions))
+
+    for change in (dict(end=9999), dict(quote="A different quote"), dict(context_ids=[6, 6]),
+                   dict(context_ids=[2]), dict(context_ids=[8])):
+        revision.additions = [b.model_copy(update={"mention": second.model_copy(update=change)})]
+        with pytest.raises(ValueError):
+            validate_extractions(capture, revision.effective(extractions))
+
+    for change in (dict(kind="series"), dict(start=-1), dict(hypotheses=[]), dict(stance="good")):
+        with pytest.raises(ValidationError):
+            Addition(hn_id=7, mention=second.model_dump() | change, reason="Test")
+    with pytest.raises(ValidationError):
+        Addition(hn_id=7, mention=second, reason=" ")

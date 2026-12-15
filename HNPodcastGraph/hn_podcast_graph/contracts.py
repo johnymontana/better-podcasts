@@ -209,6 +209,66 @@ class Correction(Record):
     stance: Stance | None = None
 
 
+class Addition(Record):
+    hn_id: PositiveInt
+    mention: Mention
+    reason: Text
+
+    @model_validator(mode="after")
+    def check_kind(self) -> Self:
+        if self.mention.kind == "series":
+            raise ValueError("only show and episode additions are supported")
+        return self
+
+
+class Review(Record):
+    corrections: list[Correction] = Field(default_factory=list)
+    additions: list[Addition] = Field(default_factory=list)
+
+    def effective(self, originals: list[Extraction]) -> list[Extraction]:
+        """Overlay spans without editing the extraction or its status."""
+        if not self.additions:
+            return originals
+        rows = {r.hn_id: r.model_copy(update={"mentions": r.mentions.copy()}) for r in originals}
+        if len(rows) != len(originals):
+            raise ValueError("duplicate extraction")
+        for addition in self.additions:
+            row = rows.get(addition.hn_id)
+            if not row or row.status != "ok":
+                raise ValueError("addition requires an available post")
+            row.mentions.append(addition.mention)
+        return list(rows.values())
+
+    def validate_choices(self, mentions: dict[str, Mention]) -> None:
+        corrected = set()
+        for change in self.corrections:
+            key, i = change.mention_id, change.hypothesis_index
+            if key in corrected or key not in mentions or (
+                i is not None and not 0 <= i < len(mentions[key].hypotheses)
+            ):
+                raise ValueError("duplicate or invalid correction")
+            corrected.add(key)
+
+
+class Revision(Review):
+    capture_digest: Digest
+    normalization: Text
+    baseline_digest: Digest
+
+    def canonical(self) -> bytes:
+        data = self.model_dump()
+        data["corrections"].sort(key=lambda c: c["mention_id"])
+        for addition in data["additions"]:
+            addition["mention"]["context_ids"].sort()
+        data["additions"].sort(key=lambda a: (
+            a["hn_id"], a["mention"]["start"], a["mention"]["end"], a["mention"]["kind"],
+        ))
+        return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.canonical()).hexdigest()
+
+
 class Candidate(Record):
     mention_id: Text
     hypothesis_index: NonNegativeInt  # frozen order, never sorted by confidence
@@ -216,12 +276,12 @@ class Candidate(Record):
     status: Literal["resolved", "provisional", "ambiguous", "rejected"]
     headline: bool
     broader: bool
+    support_note: Text | None = None
 
 
-class Resolution(Record):
+class Resolution(Review):
     targets: list[Target]
     candidates: list[Candidate]
-    corrections: list[Correction] = Field(default_factory=list)
 
     def validate_against(self, mentions: dict[str, Mention]) -> None:
         targets = {t.id: t for t in self.targets}
@@ -234,15 +294,7 @@ class Resolution(Record):
                 raise ValueError("invalid episode parent")
 
         remaining = {(key, i) for key, m in mentions.items() for i in range(len(m.hypotheses))}
-        corrected = set()
-        for change in self.corrections:
-            key = change.mention_id
-            if key in corrected or key not in mentions or (
-                change.hypothesis_index is not None and (key, change.hypothesis_index) not in remaining
-            ):
-                raise ValueError("duplicate or invalid correction")
-            corrected.add(key)
-
+        self.validate_choices(mentions)
         selected = set()
         for c in self.candidates:
             ref = (c.mention_id, c.hypothesis_index)
@@ -259,7 +311,8 @@ class Resolution(Record):
             ):
                 raise ValueError("headline requires a resolved and verified broader candidate")
             if c.broader:
-                if c.mention_id in selected or c.status == "rejected" or mention.kind == "series":
+                if (c.mention_id in selected or c.status in {"rejected", "provisional"}
+                        or mention.kind == "series" or not any(t.outcome == "verified" for t in target.checks)):
                     raise ValueError("ineligible or competing broader selection")
                 selected.add(c.mention_id)
         if remaining:
@@ -343,6 +396,8 @@ class RunProvenance(Record):
     cost: Cost | None = None
     counts: dict[Text, NonNegativeInt] = Field(default_factory=dict)
     correction_digest: Digest | None = None
+    baseline_digest: Digest | None = None
+    revision_digest: Digest | None = None
 
 
 # GraphRAG property types. Each node also has a reserved STRING id (Neo4jNode.id).
@@ -354,7 +409,7 @@ NODE_PROPERTIES = {
         "end_kids_json": "STRING", "run_id": "STRING", "model": "STRING", "prompt_digest": "STRING",
         "schema_digest": "STRING", "budget_json": "STRING",
         "cost_json": "STRING", "counts_json": "STRING", "correction_digest": "STRING",
-        "evidence_digest": "STRING",
+        "evidence_digest": "STRING", "baseline_digest": "STRING", "revision_digest": "STRING",
         "dependencies_json": "STRING", "projection_digest": "STRING",
         "neo4j_version": "STRING", "gds_version": "STRING", "settings_json": "STRING",
     },
@@ -368,6 +423,7 @@ NODE_PROPERTIES = {
     "Mention": {
         "start": "INTEGER", "end": "INTEGER", "quote": "STRING", "kind": "STRING",
         "stance": "STRING", "normalization": "STRING", "correction_json": "STRING",
+        "addition_reason": "STRING",
     },
     "Show": {
         "name": "STRING", "supporters": "INTEGER", "component": "INTEGER",
@@ -382,6 +438,7 @@ EDGE_PROPERTIES = {
         "hypothesis_index": "INTEGER", "name": "STRING", "confidence": "FLOAT",
         "method": "STRING", "reason": "STRING", "show_hint": "STRING", "url": "STRING",
         "status": "STRING", "headline": "BOOLEAN", "broader": "BOOLEAN",
+        "support_note": "STRING",
     },
     "PUBLISHED": {},
     "EVIDENCED_BY": {"outcome": "STRING", "reason": "STRING"},

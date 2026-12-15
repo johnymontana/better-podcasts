@@ -13,7 +13,7 @@ uv sync --locked
 uv run --locked pytest -q tests/test_pipeline.py
 ```
 
-The five tests run real GraphRAG and Relate with synthetic HN, model, publisher and GDS responses. No credentials or Docker are needed. The worked example has nine positions including a deleted parent, two supporters of the same pair, one isolated show and two competing episode interpretations. To inspect a generated fixture, use a new temporary test directory. Pytest clears its base directory.
+The tests run real GraphRAG and Relate with synthetic HN, model, publisher and GDS responses. No credentials or Docker are needed. The worked example has nine positions including a deleted parent, two supporters of the same pair, one isolated show and two competing episode interpretations. To inspect a generated fixture, use a new temporary test directory. Pytest clears its base directory.
 
 ```sh
 TEST_DIR=$(mktemp -d)
@@ -92,7 +92,12 @@ uv run --locked python -m hn_podcast_graph compare "$RUN/before-replay.rl" "$FIL
 
 Comparison checks the digest of sorted logical source records including provenance, the exact projected IDs and weighted pairs, and the sets of show IDs in each component and community. Storage order and arbitrary partition numbers may change. Scores are compared per ID with relative tolerance 1e-9 and absolute tolerance 1e-12.
 
-### Optional corrections
+### Review missed mentions and corrections
+
+Keep the original `$RUN/hn-podcasts-2026.rl` in place. Plain replay must reproduce
+the original manifest. If publisher matching has changed, plain replay can fail
+that check. Use a review to derive a separate revision from the verified original,
+even for a resolver-only comparison with empty additions and corrections.
 
 To inspect alternatives locally, export `FILE` from the preceding example.
 
@@ -101,9 +106,15 @@ export FILE
 uv run --locked python - <<'PY'
 import os
 from pathlib import Path
+from hn_podcast_graph.pipeline import verify
 from hn_podcast_graph.store import query
 
-for row in query(Path(os.environ["FILE"]), """
+file = Path(os.environ["FILE"])
+study = verify(file)
+print("baseline_digest", study.evidence_digest)
+print("capture_digest", study.capture.digest)
+print("normalization", study.capture.normalization)
+for row in query(file, """
     MATCH (p:Post)-[:HAS_MENTION]->(m:Mention)-[c:CANDIDATE]->(t)
     WHERE NOT c.headline
     RETURN p.hn_id AS hn, m.id AS mention_id, c.hypothesis_index AS choice,
@@ -113,17 +124,57 @@ for row in query(Path(os.environ["FILE"]), """
 PY
 ```
 
-Save an array in `$RUN/review.json` using actual mention IDs and zero-based hypothesis indexes. Use `null` to exclude. A reason is required. Stance is optional. For example, replace the placeholder in this synthetic entry before use.
+Create `$RUN/review.json` privately. Replace the three placeholders with the values
+above and use exact spans in normalized `Post.text`. This synthetic example assumes
+post 9 says “Interview part one”. Offsets are zero-based Unicode code points,
+excluding the end. Supply available ancestor IDs only when used. A show addition
+uses `"kind":"show"` and can omit `show_hint`.
+
+```json
+{
+  "baseline_digest": "REPLACE_WITH_ORIGINAL_EVIDENCE_DIGEST",
+  "capture_digest": "REPLACE_WITH_CAPTURE_DIGEST",
+  "normalization": "REPLACE_WITH_NORMALIZATION",
+  "additions": [{
+    "hn_id": 9,
+    "reason": "The post names a specific episode omitted during extraction",
+    "mention": {
+      "start": 0, "end": 18, "quote": "Interview part one",
+      "kind": "episode", "stance": "positive", "context_ids": [],
+      "hypotheses": [{
+        "name": "Interview part one", "show_hint": "Example",
+        "confidence": 0.95, "method": "title", "reason": "Exact episode title"
+      }]
+    }
+  }],
+  "corrections": []
+}
+```
+
+The legacy array below is also valid as the entire file or as the value of
+`corrections`. Replace the placeholder with a real mention ID. Choose a
+zero-based hypothesis index or `null` to exclude. Stance is optional.
 
 ```json
 [{"mention_id":"mention:REPLACE_ME","hypothesis_index":0,"reason":"Publisher link identifies this show","stance":"positive"}]
 ```
 
 ```sh
-uv run --locked python -m hn_podcast_graph replay "$RUN" --corrections "$RUN/review.json"
+unset OPENAI_API_KEY
+export UV_OFFLINE=1
+REVISED=$(uv run --locked python -m hn_podcast_graph replay "$RUN" --corrections "$RUN/review.json")
+uv run --locked python -m hn_podcast_graph verify "$REVISED"
+uv run --locked python -m hn_podcast_graph replay "$RUN" --corrections "$(dirname "$REVISED")/review.json"
 ```
 
-The corrected file preserves original hypotheses and stances. Unsupported identities and series remain ineligible. The normalized list is saved as `corrections/<correction_digest>.json` for another replay with that argument. A plain replay restores the base revision.
+Replay needs local Docker and the cached image. It verifies the baseline,
+manifest, original extraction, cost and frozen publisher observations. It runs
+matching once. A new lead without cached support stays provisional. Missing
+required evidence stops publication. The revised file and normalized review
+live under `revisions/<revision_digest>/`. Repeat the command using that saved
+review to replace only that revision after verification. Even legacy arrays
+now produce separate exports. Plain replay continues to target the original.
+See [review rules](Resolution.md#reviewing-omissions) and [record keys](STAGES.md#review-provenance).
 
 ## What stays on disk
 
@@ -134,7 +185,8 @@ The corrected file preserves original hypotheses and stances. Unsupported identi
 | `extract/attempts.sqlite` | Model responses, cache keys, usage, reservations and failed attempts |
 | `resolve/` | Frozen metadata responses and `revision.json` binding choices to the ordered extraction |
 | `manifest.json` | Frozen base Capture properties including evidence and correction digests, counts and cost before GDS |
-| `hn-podcasts-2026.rl` | Final graph, verification evidence, support paths and GDS results |
+| `hn-podcasts-2026.rl` | Original graph, verification evidence, support paths and GDS results |
+| `revisions/<revision_digest>/` | `review.json` and independently verified `hn-podcasts-2026.rl` |
 
 Keep the directory for replay. No results are uploaded or committed automatically. The GraphRAG writer stages evidence in a temporary directory inside the run. The pipeline reads that closed Relate file to build the GDS projection. It adds metrics, closes the writer, moves the staged file alone to an empty directory and verifies it read-only before atomic replacement. A failed check leaves the prior export intact.
 
