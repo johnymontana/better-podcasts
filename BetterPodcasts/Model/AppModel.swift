@@ -278,7 +278,7 @@ final class AppModel {
         do {
             #if DEBUG
             // Let a UI test retry the incoming review with the previous thread still open.
-            if services.episodeFixture != nil, failDiscussionOnce {
+            if services.episodeFixture != nil || services.retractPair, failDiscussionOnce {
                 failDiscussionOnce = false
                 throw CocoaError(.fileReadCorruptFile)
             }

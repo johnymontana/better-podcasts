@@ -1594,6 +1594,42 @@ final class SupporterNavigationTests: XCTestCase {
         XCTAssertTrue(acquired.waitForExistence(timeout: 5))
     }
 
+    func testRetryRetractionWithOpenEvidence() {
+        let app = openDiscover(discussion: "pair")
+        let acquired = app.buttons["show.1050462261"]
+        let partner = app.buttons["recommended.173001861"]
+        let evidence = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch
+        tap(acquired, in: app)
+        XCTAssertTrue(partner.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "retracted"
+        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
+        app.launch()
+        XCTAssertTrue(acquired.waitForExistence(timeout: 10))
+        tap(acquired, in: app)
+        XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 5))
+        tap(evidence, in: app)
+        XCTAssertTrue(partner.label.contains("2 people recommended both"))
+        let seed = app.buttons["evidence.11"]
+        let candidate = app.buttons["evidence.12"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+        XCTAssertTrue(seed.exists)
+        app.buttons["Try again"].firstMatch.tap()
+
+        let updated = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 person recommended both'")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 8))
+        XCTAssertTrue(partner.label.contains("1 person recommended both"))
+        tap(evidence, in: app)
+        let both = app.buttons["evidence.50876509"]
+        XCTAssertTrue(both.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Contributor 2"].exists)
+        XCTAssertFalse(app.staticTexts["Contributor 3"].exists)
+        XCTAssertFalse(seed.exists)
+        XCTAssertFalse(candidate.exists)
+        tap(both, in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+    }
+
     func testNeutralMentionIsNotARecommendation() {
         let app = openDiscover()
         tap(app.buttons["show.1050462261"], in: app)
