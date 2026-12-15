@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import XCTest
 @testable import BetterPodcasts
 
@@ -12,8 +13,10 @@ final class TripPreparationTests: XCTestCase {
                                  published: nil, duration: 0)
     private let queue = DownloadManifest.Pin.playlist("queue")
 
-    private func open(_ services: AppServices, free: Int64 = 500_000_000) async -> AppModel {
-        let model = AppModel(services: services, now: { Date(timeIntervalSince1970: 123) }, capacity: { free })
+    private func open(_ services: AppServices, free: Int64 = 500_000_000,
+                      playback: Playback? = nil) async -> AppModel {
+        let model = AppModel(services: services, playback: playback,
+                             now: { Date(timeIntervalSince1970: 123) }, capacity: { free })
         await model.load()
         XCTAssertNil(model.startupError)
         return model
@@ -202,6 +205,145 @@ final class TripPreparationTests: XCTestCase {
         XCTAssertEqual(restored.downloads.manifest[second.id]?.pins, [queue])
         XCTAssertEqual(restored.downloads.localURL(for: second), file)
         XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 2)
+    }
+
+    private func pausePreparedQueue(_ app: AppModel) async throws {
+        app.enqueue(first, next: false)
+        app.enqueue(second, next: false)
+        await app.prepareTrip(queue, episodes: [first, second])
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        app.playNext()
+        try await waitForPlayback(app.player)
+        app.player.seek(to: 9)
+        app.player.pause()
+        await app.checkpoint()
+    }
+
+    func testPreparingAgainKeepsCurrentUntilConfirmedAdvanceAcrossReopens() async throws {
+        let services = offlineServices()
+        let file: URL
+        do {
+            let app = await open(services)
+            try await pausePreparedQueue(app)
+            file = try XCTUnwrap(app.downloads.localURL(for: first))
+            await app.prepareTrip(queue, episodes: [second])
+            await app.checkpoint()
+            XCTAssertEqual(app.library.trip(queue)?.episodeIDs, [second.id])
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+        }
+        do {
+            let player = AVPlayer()
+            let app = await open(services, playback: Playback(player: player, services: services))
+            await app.prepareTrip(queue, episodes: [second])
+            let paused = app.library
+            XCTAssertEqual(paused.currentID, first.id)
+            XCTAssertEqual(paused.queue.episodeIDs, [second.id])
+            XCTAssertEqual(paused.records[first.id]?.position, 9)
+            XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [queue])
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+
+            app.playNext()
+            XCTAssertEqual(app.pendingStart?.episode.id, second.id)
+            app.player.cancelStart()
+            XCTAssertNil(app.pendingStart)
+            XCTAssertEqual(app.library, paused)
+            app.playNext()
+            NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                            object: try XCTUnwrap(player.currentItem))
+            XCTAssertEqual(app.failedStart?.episode.id, second.id)
+            await app.checkpoint()
+            XCTAssertEqual(app.library, paused)
+            XCTAssertEqual(app.player.position, 9)
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+        }
+        do {
+            let app = await open(services)
+            XCTAssertEqual(app.library.queue.episodeIDs, [second.id])
+            XCTAssertEqual(app.player.episode?.id, first.id)
+            XCTAssertEqual(app.player.position, 9)
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+            app.playNext()
+            try await waitForPlayback(app.player)
+            app.player.pause()
+            await app.checkpoint()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+        let app = await open(services)
+        XCTAssertEqual(app.library.currentID, second.id)
+        XCTAssertTrue(app.library.queue.episodeIDs.isEmpty)
+        XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [])
+        XCTAssertNotNil(app.downloads.localURL(for: second))
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 2)
+        XCTAssertNil(services.fixtures?.dispatched[.playerItem])
+    }
+
+    func testFailedReleaseKeepsBookmarkAndExplicitReleaseStaysReleased() async throws {
+        let services = offlineServices()
+        let file: URL
+        do {
+            let app = await open(services)
+            try await pausePreparedQueue(app)
+            await app.prepareTrip(queue, episodes: [second])
+            file = try XCTUnwrap(app.downloads.localURL(for: first))
+            let paused = app.library
+            let store = try XCTUnwrap(app.episodes?.store)
+            try await store.db.write("CREATE CONSTRAINT fail_name FOR (l:Playlist) REQUIRE l.name IS UNIQUE")
+            app.createPlaylist(app.library.queue.name)
+            app.release(queue, for: first)
+            await app.checkpoint()
+            XCTAssertTrue(app.saveFailed)
+            XCTAssertEqual(app.library, paused)
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+            try await store.db.write("DROP CONSTRAINT fail_name")
+        }
+        do {
+            let app = await open(services)
+            XCTAssertEqual(app.library.currentID, first.id)
+            XCTAssertEqual(app.player.position, 9)
+            XCTAssertEqual(app.library.queue.episodeIDs, [second.id])
+            XCTAssertEqual(app.downloads.localURL(for: first), file)
+            app.release(queue, for: first)
+            await app.prepareTrip(queue, episodes: [second])
+            await app.checkpoint()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+        let app = await open(services)
+        XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [])
+        XCTAssertEqual(app.downloads.manifest[second.id]?.pins, [queue])
+    }
+
+    func testSharedCurrentHonorsSkippedQueuePinAndKeepsIndependentPinsOnAdvance() async throws {
+        for release in [false, true] {
+            let services = offlineServices()
+            let pin: DownloadManifest.Pin
+            do {
+                let app = await open(services)
+                app.download(first)
+                app.createPlaylist("Road", episode: first)
+                pin = .playlist(try XCTUnwrap(app.library.playlists.first?.id))
+                await app.prepareTrip(pin, episodes: [first])
+                try await pausePreparedQueue(app)
+                if release { app.release(queue, for: first) }
+                await app.prepareTrip(queue, episodes: [second])
+                await app.checkpoint()
+            }
+            let app = await open(services)
+            XCTAssertEqual(app.downloads.manifest[first.id]?.pins, release ? [.manual, pin] : [.manual, pin, queue])
+            XCTAssertNotNil(app.downloads.localURL(for: first))
+            if release {
+                // A fresh queue preparation cannot acquire an unrelated current file either.
+                app.unpin(queue)
+                await app.prepareTrip(queue, episodes: [second])
+                XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [.manual, pin])
+            }
+            app.playNext()
+            try await waitForPlayback(app.player)
+            app.player.pause()
+            await app.checkpoint()
+            XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [.manual, pin])
+            XCTAssertNotNil(app.downloads.localURL(for: first))
+        }
     }
 
     func testAdvancingQueueKeepsCurrentAudioDuringStrictPlayback() async throws {

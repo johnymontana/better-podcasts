@@ -819,7 +819,7 @@ final class TopicFilterTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func localQueue(downloadAll: Bool = false) -> XCUIApplication {
+    func queueLocalEpisodes(_ count: Int) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
@@ -839,10 +839,15 @@ private extension XCTestCase {
         // The new availability control can put even the first lazy row below the fold.
         app.swipeUp()
         XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8))
-        for index in 0..<3 {
+        for index in 0..<count {
             options.element(boundBy: index).tap()
             app.buttons["Play Last"].tap()
         }
+        return app
+    }
+
+    func localQueue(downloadAll: Bool = false) -> XCUIApplication {
+        let app = queueLocalEpisodes(3)
         let download = app.buttons.matching(identifier: "Download episode")
         download.firstMatch.tap()
         let downloaded = app.buttons.matching(identifier: "Remove download")
@@ -1573,6 +1578,68 @@ final class FlightTests: XCTestCase {
 
 @MainActor
 final class TripJourneyTests: XCTestCase {
+    func testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch() throws {
+        let app = queueLocalEpisodes(2)
+        let prepare = app.buttons["Make available offline"]
+        let total = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2 downloaded ·'")).firstMatch
+        let toggle = app.buttons["Mini player play or pause"]
+        let mini = app.buttons["Open player"]
+
+        func prepareQueue() {
+            tap(prepare, in: app)
+            app.buttons["Prepare now"].tap()
+            XCTAssertTrue(prepare.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(total.waitForExistence(timeout: 8))
+        }
+
+        func playPast(_ time: String) throws {
+            XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
+            let tick = NSPredicate(format: "value MATCHES '0:[0-9]{2}' AND value != %@", time)
+            let advanced = expectation(for: tick, evaluatedWith: mini)
+            wait(for: [advanced], timeout: 8)
+            toggle.tap()
+            XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+            XCTAssertGreaterThan(try XCTUnwrap(mini.value as? String), time)
+        }
+
+        app.buttons["Offline"].firstMatch.tap()
+        waitForOfflineProgress(app, ready: 0, total: 2)
+        prepareQueue()
+        waitForOfflineProgress(app, ready: 2, total: 2)
+        app.swipeDown()
+        toggleOfflineMode(app, on: true)
+        tap(app.buttons["Play"], in: app)
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        try playPast("0:00")
+        let bookmark = try XCTUnwrap(mini.value as? String)
+        waitForOfflineProgress(app, ready: 1, total: 1)
+        prepareQueue()
+        waitForOfflineProgress(app, ready: 1, total: 1)
+        capture("Prepared remaining queue · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launch()
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        XCTAssertEqual(mini.value as? String, bookmark)
+        XCTAssertEqual(toggle.label, "Play")
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        XCTAssertTrue(total.waitForExistence(timeout: 8))
+        waitForOfflineProgress(app, ready: 1, total: 1)
+        XCTAssertFalse(prepare.exists)
+        capture("Restored queue and current download")
+        toggle.tap()
+        try playPast(bookmark)
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["1 queued"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Play Local episode 2"].exists)
+        capture("Only episode 2 pending")
+    }
+
     func testCancelPendingQueueAtLargeText() {
         let app = openDiscover(largeText: true, feed: "normal", download: "hanging")
         tap(app.buttons["show.1050462261"], in: app)

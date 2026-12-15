@@ -287,7 +287,7 @@ private struct TripPanel: View {
     }
 
     private func retention(_ trip: Trip) -> String {
-        let others = Set(trip.episodeIDs.flatMap { app.downloads.manifest[$0]?.pins ?? [] }).subtracting([pin])
+        let others = Set(trip.pinnedIDs.flatMap { app.downloads.manifest[$0]?.pins ?? [] }).subtracting([pin])
         let names = others.map { app.pinName($0) }.sorted()
         return "Files without another pin will be removed." +
             (names.isEmpty ? "" : " Shared files stay for \(names.joined(separator: ", ")).")

@@ -656,7 +656,11 @@ final class AppModel {
             guard let window, Trip.windows.contains(window), items.count <= window,
                   items.allSatisfy({ $0.showID == id }) else { return }
         }
-        let plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
+        var plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
+        if pin == .playlist(library.queue.id), let current = library.currentID,
+           !seen.contains(current), library.trip(pin)?.pinnedIDs.contains(current) == true {
+            plan.retainedCurrentID = current
+        }
         var next = library
         for episode in items { next.remember(episode) }
         next.trips.removeAll { $0.pin == pin }
