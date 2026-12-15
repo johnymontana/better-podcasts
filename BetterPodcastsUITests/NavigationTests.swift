@@ -8,6 +8,13 @@ extension XCTestCase {
             app.swipeUp()
         }
     }
+
+    func waitForMiniPlayer(_ app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: timeout))
+        XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        return mini
+    }
 }
 
 @MainActor
@@ -76,16 +83,19 @@ final class NavigationTests: XCTestCase {
         let app = start(live: live)
         XCTAssertFalse(app.buttons["Open player"].exists)
         let acquired = app.buttons["show.1050462261"]
+        XCTAssertTrue(acquired.waitForExistence(timeout: 10))
         acquired.tap()
-        let options = app.buttons["Episode options"].firstMatch
-        guard options.waitForExistence(timeout: live ? 45 : 5) else {
-            if live && app.buttons["Try again"].exists {
+        if live {
+            // A cached row can be replaced while the publisher refresh is running.
+            let publisher = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
+            guard publisher.waitForExistence(timeout: 45) else {
                 XCTFail("Publisher unavailable or feed changed (Acquired)")
-            } else {
-                XCTFail("Missing episode controls")
+                return
             }
-            return
         }
+        let options = app.buttons["Episode options"].firstMatch
+        revealFirstEpisode(options, in: app)
+        XCTAssertTrue(options.wait(for: \.isHittable, toEqual: true, timeout: 5), "Missing episode controls")
         if !live {
             XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
             options.tap()
@@ -108,9 +118,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Shuffle"].waitForExistence(timeout: 5))
         capture("Playlist")
         app.buttons["Play"].tap()
-        let mini = app.buttons["Open player"]
-        XCTAssertTrue(mini.waitForExistence(timeout: 6))
-        mini.tap()
+        waitForMiniPlayer(app, timeout: live ? 35 : 10).tap()
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 35))
         let elapsed = app.staticTexts["Elapsed time"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
@@ -118,19 +126,18 @@ final class NavigationTests: XCTestCase {
         waitForExpectations(timeout: 15)
         capture("Now Playing")
         let toggle = app.buttons["Player play or pause"]
-        XCTAssertEqual(toggle.label, "Pause")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
         toggle.tap()
-        XCTAssertEqual(toggle.label, "Play")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
         let position = elapsed.label
         app.buttons["Close player"].tap()
 
         // Only this relaunch reuses the library UUID.
         app.terminate()
         app.launch()
-        XCTAssertTrue(mini.waitForExistence(timeout: 10))
-        mini.tap()
+        waitForMiniPlayer(app).tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.label, "Play")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
         XCTAssertEqual(elapsed.label, position)
         app.buttons["Close player"].tap()
         app.buttons["Library"].firstMatch.tap()
@@ -146,7 +153,9 @@ final class NavigationTests: XCTestCase {
             XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Remove download"].exists)
             app.buttons["Offline"].firstMatch.tap()
-            XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
+            let play = app.buttons["Play Morning ferry"]
+            revealFirstEpisode(play, in: app)
+            XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
             XCTAssertEqual(app.buttons.matching(identifier: "Remove download").count, 1)
             capture("On this device")
         }
@@ -1364,16 +1373,25 @@ final class DiscoveryJourneyTests: XCTestCase {
 final class ArtworkJourneyTests: XCTestCase {
     func testPreparedCoverAfterOfflineRelaunch() {
         let app = openDiscover(feed: "normal")
+        func checkPreparedCover() {
+            let progress = app.progressIndicators["Available offline"].firstMatch
+            let ready = expectation(for: NSPredicate(format: "value == '1 of 1 ready'"), evaluatedWith: progress)
+            wait(for: [ready], timeout: 8)
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 of 1 covers cached'"))
+                .firstMatch.waitForExistence(timeout: 5))
+        }
+
         app.buttons["show.1050462261"].tap()
         tap(app.buttons["Episode options"].firstMatch, in: app)
         app.buttons["Play Last"].tap()
         app.buttons["Offline"].firstMatch.tap()
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
-        XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 of 1 covers cached'"))
-            .firstMatch.waitForExistence(timeout: 5))
-        app.swipeUp()
+        checkPreparedCover()
+        let episode = app.buttons["Play Morning ferry"]
+        revealFirstEpisode(episode, in: app)
+        XCTAssertTrue(episode.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["Open player"].exists)
         capture("Prepared cover in On this device")
         app.swipeDown()
         toggleOfflineMode(app, on: true)
@@ -1389,18 +1407,18 @@ final class ArtworkJourneyTests: XCTestCase {
         capture("Offline show")
         app.buttons["Offline"].firstMatch.tap()
         checkOfflineMode(app, on: true)
-        tap(app.buttons["Play Morning ferry"], in: app)
-        let mini = app.buttons["Open player"]
-        XCTAssertTrue(mini.waitForExistence(timeout: 6))
+        checkPreparedCover()
+        tap(episode, in: app)
+        let mini = waitForMiniPlayer(app)
         XCTAssertTrue(mini.label.contains("Morning ferry"))
         capture("On this device and mini player")
         mini.tap()
         let play = app.buttons["Player play or pause"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertEqual(play.label, "Pause")
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "Pause", timeout: 5))
         capture("Offline Now Playing")
         tap(play, in: app)
-        XCTAssertEqual(play.label, "Play")
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "Play", timeout: 5))
     }
 }
 

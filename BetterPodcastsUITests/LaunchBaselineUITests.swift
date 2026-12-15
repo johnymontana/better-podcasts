@@ -30,13 +30,13 @@ final class LaunchBaselineUITests: XCTestCase {
         show.tap()
         let play = app.buttons["Play Local episode 1"]
         revealFirstEpisode(play, in: app)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 10))
         play.tap()
-        app.buttons["Open player"].tap()
+        waitForMiniPlayer(app).tap()
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
         let toggle = app.buttons["Player play or pause"]
-        XCTAssertEqual(toggle.label, "Pause")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
         toggle.tap()
-        XCTAssertEqual(toggle.label, "Play")
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
     }
 }
