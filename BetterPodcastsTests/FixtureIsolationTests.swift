@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import Relate
 import XCTest
 @testable import BetterPodcasts
 
@@ -81,6 +82,84 @@ final class FixtureIsolationTests: XCTestCase {
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "episodes"])
         XCTAssertNil(live.episodeFixture)
         XCTAssertEqual(live.catalogName, "Catalog")
+    }
+
+    func testOfflineStarterUpgradeReconcilesLibraryOnFirstLaunch() async throws {
+        let original = testServices(discussion: "episodes")
+        let upgrade = testServices(discussion: "withdrawal")
+        let review = try await DiscussionRepository.Seed.bundled(services: original)
+        let starter = try await EpisodeRepository.Seed.bundled(services: original)
+        let trip = try XCTUnwrap(starter?.episodes.first { $0.title == "First trip of the day" })
+        let port = try XCTUnwrap(starter?.episodes.first { $0.showID == "port" })
+        let corrected = Episode(id: port.id, showID: port.showID, title: "Publisher correction", summary: "Notes",
+                                audioURL: port.audioURL, published: port.published, duration: 123)
+        let catalogURL = try XCTUnwrap(Bundle.main.url(forResource: original.catalogName, withExtension: "json"))
+        let data = try Data(contentsOf: catalogURL)
+        let path = try XCTUnwrap(upgrade.databaseURL)
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            let store = try await LibraryStore.open(at: path)
+            let (shows, empty) = try await store.load(catalog: data)
+            try await DiscussionRepository(store: store).importSeed(review, starter: starter)
+            let show = try XCTUnwrap(shows.first { $0.id == port.showID })
+            _ = try await EpisodeRepository(store: store).publish([corrected], for: show, status: FeedStatus())
+            var library = empty
+            library.records[trip.id] = ListeningRecord(episode: trip, position: 37, duration: 120, saved: true)
+            library.remember(corrected)
+            library.queue.episodeIDs = [corrected.id, trip.id]
+            try await store.save(library, replacing: empty)
+            try await store.checkpoint()
+        }
+
+        let app = AppModel(services: upgrade)
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertNil(app.snapshotError)
+        XCTAssertNil(app.feedRevision)
+        let record = try XCTUnwrap(app.library.records[trip.id])
+        XCTAssertEqual(record.episode.title, "Episode from 2025-01-02 at 13:00 UTC")
+        XCTAssertTrue(record.saved)
+        XCTAssertEqual(record.resumeAt, 37)
+        XCTAssertEqual(record.duration, 120)
+        XCTAssertEqual(app.library.episodes(in: app.library.queue), [corrected, record.episode])
+        XCTAssertEqual(app.library.queue.episodeIDs, [corrected.id, trip.id])
+        XCTAssertEqual(upgrade.fixtures?.dispatched, [:])
+        XCTAssertEqual(upgrade.fixtures?.blocked, [:])
+    }
+
+    func testRetryPendingEditKeepsPublishedStarterMetadata() async throws {
+        let original = testServices(discussion: "episodes")
+        let upgrade = testServices(discussion: "withdrawal")
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let url = try XCTUnwrap(Bundle.main.url(forResource: original.catalogName, withExtension: "json"))
+        let (shows, empty) = try await store.load(catalog: Data(contentsOf: url))
+        let review = try await DiscussionRepository.Seed.bundled(services: original)
+        let starter = try await EpisodeRepository.Seed.bundled(services: original)
+        try await DiscussionRepository(store: store).importSeed(review, starter: starter)
+        let trip = try XCTUnwrap(starter?.episodes.first { $0.title == "First trip of the day" })
+        let app = AppModel(services: upgrade)
+        app.install(empty, catalog: shows, store: store)
+        app.enqueue(trip, next: true)
+        await app.checkpoint()
+
+        // Hold the bookmark edit for retry while the starter changes.
+        try await store.db.write("CREATE CONSTRAINT fail_name FOR (l:Playlist) REQUIRE l.name IS UNIQUE")
+        app.bookmark(trip)
+        app.createPlaylist(app.library.queue.name, episode: trip)
+        await app.checkpoint()
+        XCTAssertTrue(app.saveFailed)
+        await app.prepareSnapshot()
+        let updated = try XCTUnwrap(app.library.records[trip.id])
+        XCTAssertEqual(updated.episode.title, "Episode from 2025-01-02 at 13:00 UTC")
+        XCTAssertFalse(updated.saved)
+        try await store.db.write("DROP CONSTRAINT fail_name")
+        app.resolveSaveFailure(retry: true)
+        await app.checkpoint()
+        XCTAssertFalse(app.saveFailed)
+        XCTAssertEqual(app.library.records[trip.id]?.episode, updated.episode)
+        XCTAssertEqual(app.library.records[trip.id]?.saved, true)
+        XCTAssertEqual(app.library.queue.episodeIDs, [trip.id])
+        XCTAssertEqual(app.library.playlists.first?.episodeIDs, [trip.id])
     }
 
     func testOfflineEpisodeActionsStayLocal() async throws {
