@@ -77,6 +77,8 @@ uv run --locked python -m hn_podcast_graph resume "$RUN" \
 unset OPENAI_API_KEY
 ```
 
+A rejected source span, link, ancestor or duplicate leaves the post incomplete. On the next resume, GraphRAG asks for exact visible words again and leaves URL fields empty. The resolver recovers links from the original anchor positions. If those instructions also fail, a further resume repeats the current window in its own message to separate quotable text from ancestor context. A final prompt variant provides the source words for exact spelling. The same source checks and budget apply throughout. Each attempt retains its own prompt digest in the private ledger. The portable graph reports attempt counts by prompt digest alongside the cost.
+
 ### Replay and compare
 
 After `manifest.json` is frozen, replay requires the same locked environment and local Docker image. There are no new HN, model or publisher requests. You can also replay after a Docker failure. The commands below save a prior file for comparison after a successful first build.
@@ -144,6 +146,21 @@ After setup, move just the final file anywhere and set `FILE` to its path. Neith
 export UV_OFFLINE=1
 uv run --locked python -m hn_podcast_graph verify "$FILE"
 ```
+
+### Read the findings
+
+[Analysis.ipynb](Analysis.ipynb) contains the executed study. To rerun it with your own copy, select the file using an absolute path or one relative to this directory. The following updates the notebook in place. For a separate copy replace `--inplace` with `--output MyAnalysis.ipynb`.
+
+```sh
+unset OPENAI_API_KEY
+export UV_OFFLINE=1
+export HN_PODCAST_FILE="$FILE"
+uv run --locked jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=240 --inplace Analysis.ipynb
+```
+
+The notebook checks the saved mention and pair totals against fresh queries. It recomputes the broader match set locally and reads the saved GDS results. Only clicking a source link needs network access.
+
+### Inspect the records
 
 Verification reconstructs the typed records and recomputes coverage, support, pair evidence and projection. It checks metric coverage and settings without running GDS. The graph can be read directly in Python.
 
