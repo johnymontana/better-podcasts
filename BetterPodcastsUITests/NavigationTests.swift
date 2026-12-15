@@ -2117,6 +2117,14 @@ final class TripJourneyTests: XCTestCase {
             XCTAssertTrue(app.staticTexts[titles[index]].exists)
             XCTAssertTrue(app.staticTexts[strict ? "Offline mode · Audio unavailable" : "Not downloaded"].exists)
             capture("Missing episode details · \(index + 1)")
+            if strict && index == 0 {
+                tap(app.buttons["Download options"], in: app)
+                let alert = app.alerts["Not downloaded"]
+                XCTAssertTrue(alert.waitForExistence(timeout: 5))
+                alert.buttons["Stay offline"].tap()
+                XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(app.staticTexts[titles[index]].exists)
+            }
             app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(app.buttons["Prepare Up Next"].waitForExistence(timeout: 5))
             XCTAssertEqual(summary.value as? String, "Expanded")
