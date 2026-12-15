@@ -5,6 +5,7 @@ struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var width
     @State private var choice: DownloadManifest.Pin?
+    @State private var choosingShow = false
 
     var body: some View {
         let records = app.library.records.values.map(\.episode)
@@ -44,11 +45,7 @@ struct DownloadsView: View {
                         ForEach(app.library.trips.filter { $0.window != nil }, id: \.pin) { trip in
                             Button(app.pinName(trip.pin)) { choice = trip.pin }
                         }
-                        Menu("Shows") {
-                            ForEach(app.catalog) { show in
-                                Button(show.title) { choice = .show(show.id) }
-                            }
-                        }
+                        Button("Shows") { choosingShow = true }
                     } label: {
                         HStack {
                             Label(app.pinName(pin), systemImage: "music.note.list").font(.headline)
@@ -88,6 +85,12 @@ struct DownloadsView: View {
         }
         .background(Color.sand.ignoresSafeArea())
         .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
+        .sheet(isPresented: $choosingShow) {
+            let selectedID: String? = if case .show(let id) = pin { id } else { nil }
+            ShowPicker(selectedID: selectedID, allowsNone: false) { id in
+                if let id { choice = .show(id) }
+            }
+        }
         .onChange(of: app.library.playlists) {
             if case .playlist(let id) = choice, app.library.playlist(id) == nil { choice = nil }
         }

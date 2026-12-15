@@ -179,6 +179,82 @@ private struct TopicMenu: View {
     }
 }
 
+extension Podcast {
+    func matchesTitleOrCreator(_ term: String) -> Bool {
+        term.isEmpty || title.localizedStandardContains(term) || author.localizedStandardContains(term)
+    }
+}
+
+struct ShowPicker: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State var selectedID: String?
+    let allowsNone: Bool
+    let onSelect: (String?) -> Void
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let followed = term.isEmpty ? app.catalog.filter { app.library.following.contains($0.id) } : []
+        let others = app.catalog.filter {
+            $0.matchesTitleOrCreator(term) && (!term.isEmpty || !app.library.following.contains($0.id))
+        }
+        NavigationStack {
+            VStack(spacing: 0) {
+                SearchField(text: $query, prompt: "Title or creator").padding(.horizontal, 16)
+                List {
+                    if allowsNone { row(nil) }
+                    if !followed.isEmpty {
+                        Section("Following") { ForEach(followed) { row($0) } }
+                    }
+                    if !others.isEmpty {
+                        Section(followed.isEmpty ? "Shows" : "Other shows") {
+                            ForEach(others) { row($0) }
+                        }
+                    } else if followed.isEmpty {
+                        ContentUnavailableView.search(text: term)
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .background(Color.sand.ignoresSafeArea())
+            .navigationTitle(allowsNone ? "Seed show" : "Shows").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onSelect(selectedID)
+                        dismiss()
+                    }.disabled(!allowsNone && selectedID == nil)
+                }
+            }
+        }
+        .tint(Color.lagoon)
+    }
+
+    private func row(_ show: Podcast?) -> some View {
+        let selected = selectedID == show?.id
+        let title = show?.title ?? "None"
+        return Button { selectedID = show?.id } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(Color.ink)
+                    if let show { Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                if selected { Image(systemName: "checkmark").bold().foregroundStyle(Color.lagoon) }
+            }
+            .frame(minHeight: 44)
+        }
+        .listRowBackground(selected ? Color.seaGlass : Color.foam)
+        .accessibilityLabel(title)
+        .accessibilityValue(show?.author ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct CatalogGrid: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -191,8 +267,7 @@ private struct CatalogGrid: View {
         let result = (alphabetical ? app.catalog : app.featuredCatalog).filter {
             let topic = app.topic(for: $0)
             return (topicID == nil || topicID == topic?.id) &&
-                (query.isEmpty || $0.title.localizedStandardContains(query) ||
-                 $0.author.localizedStandardContains(query) ||
+                ($0.matchesTitleOrCreator(query) ||
                  topic?.terms.contains(where: { $0.localizedStandardContains(query) }) == true)
         }
         return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
