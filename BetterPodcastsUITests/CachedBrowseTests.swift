@@ -20,6 +20,40 @@ final class CachedBrowseTests: XCTestCase {
         link.tap()
     }
 
+    func testEarlyTapKeepsAcquiredOpenThroughPreparation() {
+        let app = application(feed: "offline")
+        app.launchEnvironment["BP_TEST_HOLD_UNTIL_FOLLOW"] = "1"
+        app.launch()
+        let show = app.buttons["show.1050462261"]
+        XCTAssertTrue(show.isHittable || show.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        show.tap()
+        XCTAssertTrue(app.staticTexts["Acquired"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Preparing episode listings…"].firstMatch.exists)
+        app.buttons["Follow"].tap()
+
+        XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Following"].exists)
+        let play = app.buttons["Play Morning ferry"]
+        revealFirstEpisode(play, in: app)
+        XCTAssertTrue(play.isHittable)
+        XCTAssertEqual(app.buttons.matching(identifier: "Play Morning ferry").count, 1)
+
+        // Episode matches require the local index. Returning must restore the same show.
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("ferry\n")
+        let hit = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Morning ferry'"
+        )).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 10))
+        app.buttons["Discover"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Acquired"].exists)
+        XCTAssertTrue(app.buttons["Following"].exists)
+    }
+
     func testFreshAndReusedLibraryAreUsableWhileRefreshHangs() {
         let app = application(feed: "hanging")
         for fresh in [true, false] {

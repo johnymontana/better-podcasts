@@ -15,6 +15,7 @@ final class AppModel {
     let downloads: Downloads
     var missingDownload: Episode?
     private(set) var catalog: [Podcast] = []
+    private(set) var featuredCatalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
     var library = Library() {
         didSet {
@@ -172,6 +173,7 @@ final class AppModel {
 
     func install(_ state: Library, catalog: [Podcast], store: LibraryStore) {
         self.catalog = catalog
+        featuredCatalog = catalog.featured
         shows = Dictionary(uniqueKeysWithValues: (catalog + state.retainedShows).map { ($0.id, $0) })
         episodes = EpisodeRepository(store: store)
         saved = state
@@ -275,6 +277,9 @@ final class AppModel {
         snapshotError = nil
         defer { preparingSnapshot = false }
         do {
+            #if DEBUG
+            await services.fixtures?.waitForFollow()
+            #endif
             guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
             try await episodes.importSeed(seed)
             snapshot = try await episodes.publishedRevision()
@@ -634,6 +639,9 @@ final class AppModel {
 
     func follow(_ show: Podcast) {
         if !library.following.insert(show.id).inserted { library.following.remove(show.id) }
+        #if DEBUG
+        services.fixtures?.releasePreparation()
+        #endif
     }
 
     func bookmark(_ episode: Episode) {
@@ -701,5 +709,20 @@ final class AppModel {
         library.remember(episode)
         let pins = downloads.manifest[episode.id]?.pins
         downloads.start(episode, pin: pins?.first ?? .manual)
+    }
+}
+
+private extension Array where Element == Podcast {
+    var featured: [Podcast] {
+        // Rotate between topics in the initial rows, then follow the discussion.
+        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
+                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
+                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
+        return sorted { a, b in
+            let first = picks.firstIndex(of: a.title) ?? picks.count
+            let second = picks.firstIndex(of: b.title) ?? picks.count
+            if first == second { return a.commentID < b.commentID }
+            return first < second
+        }
     }
 }

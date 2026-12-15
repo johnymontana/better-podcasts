@@ -29,7 +29,7 @@ struct BrowseView: View {
                     }.padding(.horizontal, inset)
                     ScrollView(.horizontal) {
                         HStack(alignment: .top, spacing: 14) {
-                            ForEach(app.catalog.featured.prefix(15)) { show in
+                            ForEach(app.featuredCatalog.prefix(15)) { show in
                                 ShowTile(show: show).frame(width: tile)
                             }
                         }.scrollTargetLayout()
@@ -141,21 +141,6 @@ private struct NewEpisodes: View {
     }
 }
 
-extension Array where Element == Podcast {
-    var featured: [Podcast] {
-        // Rotate between topics in the initial rows, then follow the discussion.
-        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
-                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
-                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
-        return sorted { a, b in
-            let first = picks.firstIndex(of: a.title) ?? picks.count
-            let second = picks.firstIndex(of: b.title) ?? picks.count
-            if first == second { return a.commentID < b.commentID }
-            return first < second
-        }
-    }
-}
-
 private struct TopicMenu: View {
     @Environment(AppModel.self) private var app
     @Binding var topicID: String?
@@ -197,7 +182,7 @@ private struct CatalogGrid: View {
     @State private var topicID: String?
 
     private var filtered: [Podcast] {
-        let result = app.catalog.filter {
+        let result = (alphabetical ? app.catalog : app.featuredCatalog).filter {
             let topic = app.topic(for: $0)
             return (topicID == nil || topicID == topic?.id) &&
                 (query.isEmpty || $0.title.localizedStandardContains(query) ||
@@ -205,7 +190,7 @@ private struct CatalogGrid: View {
                  topic?.terms.contains(where: { $0.localizedStandardContains(query) }) == true)
         }
         return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-                            : result.featured
+                            : result
     }
 
     var body: some View {
