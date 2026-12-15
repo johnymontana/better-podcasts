@@ -55,6 +55,20 @@ final class FixtureServices: Sendable {
         }
     }
 
+    // The early-tap test releases both the seed and the covers with a real edit.
+    @MainActor private var waitingForFollow: [CheckedContinuation<Void, Never>]? =
+        ProcessInfo.processInfo.environment["BP_TEST_HOLD_UNTIL_FOLLOW"] == "1" ? [] : nil
+
+    @MainActor func waitForFollow() async {
+        guard waitingForFollow != nil else { return }
+        await withCheckedContinuation { waitingForFollow?.append($0) }
+    }
+
+    @MainActor func releasePreparation() {
+        waitingForFollow?.forEach { $0.resume() }
+        waitingForFollow = nil
+    }
+
     private func record(_ service: Service) throws {
         starts.withLock { $0[service, default: 0] += 1 }
         if forbidRequests { throw deny(service) }
@@ -132,6 +146,7 @@ final class FixtureServices: Sendable {
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         try record(.artwork)
         guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
+        await waitForFollow()
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }

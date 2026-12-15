@@ -101,7 +101,7 @@ struct SearchView: View {
         }
         if seed == nil { AnswerPreference() }
         if seed == nil && term.isEmpty && summary.isEmpty {
-            if let show = app.catalog.featured.first {
+            if let show = app.featuredCatalog.first {
                 suggestion(LocalAnswers.question(for: show), icon: "bubble.left.and.bubble.right")
             }
             suggestion("Build a 90-minute mix", icon: "timer")
