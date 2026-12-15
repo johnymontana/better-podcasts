@@ -6,7 +6,7 @@ struct AnswerPreference: View {
     var body: some View {
         let answers = app.answers
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { answers.enabled }, set: answers.setEnabled)) {
+            Toggle(isOn: Binding(get: { answers.enabled }, set: { answers.setEnabled($0) })) {
                 Label("On-device answers", systemImage: "sparkles").font(.headline)
             }
             .tint(Color.lagoon)

@@ -144,7 +144,7 @@ struct OfflineModeSection: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(isOn: Binding(get: { !app.policy.allowsNetwork }, set: app.setOffline)) {
+                Toggle(isOn: Binding(get: { !app.policy.allowsNetwork }, set: { app.setOffline($0) })) {
                     Label("Offline mode", systemImage: "airplane").font(.headline)
                 }
                 .disabled(app.policy.state == .stopping)
