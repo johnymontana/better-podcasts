@@ -11,7 +11,7 @@ final class FixtureServices: Sendable {
     }
 
     enum Response: Sendable {
-        case normal, topics, guests, transcripts, malformed, slow(Duration), offline
+        case normal, pages, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
@@ -99,6 +99,19 @@ final class FixtureServices: Sendable {
         }
         try Task.checkCancellation()
         switch response {
+        case .pages:
+            let corrected = dispatched[.feed] == 2
+            let items = (1...63).map { index in
+                let day = index == 31 ? 30 : index
+                let date = Date(timeIntervalSince1970: 1_760_000_000 + Double(day * 86_400))
+                let published = index > 61 ? "" : "<pubDate>\(date.ISO8601Format())</pubDate>"
+                let suffix = index == 1 ? (corrected ? " Beacon revised" : " Beacon") : ""
+                return """
+                    <item><guid>voyage-\(index)</guid><title>Voyage \(index)\(suffix)</title>\(published)
+                    <enclosure url="https://fixtures.invalid/clip.m4a"/></item>
+                    """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)

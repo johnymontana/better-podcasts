@@ -29,6 +29,93 @@ class EpisodeFixtureTests: XCTestCase {
 }
 
 final class EpisodeRepositoryTests: EpisodeFixtureTests {
+    func testShowFiltersAndBothDirectionsCoverThreeStablePages() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog())
+        let repo = EpisodeRepository(store: store)
+        let publisher = try JSONDecoder().decode([Podcast].self, from: catalog())[0]
+        let items = [
+            episode("h", title: "Day H", time: nil), episode("g", title: "Day G", time: nil),
+            episode("a", title: "Day A · Reykjavík", time: 1), episode("b", title: "Day B", time: 2),
+            episode("d", title: "Day D", time: 3), episode("c", title: "Day C", time: 3),
+            episode("e", title: "Day E", time: 4), episode("f", title: "Day F", time: 5),
+            episode("other", title: "Night", time: 10)
+        ]
+        let initial = try await repo.publish(items, for: publisher, status: FeedStatus(checked: .now))
+        for oldest in [false, true] {
+            let expected = oldest ? ["a", "b", "c", "d", "e", "f", "g", "h"]
+                                  : ["f", "e", "c", "d", "b", "a", "g", "h"]
+            let filter = EpisodeRepository.ShowFilter(title: "day", oldestFirst: oldest)
+            var ids = [String]()
+            var cursor: EpisodeRepository.Cursor?
+            for count in [3, 6, 8] {
+                let page = try await repo.page(showID: show, filter: filter, after: cursor, limit: 3)
+                XCTAssertEqual(page.revision?.id, initial.revision)
+                ids += page.episodes.map(\.id)
+                XCTAssertEqual(ids, Array(expected.prefix(count)))
+                cursor = page.next
+                XCTAssertEqual(cursor == nil, count == 8)
+            }
+            XCTAssertEqual(Set(ids), Set(items.dropLast().map(\.id)))
+        }
+        let title = EpisodeRepository.ShowFilter(title: "reykjavik")
+        let match = try await repo.page(showID: show, filter: title, limit: 3)
+        XCTAssertEqual(match.episodes.map(\.id), ["a"])
+        XCTAssertNil(match.next)
+        var local = EpisodeRepository.ShowFilter(title: "day", finished: ["f", "e"], verified: ["f", "a", "other"])
+        let unplayed = try await repo.page(showID: show, filter: local, limit: 1)
+        XCTAssertEqual(unplayed.episodes.map(\.id), ["a"])
+        XCTAssertNil(unplayed.next)
+        local.verified = []
+        let miss = try await repo.page(showID: show, filter: local)
+        XCTAssertTrue(miss.episodes.isEmpty)
+        XCTAssertNil(miss.next)
+
+        let first = try await repo.page(showID: show, limit: 3)
+        let cursor = try XCTUnwrap(first.next)
+        for changed in [title, .init(oldestFirst: true), .init(finished: []), .init(verified: ["a"])] {
+            do {
+                _ = try await repo.page(showID: show, filter: changed, after: cursor)
+                XCTFail("Changed filters reused a previous page")
+            } catch is EpisodeRepository.ExpiredCursor {}
+        }
+        do {
+            _ = try await repo.page(showID: "394775318", after: cursor)
+            XCTFail("Another show reused a previous page")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        let corrected = try await repo.publish([episode("a", title: "Day A revised", time: 20)],
+                                               for: publisher, status: initial.status)
+        do {
+            _ = try await repo.page(showID: show, after: cursor)
+            XCTFail("A changed feed must restart the page")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        let updated = try await repo.page(showID: show, limit: 1)
+        XCTAssertEqual(updated.revision?.id, corrected.revision)
+        XCTAssertNotEqual(updated.revision?.id, initial.revision)
+        XCTAssertEqual(updated.episodes.first?.title, "Day A revised")
+    }
+
+    func testShowOnlyFallsBackToRetainedLibraryWhenNoListingExists() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (_, empty) = try await store.load(catalog: catalog())
+        var library = empty
+        library.remember(episode("saved", title: "Retained title"))
+        try await store.save(library, replacing: empty)
+        let repo = EpisodeRepository(store: store)
+        let filter = EpisodeRepository.ShowFilter(title: "retained", retained: ["saved"])
+        let fallback = try await repo.page(showID: show, filter: filter)
+        XCTAssertTrue(fallback.fromLibrary)
+        XCTAssertEqual(fallback.episodes.map(\.id), ["saved"])
+        try await repo.importSeed(seed([episode("listed")]))
+        let miss = try await repo.page(showID: show, filter: filter)
+        XCTAssertFalse(miss.fromLibrary)
+        XCTAssertTrue(miss.episodes.isEmpty)
+        var local = filter
+        local.verified = ["saved"]
+        let downloaded = try await repo.page(showID: show, filter: local)
+        XCTAssertEqual(downloaded.episodes.map(\.id), ["saved"])
+    }
+
     func testInitialImportAndEqualDatesUseOneStableCursor() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())

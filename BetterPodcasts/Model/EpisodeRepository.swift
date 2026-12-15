@@ -49,8 +49,16 @@ struct EpisodeRepository: Sendable {
         var checked: Date?
     }
 
+    struct ShowFilter: Equatable, Sendable {
+        var title = ""
+        var oldestFirst = false
+        var finished: Set<String>?
+        var verified: Set<String>?
+        var retained: Set<String> = []
+    }
+
     enum Scope: Equatable, Sendable {
-        case show(String)
+        case show(String, ShowFilter)
         case discover(topicID: String?, verified: Set<String>?)
         case playlist(query: String)
     }
@@ -68,6 +76,7 @@ struct EpisodeRepository: Sendable {
         let revision: Revision?
         let episodes: [Episode]
         let next: Cursor?
+        var fromLibrary = false
     }
 
     struct ExpiredCursor: LocalizedError {
@@ -179,8 +188,9 @@ struct EpisodeRepository: Sendable {
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
 
-    func page(showID: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
-        try await page(scope: .show(showID), after: after, limit: limit)
+    func page(showID: String, filter: ShowFilter = ShowFilter(),
+              after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await page(scope: .show(showID, filter), after: after, limit: limit)
     }
 
     func discover(topicID: String? = nil, verified: Set<String>? = nil, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
@@ -195,7 +205,7 @@ struct EpisodeRepository: Sendable {
     private func page(scope: Scope, after: Cursor?, limit: Int) async throws -> Page {
         try await store.db.read { tx in
             let version: Statement
-            if case .show(let id) = scope {
+            if case .show(let id, _) = scope {
                 version = try """
                     MATCH (p:Podcast {id: \(id)})
                     RETURN p.feedRevision AS revision, coalesce(p.checked, p.listingDate) AS checked,
@@ -222,12 +232,45 @@ struct EpisodeRepository: Sendable {
                 after.catalog != catalog || after.taxonomy != taxonomy {
                 throw ExpiredCursor()
             }
-            let filter: Statement
+            var filter: Statement
+            var fromLibrary = false
+            var oldestFirst = false
             var topics: Statement = ""
             var search: Statement = ""
             switch scope {
-            case .show(let id):
+            case .show(let id, let selection):
+                oldestFirst = selection.oldestFirst
                 filter = try "p.id = \(id) AND \(Self.isListed)"
+                // Only fall back to retained records when the unfiltered show has no listings.
+                if !selection.retained.isEmpty {
+                    fromLibrary = try tx.run("""
+                        MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                        WHERE \(filter) RETURN e.id LIMIT 1
+                        """).isEmpty
+                }
+                if let verified = selection.verified {
+                    filter = try "p.id = \(id) AND e.id IN \(Array(verified))"
+                } else if fromLibrary {
+                    filter = try "p.id = \(id) AND e.id IN \(Array(selection.retained))"
+                }
+                if let finished = selection.finished, !finished.isEmpty {
+                    filter = try "\(filter) AND NOT (e.id IN \(Array(finished)))"
+                }
+                if !selection.title.isEmpty {
+                    // Keep Foundation's localized, diacritic-insensitive title matching. Only
+                    // project candidate IDs and titles, then page matches in this same snapshot.
+                    let candidates = try tx.run("""
+                        MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                        WHERE \(filter)
+                        WITH \(Self.metadata) AS entry
+                        RETURN entry.id AS id, entry.title AS title
+                        """)
+                    let matches = try candidates.compactMap { row -> String? in
+                        let title: String = try row.get("title")
+                        return title.localizedStandardContains(selection.title) ? try row.get("id") : nil
+                    }
+                    search = try "WHERE entry.id IN \(matches)"
+                }
             case .discover(let topicID, let verified):
                 let local: Statement = try verified.map { try "AND e.id IN \(Array($0))" } ?? ""
                 filter = try "p.catalog = s.catalog AND \(Self.isListed) \(local)"
@@ -240,16 +283,19 @@ struct EpisodeRepository: Sendable {
                 }
             }
             let size = min(100, max(1, limit))
-            let date = after?.published ?? .distantPast
+            let undated = oldestFirst ? Date.distantFuture : Date.distantPast
+            let date = after?.published ?? undated
+            let beyond: Statement = try oldestFirst ? "stamp > \(date)" : "stamp < \(date)"
+            let order: Statement = oldestFirst ? "ASC" : "DESC"
             let rows = try tx.run("""
                 MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
                 WHERE \(filter)
                 \(topics)
                 WITH \(Self.metadata) AS entry, p
                 \(search)
-                WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
-                WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
-                RETURN entry ORDER BY stamp DESC, entry.id ASC LIMIT \(size + 1)
+                WITH entry, coalesce(entry.published, \(undated)) AS stamp
+                WHERE \(after == nil) OR \(beyond) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
+                RETURN entry ORDER BY stamp \(order), entry.id ASC LIMIT \(size + 1)
                 """)
             let episodes = try rows.prefix(size).map { try $0.decode(Episode.self, column: "entry") }
             var next: Cursor?
@@ -257,7 +303,7 @@ struct EpisodeRepository: Sendable {
                 next = Cursor(revision: revision?.id, scope: scope, catalog: catalog, taxonomy: taxonomy,
                               published: last.published, id: last.id)
             }
-            return Page(revision: revision, episodes: episodes, next: next)
+            return Page(revision: revision, episodes: episodes, next: next, fromLibrary: fromLibrary)
         }
     }
 
