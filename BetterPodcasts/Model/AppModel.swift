@@ -134,6 +134,13 @@ final class AppModel {
             guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             if let path = services.databaseURL {
+                #if DEBUG
+                if let start = ProcessInfo.processInfo.environment["BP_TEST_RETURNING_LISTENER"],
+                   services.fixtures?.isBaseline == true, !FileManager.default.fileExists(atPath: path.path) {
+                    _ = try await LegacyLibraryFixture.returningListener(in: services, legacy: start == "legacy")
+                    policy.setOffline(true)
+                }
+                #endif
                 try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
                 #if DEBUG
@@ -256,12 +263,21 @@ final class AppModel {
         }
     }
 
+    private enum SearchSchema { case pending, checkpointRequested, ready }
+    @ObservationIgnored private var searchSchema = SearchSchema.pending
+
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false
         let repository = SearchRepository(store: store)
         do {
-            try await repository.prepare()
+            try await repository.prepare {
+                let requested = self.searchSchema == .checkpointRequested
+                self.searchSchema = .ready
+                // The index transaction committed. A cancelled backfill must
+                // not cancel the scene’s outstanding checkpoint as well.
+                if requested { await Task { await self.checkpoint() }.value }
+            }
             search = repository
             await preparePassages(selected: [])
             do {
@@ -277,17 +293,18 @@ final class AppModel {
     func prepareSnapshot() async {
         guard let episodes, !preparingSnapshot else { return }
         preparingSnapshot = true
-        snapshotError = nil
         defer { preparingSnapshot = false }
         do {
             #if DEBUG
             await services.fixtures?.waitForFollow()
             #endif
             guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
-            try await episodes.importSeed(seed)
+            try await episodes.importSeed(seed, retryCheckpoint: snapshotError != nil)
             snapshot = try await episodes.publishedRevision()
+            snapshotError = nil
         } catch {
-            snapshotError = "Couldn’t update the local episode list. Try again."
+            if let published = try? await episodes.publishedRevision() { snapshot = published }
+            snapshotError = "Couldn’t finish updating the local episode list. Try again."
         }
     }
 
@@ -337,8 +354,13 @@ final class AppModel {
         await saving?.value
         await downloads.waitForIdle()
         await saving?.value
+        // Save now, then coalesce any early scene requests into one follow-up
+        // after the search indexes are committed on the same writer.
+        if searchSchema == .pending { searchSchema = .checkpointRequested }
         do { try await store?.checkpoint() }
-        catch { self.error = error.localizedDescription }
+        catch {
+            self.error = "Couldn’t finish saving the library. Check device storage and try again. (\(LibraryStore.OpenFailure(error).rawValue))"
+        }
     }
 
     // Thumbnail work never holds up a transfer, library save or playback start.

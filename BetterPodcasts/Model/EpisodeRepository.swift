@@ -141,14 +141,19 @@ struct EpisodeRepository: Sendable {
         }
     }
 
-    func importSeed(_ seed: Seed, batchSize: Int = 64) async throws {
+    func importSeed(_ seed: Seed, batchSize: Int = 64, retryCheckpoint: Bool = false) async throws {
         guard (1...256).contains(batchSize) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
         let current = try await publishedRevision()
         // Resume cleanup if the process exited after publication.
         if let current { try await finish(current.id, limit: batchSize) }
-        if let current, current.id == seed.revision || current.captured > seed.captured { return }
-        while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
-        try await finish(seed.revision, limit: batchSize)
+        if let current, current.captured > seed.captured { return }
+        if current?.id == seed.revision {
+            // Publication committed even if its subsequent checkpoint failed.
+            guard retryCheckpoint else { return }
+        } else {
+            while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
+            try await finish(seed.revision, limit: batchSize)
+        }
         try await store.checkpoint()
     }
 

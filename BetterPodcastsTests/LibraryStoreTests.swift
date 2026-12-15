@@ -1,4 +1,3 @@
-import CryptoKit
 import Relate
 import XCTest
 @testable import BetterPodcasts
@@ -58,6 +57,156 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(app.catalog.isEmpty)
         await app.load()
         XCTAssertEqual(fixtures.openAttempts, 6)
+    }
+
+    @MainActor
+    func testUninterruptedOfflineUpgrade() async throws {
+        try await exerciseReopen(.control)
+    }
+
+    @MainActor
+    func testDiscoverRetriesFailedCheckpointWithoutRepublishing() async throws {
+        try await exerciseReopen(.checkpointFailure)
+    }
+
+    @MainActor
+    func testBackgroundCheckpointBeforeInterruptedIndexCreation() async throws {
+        try await exerciseReopen(.interrupt)
+    }
+
+    @MainActor
+    func testOpenAfterPublicationWithoutSuccessfulCheckpoint() async throws {
+        try await exerciseReopen(.stopAtCheckpoint)
+    }
+
+    private enum Scenario { case control, checkpointFailure, stopAtCheckpoint, interrupt }
+
+    @MainActor
+    private func exerciseReopen(_ scenario: Scenario) async throws {
+        var services = offlineServices()
+        services.fixtures = FixtureServices(isBaseline: true, forbidRequests: true)
+        services.policy.setOffline(true)
+        await services.policy.confirmOffline()
+        let fixture = try await LegacyLibraryFixture.returningListener(in: services, legacy: true)
+        var expected = fixture.library
+        expected.retainedShows = [fixture.show]
+        let id = try XCTUnwrap(expected.currentID)
+        let episode = try XCTUnwrap(expected.records[id]?.episode)
+        let catalog = try BaselineFixture.catalog()
+        let seed = try BaselineFixture.seed()
+        let url = try XCTUnwrap(services.databaseURL)
+
+        var steps: [LibraryStore.LaunchStep] = []
+        var interruptSearch = scenario == .interrupt
+        func open() async throws -> AppModel {
+            let app = AppModel(services: services)
+            var store = try await LibraryStore.open(at: url)
+            let (shows, loaded) = try await store.load(catalog: catalog)
+            XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 1)
+            XCTAssertTrue(loaded == expected)
+            var state = loaded
+            state.records = try await app.downloads.restore(store: store, library: loaded)
+            XCTAssertTrue(state == expected)
+            XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
+            XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
+            store.onLaunchStep = { [weak app] step in
+                steps.append(step)
+                if step == .checkpoint {
+                    if scenario == .checkpointFailure, steps.count <= 2 { throw CocoaError(.fileWriteOutOfSpace) }
+                    if scenario == .stopAtCheckpoint { throw CancellationError() }
+                }
+                if interruptSearch {
+                    if step == .creatingIndexes { await app?.checkpoint() }
+                    if step == .createdIndexes {
+                        interruptSearch = false
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                }
+            }
+            app.install(state, catalog: shows, store: store)
+            return app
+        }
+
+        func checkPublication(_ app: AppModel) async throws {
+            let repository = try XCTUnwrap(app.episodes)
+            let revision = try await repository.publishedRevision()
+            XCTAssertEqual(revision?.id, seed.revision)
+            var cursor: EpisodeRepository.Cursor?
+            var ids: [String] = []
+            repeat {
+                let page = try await repository.discover(after: cursor, limit: 100)
+                XCTAssertEqual(page.revision, revision)
+                ids += page.episodes.map(\.id)
+                cursor = page.next
+            } while cursor != nil && ids.count < seed.episodes.count
+            XCTAssertNil(cursor)
+            XCTAssertEqual(ids.count, 972)
+            XCTAssertTrue(Set(ids) == Set(seed.episodes.map(\.id)))
+            XCTAssertTrue(app.library == expected)
+            XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
+            XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
+        }
+
+        if scenario == .interrupt {
+            let app = try await open()
+            let repository = try XCTUnwrap(app.episodes)
+            let published = try await repository.importBatch(seed, limit: 64)
+            XCTAssertFalse(published)
+            let page = try await repository.discover()
+            XCTAssertNil(page.revision)
+            XCTAssertTrue(page.episodes.isEmpty)
+        }
+        func prepare() async throws {
+            let app = try await open()
+            await app.prepareSnapshot()
+            if scenario == .stopAtCheckpoint {
+                XCTAssertEqual(steps, [.checkpoint])
+                XCTAssertNotNil(app.snapshotError)
+                try await checkPublication(app)
+                return
+            }
+            if scenario == .checkpointFailure {
+                for attempt in 1...2 {
+                    XCTAssertEqual(steps, Array(repeating: .checkpoint, count: attempt))
+                    XCTAssertNotNil(app.snapshotError)
+                    XCTAssertEqual(app.snapshot?.id, seed.revision)
+                    try await checkPublication(app)
+                    await app.prepareSnapshot()
+                }
+                XCTAssertEqual(steps, [.checkpoint, .checkpoint, .checkpoint, .checkpointed])
+            } else {
+                XCTAssertEqual(steps, [.checkpoint, .checkpointed])
+            }
+            XCTAssertNil(app.snapshotError)
+            XCTAssertEqual(app.snapshot?.id, seed.revision)
+            try await checkPublication(app)
+            await Task { await app.prepareSearch() }.value
+            if scenario == .interrupt {
+                XCTAssertTrue(app.searchFailed)
+                XCTAssertNil(app.search)
+                XCTAssertEqual(steps, [.checkpoint, .checkpointed, .creatingIndexes, .checkpoint, .checkpointed,
+                                       .createdIndexes, .checkpoint, .checkpointed])
+                await app.prepareSearch()
+            }
+            XCTAssertNotNil(app.search)
+            XCTAssertFalse(app.searchFailed)
+            XCTAssertNil(app.error)
+        }
+        try await prepare()
+        for _ in 0..<2 {
+            steps.removeAll()
+            let app = try await open()
+            try await checkPublication(app)
+            await app.prepareSnapshot()
+            XCTAssertTrue(steps.isEmpty)
+            XCTAssertEqual(app.snapshot?.id, seed.revision)
+            await app.prepareSearch()
+            let results = try await app.search?.search("Local episode")
+            XCTAssertFalse(try XCTUnwrap(results).episodes.isEmpty)
+            XCTAssertNil(app.snapshotError)
+            XCTAssertNil(app.error)
+        }
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
     }
 
     func testStartupSpaceAdviceNeedsConfirmedExhaustion() {
@@ -216,8 +365,11 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(records.rows, [["future", "Future episode", 23.125, .null]])
     }
 
+    @MainActor
     func testBrokenVersionIsNotTreatedAsAnEmptyStore() async throws {
-        let url = try temporaryStore()
+        let services = offlineServices()
+        let url = try XCTUnwrap(services.databaseURL)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let fixture = try await LegacyLibraryFixture.write(to: url)
         do {
             let db = try Database(url: url)
@@ -227,6 +379,14 @@ final class LibraryStoreTests: XCTestCase {
             _ = try await LibraryStore.open(at: url)
             XCTFail("Opened a library with a malformed marker")
         } catch RelateError.unexpectedResult {}
+        let app = AppModel(services: services)
+        for repeated in [false, true] {
+            await app.load()
+            XCTAssertEqual(app.startupError?.category, .storage)
+            XCTAssertEqual(app.startupError?.repeated, repeated)
+            XCTAssertTrue(app.catalog.isEmpty)
+            XCTAssertNil(app.episodes)
+        }
         let db = try Database(url: url, readOnly: true)
         let untouched = try await db.read("MATCH (e:Episode) WHERE e.interacted IS NULL RETURN e.id")
         XCTAssertEqual(untouched.count, fixture.library.records.count)
@@ -325,76 +485,5 @@ final class LibraryStoreTests: XCTestCase {
         try await store.save(restored, replacing: edited)
         let (_, deleted) = try await store.load(catalog: catalog)
         XCTAssertEqual(restored, deleted)
-    }
-}
-
-/// Writes the revision-zero graph directly so later store changes cannot upgrade the fixture.
-struct LegacyLibraryFixture {
-    let catalog: Data
-    let show: Podcast
-    let library: Library
-
-    static func write(to url: URL) async throws -> Self {
-        let show = Podcast(id: "legacy", title: "Legacy", author: "Fixture",
-                           artwork: URL(string: "https://example.org/art.jpg")!,
-                           feed: URL(string: "https://example.org/feed.xml")!, category: "Science",
-                           commentID: 50876124)
-        let catalog = try JSONEncoder().encode([show])
-        let revision = Data(SHA256.hash(data: catalog)).base64EncodedString()
-        let xml = """
-            <rss><channel>
-              <item><title>First</title><guid>1</guid><enclosure url="https://example.org/a.mp3"/></item>
-              <item><title>Second</title><enclosure url="https://example.org/b.mp3"/></item>
-              <item><title>Third</title><guid>3</guid><enclosure url="https://example.org/c.mp3"/></item>
-            </channel></rss>
-            """
-        let episodes = try FeedClient.parse(XMLParser(data: Data(xml.utf8)), for: show)
-        let first = try XCTUnwrap(episodes.first)
-        let second = try XCTUnwrap(episodes.dropFirst().first)
-        let third = try XCTUnwrap(episodes.dropFirst(2).first)
-        var state = Library()
-        state.following = [show.id]
-        state.records[first.id] = ListeningRecord(episode: first, position: 23.125, duration: 42.5,
-                                                 lastPlayed: 200, downloaded: true)
-        state.records[second.id] = ListeningRecord(episode: second, lastPlayed: 100, finished: true, saved: true)
-        state.records[third.id] = ListeningRecord(episode: third)
-        state.currentID = first.id
-        state.rate = 1.25
-        state.queue.episodeIDs = [third.id, second.id]
-        state.playlists = [Playlist(id: "list", name: "Road", episodeIDs: [second.id, first.id, third.id])]
-
-        let db = try Database(url: url)
-        var migrator = Migrator()
-        migrator.schema = [
-            "CREATE CONSTRAINT show_id IF NOT EXISTS FOR (p:Podcast) REQUIRE p.id IS UNIQUE",
-            "CREATE CONSTRAINT episode_id IF NOT EXISTS FOR (e:Episode) REQUIRE e.id IS UNIQUE",
-            "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE"
-        ]
-        try await migrator.migrate(db)
-        try await db.write { [state] tx in
-            try tx.run("""
-                CREATE (p:Podcast) SET p += \(try CypherValue(encoding: show)), p.followed = true, p.catalog = \(revision)
-                CREATE (:Player {currentID: \(first.id), speed: \(state.rate), catalog: \(revision)})
-                """)
-            for record in state.records.values {
-                try tx.run("""
-                    MATCH (p:Podcast) CREATE (p)-[:PUBLISHED]->(e:Episode)
-                    SET e += \(try CypherValue(encoding: record.episode)), e.elapsed = \(record.position),
-                        e.length = \(record.duration), e.playedAt = \(record.lastPlayed),
-                        e.finished = \(record.finished), e.saved = \(record.saved), e.downloaded = \(record.downloaded)
-                    """)
-            }
-            for list in state.playlists + [state.queue] {
-                try tx.run("CREATE (:Playlist {id: \(list.id), name: \(list.name), created: 10.0})")
-                for (ordinal, id) in list.episodeIDs.enumerated() {
-                    try tx.run("""
-                        MATCH (l:Playlist {id: \(list.id)}), (e:Episode {id: \(id)})
-                        CREATE (l)-[:CONTAINS {ordinal: \(ordinal)}]->(e)
-                        """)
-                }
-            }
-        }
-        try await db.checkpointInBackground()
-        return Self(catalog: catalog, show: show, library: state)
     }
 }

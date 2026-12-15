@@ -210,7 +210,18 @@ struct LibraryStore: Sendable {
         }
     }
 
+    #if DEBUG
+    enum LaunchStep { case checkpoint, checkpointed, creatingIndexes, createdIndexes }
+    var onLaunchStep: (@MainActor @Sendable (LaunchStep) async throws -> Void)?
+    #endif
+
     func checkpoint() async throws {
+        #if DEBUG
+        try await onLaunchStep?(.checkpoint)
+        #endif
         try await db.checkpointInBackground()
+        #if DEBUG
+        try await onLaunchStep?(.checkpointed)
+        #endif
     }
 }
