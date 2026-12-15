@@ -28,7 +28,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         return services
     }
 
-    func testGeneratedCollectionPagesBothDirectionsAndWithdrawalOnReopen() async throws {
+    func testGeneratedCollectionBothDirectionsAndWithdrawalOnReopen() async throws {
         let url = try temporaryStore()
         let services = episodeFixture("episodes")
         let catalog = try catalog(services.catalogName)
@@ -37,7 +37,6 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let withdrawn = episodeFixture("withdrawal")
         let replacement = try await DiscussionRepository.Seed.bundled(services: withdrawn)
         let nextStarter = try await EpisodeRepository.Seed.bundled(services: withdrawn)
-        let current: DiscussionRepository.Cursor
         let mixed: Episode
         do {
             let store = try await LibraryStore.open(at: url)
@@ -46,15 +45,10 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
             let port = try XCTUnwrap(shows.first { $0.id == "port" })
             let repo = DiscussionRepository(store: store)
             try await repo.importSeed(seed, starter: starter, batchSize: 1)
-            var page = try await repo.mentionedEpisodes(limit: 1)
-            XCTAssertEqual(page.revision.discussion, seed.revision)
-            XCTAssertEqual(page.revision.starter, starter?.revision)
-            current = try XCTUnwrap(page.next)
-            var items = page.items
-            while let next = page.next {
-                page = try await repo.mentionedEpisodes(after: next, limit: 1)
-                items += page.items
-            }
+            let collection = try await repo.mentionedEpisodes()
+            XCTAssertEqual(collection.revision.discussion, seed.revision)
+            XCTAssertEqual(collection.revision.starter, starter?.revision)
+            let items = collection.items
             XCTAssertEqual(items.map(\.title), ["Lights at the harbor", "First trip of the day",
                 "A vanished film", "Lights at the harbor", "Night crossing"])
             XCTAssertEqual(Set(items.map(\.id)).count, 5)
@@ -100,10 +94,6 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let (shows, _) = try await store.load(catalog: catalog)
         let fallback = try await repo.sources(show: XCTUnwrap(shows.first { $0.id == "atlas" }), episodeID: mixed.id)
         XCTAssertNil(fallback.first?.certainty)
-        do {
-            _ = try await repo.mentionedEpisodes(after: current)
-            XCTFail("A withdrawn association cannot survive via a previous cursor")
-        } catch is EpisodeRepository.ExpiredCursor {}
     }
 
     @MainActor
@@ -113,17 +103,19 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         await app.load()
         XCTAssertNil(app.startupError)
         XCTAssertFalse(app.discussionFailed)
-        let page = try await app.readDiscussion { try await $0.mentionedEpisodes(limit: 1) }
-        XCTAssertEqual(page.revision, app.discussionVersion)
         XCTAssertEqual(services.fixtures?.dispatched, [:])
         let show = try XCTUnwrap(app.shows["atlas"])
         app.setOffline(false)
-        _ = try await app.refresh(show, manual: true)
-        XCTAssertNotEqual(page.revision, app.discussionVersion)
         do {
-            _ = try await app.readDiscussion { try await $0.mentionedEpisodes(after: page.next) }
-            XCTFail("The feed changed between pages")
-        } catch is EpisodeRepository.ExpiredCursor {}
+            _ = try await app.readDiscussion { repo in
+                let previous = try await repo.mentionedEpisodes()
+                XCTAssertEqual(previous.revision, app.discussionVersion)
+                _ = try await app.refresh(show, manual: true)
+                XCTAssertNotEqual(previous.revision, app.discussionVersion)
+                return previous
+            }
+            XCTFail("A delayed collection cannot survive a publisher refresh")
+        } catch is CancellationError {}
         let updated = try await app.readDiscussion { try await $0.mentionedEpisodes() }
         XCTAssertEqual(updated.items.first?.title, "Same publisher title")
         XCTAssertEqual(updated.items.last?.title, "Evening ferry")
@@ -133,16 +125,16 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let starter = try await EpisodeRepository.Seed.bundled(services: servicesAfter)
         do {
             _ = try await app.readDiscussion { repo in
-                let previous = try await repo.thread(id: 3)
+                let previous = try await repo.mentionedEpisodes()
                 try await repo.importSeed(seed, starter: starter)
                 return previous
             }
-            XCTFail("An open reply cannot reuse the previous revision")
+            XCTFail("A delayed collection cannot survive withdrawal")
         } catch is CancellationError {}
         XCTAssertEqual(app.discussionRevision, seed.revision)
     }
 
-    func testFirstQualifyingSourceOrdersLargeReviewBeforePaging() async throws {
+    func testFirstQualifyingSourceOrdersLargeReview() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         let catalog = try catalog()
         let (shows, _) = try await store.load(catalog: catalog)
@@ -157,11 +149,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         entries += [reviewed(mixed, post: 11, possible: true), reviewed(first, post: 11)]
         let review = try reviewSeed("large", catalog: catalog, starter: starter, entries: entries)
         try await repo.importSeed(review, starter: starter)
-        let page = try await repo.mentionedEpisodes(limit: 100)
-        let tail = try await repo.mentionedEpisodes(after: XCTUnwrap(page.next))
-        XCTAssertNil(tail.next)
-        XCTAssertEqual((page.items + tail.items).map(\.id.target), [first.id] + targets.map(\.id))
-        XCTAssertEqual(page.items[1].primary.id, 12)
+        let collection = try await repo.mentionedEpisodes()
+        XCTAssertEqual(collection.items.map(\.id.target), [first.id] + targets.map(\.id))
+        XCTAssertEqual(collection.items[1].primary.id, 12)
         let nested = try await repo.thread(id: 12)
         XCTAssertEqual(nested?.associations.map(\.id.target), targets.map(\.id))
         let sources = try await repo.sources(show: acquired, episodeID: mixed.id)
@@ -424,9 +414,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertTrue(published)
         let thread = try await repo.thread(id: 50877348)
         XCTAssertEqual(thread?.episodes, starter?.episodes)
-        let page = try await repo.mentionedEpisodes()
-        XCTAssertEqual(page.items.first?.primary.created, 1797168160)
-        XCTAssertEqual(page.items.first?.primary.context, "A reply mentions the ferry episode.")
+        let collection = try await repo.mentionedEpisodes()
+        XCTAssertEqual(collection.items.first?.primary.created, 1797168160)
+        XCTAssertEqual(collection.items.first?.primary.context, "A reply mentions the ferry episode.")
         try await repo.importSeed(seed)
         let edges = try await counts(store)
         XCTAssertEqual(edges["REFERS_TO"], 1)
@@ -463,20 +453,19 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(Set(actualLinks).count, 53)
         XCTAssertEqual(Set(actualLinks), Set(approvedLinks))
 
-        let page = try await repo.mentionedEpisodes(limit: 100)
-        XCTAssertEqual(page.revision.discussion, seed.revision)
-        XCTAssertEqual(page.revision.starter, starter?.revision)
-        XCTAssertNil(page.next)
-        XCTAssertEqual(Set(page.items.map(\.id)).count, 98)
-        let confirmed = page.items.filter { $0.certainty == .confirmed }
-        let possible = page.items.filter { $0.certainty == .possible }
+        let collection = try await repo.mentionedEpisodes()
+        XCTAssertEqual(collection.revision.discussion, seed.revision)
+        XCTAssertEqual(collection.revision.starter, starter?.revision)
+        XCTAssertEqual(Set(collection.items.map(\.id)).count, 98)
+        let confirmed = collection.items.filter { $0.certainty == .confirmed }
+        let possible = collection.items.filter { $0.certainty == .possible }
         XCTAssertEqual(confirmed.count, 53)
         XCTAssertEqual(possible.count, 45)
         XCTAssertEqual(confirmed.compactMap(\.episode).count, 50)
         XCTAssertEqual(possible.compactMap(\.episode).count, 42)
         XCTAssertEqual(confirmed.flatMap(\.sources).count, 56)
         XCTAssertEqual(possible.flatMap(\.sources).count, 45)
-        XCTAssertEqual(Set(page.items.flatMap(\.sources).map(\.id)).count, 59)
+        XCTAssertEqual(Set(collection.items.flatMap(\.sources).map(\.id)).count, 59)
         XCTAssertTrue(possible.allSatisfy { $0.primary.explanation?.isEmpty == false })
 
         let acquired = try XCTUnwrap(shows.first { $0.id == show })
@@ -506,7 +495,6 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertTrue(seed.mentions.allSatisfy { $0.context == nil })
         let empty = try await repo.mentionedEpisodes()
         XCTAssertTrue(empty.items.isEmpty)
-        XCTAssertNil(empty.next)
         let ranked = try await repo.recommendations(for: show)
         XCTAssertEqual(ranked.first?.id, "173001861")
         XCTAssertEqual(ranked.first?.supporters, [

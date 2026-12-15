@@ -98,7 +98,7 @@ The [local search index](adr/0012-local-text-search.md) covers the first 512 cha
 
 ### Episodes mentioned on HN
 
-1. Open **Discover → Episodes mentioned on HN** below the show shelf. Check **Confirmed mentions** first. Under **Possible episodes**, read why each match is uncertain. Both groups follow the discussion order. Returning to Discover keeps the topic and **On this device** filters for **New episodes**.
+1. Open **Discover → Episodes mentioned on HN** below the show shelf. Scroll past **Confirmed mentions** to **Possible episodes** to read why each match is uncertain. Both groups follow the discussion order. Returning to Discover keeps the topic and **On this device** filters for **New episodes**.
 2. Tap a listing, then **Save Episode** or use **Episode options → Play Next** or **Play Last**. Try Acquired’s **How Visa built its payment network** from [item 50877348](https://news.ycombinator.com/item?id=50877348). These actions work before the first feed check. They leave History alone and start no downloads. **Listing only** needs a connection to play. **Downloaded** means a verified file is available locally.
 3. On episode details, look under **From Hacker News**. **Read discussion** opens a single source. When several posts name the same episode, choose an item. One can say **This episode** and another **Possible match**. If any source confirms the episode, it appears once under confirmed mentions. **Show only** leads to the show’s source when no episode association applies.
 4. Open **Listing unavailable** to read the source. That reference has no playback, download, save or queue actions. A different episode in the same post can still have its own controls.
