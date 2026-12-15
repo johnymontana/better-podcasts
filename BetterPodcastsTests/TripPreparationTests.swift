@@ -88,11 +88,15 @@ final class TripPreparationTests: XCTestCase {
         XCTAssertEqual(services.fixtures?.transfers.map(\.state), [.completed, .completed])
     }
 
-    func testVerifiedCountsBytesTimeSpeedAndMissingFile() async throws {
-        let app = await open(offlineServices())
+    private func prepareTwoEpisodeQueue(_ app: AppModel) async {
         app.enqueue(first, next: false)
         app.enqueue(second, next: false)
         await app.prepareTrip(queue, episodes: [first, second])
+    }
+
+    func testVerifiedCountsBytesTimeSpeedAndMissingFile() async throws {
+        let app = await open(offlineServices())
+        await prepareTwoEpisodeQueue(app)
         app.library.records[first.id]?.position = 600
         let items = [first, second, first]
         XCTAssertEqual(app.tripSummary(items).seconds, 5_400)
@@ -156,9 +160,7 @@ final class TripPreparationTests: XCTestCase {
         do {
             let app = await open(services)
             app.download(first)
-            app.enqueue(first, next: false)
-            app.enqueue(second, next: false)
-            await app.prepareTrip(queue, episodes: [first, second])
+            await prepareTwoEpisodeQueue(app)
             await app.checkpoint()
             let store = try XCTUnwrap(app.episodes?.store)
             var unpinned = app.library
@@ -185,9 +187,7 @@ final class TripPreparationTests: XCTestCase {
         let file: URL
         do {
             let app = await open(services)
-            app.enqueue(first, next: false)
-            app.enqueue(second, next: false)
-            await app.prepareTrip(queue, episodes: [first, second])
+            await prepareTwoEpisodeQueue(app)
             file = try XCTUnwrap(app.downloads.localURL(for: second))
             app.setOffline(true)
             try await waitUntilOffline(app)
@@ -208,9 +208,7 @@ final class TripPreparationTests: XCTestCase {
     }
 
     private func pausePreparedQueue(_ app: AppModel) async throws {
-        app.enqueue(first, next: false)
-        app.enqueue(second, next: false)
-        await app.prepareTrip(queue, episodes: [first, second])
+        await prepareTwoEpisodeQueue(app)
         app.setOffline(true)
         try await waitUntilOffline(app)
         app.playNext()
