@@ -8,8 +8,9 @@ from neo4j_graphrag.experimental.pipeline import Pipeline
 from pydantic import TypeAdapter
 
 from hn_podcast_graph.contracts import (
-    Capture, Correction, Extraction, GDSResult, GDSRun, Projection, Resolution, RunProvenance, stable_id,
+    Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, RunProvenance, stable_id,
 )
+from hn_podcast_graph.measures import measure
 from hn_podcast_graph.store import RelateWriter, build_graph, query, read_graph
 
 
@@ -180,10 +181,10 @@ async def test_analysis_by_id_with_isolate(tmp_path, inputs):
     path = tmp_path / "stage.rl"
     writer = RelateWriter(path)
     await writer.run(build_graph(*inputs))
-    projection = Projection.model_validate_json((FIXTURES / "projection.json").read_bytes())
+    headline = measure(*inputs[:3])
+    projection = headline.projection
     a, b, c = projection.show_ids
     supporters = {a: 2, b: 2, c: 1}
-    support = {(a, b): [[2, 3], [4, 5]]}
     run = GDSRun(projection_digest=projection.digest(), neo4j_version="db", gds_version="plugin",
                  settings={"seed": 2}, rows=[
                      GDSResult(show_id=s, component=int(s == c), community=int(s == c), betweenness=0.0)
@@ -191,13 +192,15 @@ async def test_analysis_by_id_with_isolate(tmp_path, inputs):
                  ])
     missing = run.rows.pop()
     with pytest.raises(ValueError, match="missing"):
-        writer.write_analysis(projection, run, supporters=supporters, support=support)
+        writer.write_analysis(headline, run)
     run.rows.append(missing)
-    writer.write_analysis(projection, run, supporters=supporters, support=support)
+    writer.write_analysis(headline, run)
     assert query(path, """
         MATCH (x:Show)-[r:CO_RECOMMENDED]->(y:Show)
         RETURN x.id AS a, y.id AS b, r.weight AS w, r.jaccard AS j, r.support_json AS posts
-    """) == [dict(a=a, b=b, w=2, j=1.0, posts="[[2,3],[4,5]]")]
+    """) == [dict(a=a, b=b, w=2, j=1.0, posts=json.dumps(
+        [s.model_dump() for s in headline.links[0].support], sort_keys=True, separators=(",", ":")
+    ))]
     assert query(path, """
         MATCH (s:Show) RETURN s.id AS id, s.component AS c, s.community AS k,
                               s.betweenness AS score, s.supporters AS n ORDER BY id

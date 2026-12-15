@@ -12,7 +12,7 @@ source starts at item 50876124.
 | `capture.py` | `capture(run_dir: Path, *, replay: bool = False) -> Capture` | Raw HN responses, normalization and capture manifest |
 | `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
 | `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None, replay: bool = False) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
-| `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph` and `RelateWriter(path: Path)` | Checked GraphRAG graph and transactional embedded writer |
+| `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph`, `RelateWriter(path: Path).write_analysis(headline: Measures, gds_run: GDSRun) -> None` and `add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None` | Checked GraphRAG graph and transactional embedded writer |
 | `measures.py` | `measure(capture: Capture, extractions: list[Extraction], resolution: Resolution, *, analysis_set: Literal["headline", "broader"] = "headline") -> Measures` | Discussion and recommendation measures including `Measures.projection: Projection` |
 | `gds.py` | `analyze(projection: Projection) -> GDSRun` | Temporary Docker instance, projection, streaming, reconciliation and cleanup |
 
