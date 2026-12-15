@@ -45,7 +45,10 @@ struct EpisodeRepository: Sendable {
                 let addedListings: Int?
                 let generatorVersion: Int?
             }
-            let prefix = services.catalogName == "Catalog" ? "Starter" : "FixtureStarter"
+            var prefix = services.catalogName == "Catalog" ? "Starter" : "FixtureStarter"
+            #if DEBUG
+            if let fixture = services.episodeFixture { prefix = fixture + "Starter" }
+            #endif
             guard let catalog = Bundle.main.url(forResource: prefix + "Catalog", withExtension: "json"),
                   let manifest = Bundle.main.url(forResource: prefix + "Manifest", withExtension: "json")
             else { return nil }
@@ -104,9 +107,11 @@ struct EpisodeRepository: Sendable {
     func importBatch(_ seed: Seed, limit: Int) async throws -> Bool {
         guard (1...256).contains(limit) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
         guard !seed.requiresReview else { throw CocoaError(.fileReadCorruptFile) }
-        return try await store.db.write { tx in
+        let published = try await store.db.write { tx in
             try Self.stage(seed, in: tx, limit: limit)
         }
+        if published { try await store.discussionPublication.reload(from: store.db) }
+        return published
     }
 
     // A joint import stops after the last listing batch. The discussion writer

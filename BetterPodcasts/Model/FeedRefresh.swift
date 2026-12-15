@@ -116,7 +116,7 @@ extension EpisodeRepository {
     // or replace a newer listing, even if the transport ignored cancellation.
     func publish(_ items: [Episode]?, for show: Podcast, status: FeedStatus,
                  credits: FeedCredits = FeedCredits()) async throws -> FeedUpdate {
-        try await store.db.write { tx in
+        let update = try await store.db.write { tx in
             guard try Self.status(tx, show: show).generation == status.generation else { throw CancellationError() }
             var update = FeedUpdate(status: status)
             let generation = UUID().uuidString
@@ -148,6 +148,8 @@ extension EpisodeRepository {
                 """)
             return update
         }
+        if update.revision != nil { try await store.discussionPublication.reload(from: store.db) }
+        return update
     }
 
     private static func merge(_ items: [Episode], into show: String, tx: Transaction, update: inout FeedUpdate) throws -> Set<String> {

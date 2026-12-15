@@ -14,6 +14,7 @@ final class FixtureServices: Sendable {
         case normal, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
+    private let isEpisodeReview: Bool
     let isBaseline: Bool
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
@@ -25,9 +26,11 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, holdTransfers: Bool = false, failSecondTransfer: Bool = false,
+    init(isEpisodeReview: Bool = false, isBaseline: Bool = false, holdTransfers: Bool = false,
+         failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
+        self.isEpisodeReview = isEpisodeReview
         self.isBaseline = isBaseline
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
@@ -56,6 +59,8 @@ final class FixtureServices: Sendable {
         try record(.feed)
         let name: String
         switch url.absoluteString {
+        case "https://example.org/atlas.rss" where isEpisodeReview: name = "FixtureAtlas"
+        case "https://example.org/port.rss" where isEpisodeReview: name = "FixturePort"
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
         case "https://fixtures.invalid/atom.xml": name = "FixtureAtom"
         default:
@@ -111,7 +116,9 @@ final class FixtureServices: Sendable {
 
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         try record(.artwork)
-        guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
+        guard url.absoluteString == "https://fixtures.invalid/cover.png"
+            || (isEpisodeReview && url.absoluteString == "https://example.org/art.jpg")
+        else { throw deny(.artwork) }
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }
@@ -125,7 +132,14 @@ final class FixtureServices: Sendable {
             let ad = ProcessInfo.processInfo.environment["BP_TEST_AUDIO"] == "ad"
             return try file(ad ? "FixtureAd" : "FixtureSignals", "m4a")
         }
-        guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
+        if isEpisodeReview {
+            let routes = ["atlas/one", "atlas/two", "atlas/three", "atlas/old", "atlas/older",
+                          "port/one", "port/two", "port/three", "port/old"]
+            guard routes.contains(where: { url.absoluteString == "https://example.org/\($0).mp3" })
+            else { throw deny(service) }
+        } else if url.absoluteString != "https://fixtures.invalid/clip.m4a" {
+            throw deny(service)
+        }
         if failSecondTransfer, service == .backgroundTransfer, dispatched[service] == 2 {
             throw URLError(.notConnectedToInternet)
         }

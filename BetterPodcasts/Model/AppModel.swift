@@ -42,7 +42,8 @@ final class AppModel {
     var transcribing: Bool { speechID != nil && indexWork != nil }
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
-    var discussionRevision: String? { discussion?.store.discussionPublication.revision }
+    var discussionVersion: DiscussionRepository.Revision? { discussion?.store.discussionPublication.current }
+    var discussionRevision: String? { discussionVersion?.discussion }
     private(set) var search: SearchRepository?
     private(set) var searchFailed = false
     var indexProgress: IndexProgress?
@@ -188,6 +189,20 @@ final class AppModel {
         do { try await transcripts?.remove(id) }
         catch { self.error = "Couldn’t remove the transcript file. Reopen the app and try again." }
         transcriptRevision += 1
+    }
+
+    // Use discussionVersion as the view task identity too. A background
+    // publication can invalidate a read even while the view stays on screen.
+    func readDiscussion<Result: Sendable>(
+        _ read: (DiscussionRepository) async throws -> Result
+    ) async throws -> Result {
+        guard let discussion, let version = discussionVersion, version.discussion != nil
+        else { throw CancellationError() }
+        try Task.checkCancellation()
+        let result = try await read(discussion)
+        try Task.checkCancellation()
+        guard version == discussionVersion else { throw CancellationError() }
+        return result
     }
 
     func prepareDiscussion() async {

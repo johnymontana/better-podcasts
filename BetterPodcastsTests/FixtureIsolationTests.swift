@@ -49,6 +49,38 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertFalse(live.preferences.bool(forKey: "fixtureMarker"))
     }
 
+    func testEpisodeReviewStartsOfflineAndRefreshesWithLocalResponses() async throws {
+        let id = UUID().uuidString
+        let environment = ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": id, "BP_TEST_DISCUSSION": "episodes"]
+        let services = AppServices(environment: environment)
+        defer { services.preferences.removePersistentDomain(forName: services.sessionID) }
+        XCTAssertFalse(services.policy.allowsNetwork)
+        await services.policy.confirmOffline()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: services.catalogName, withExtension: "json"))
+        let shows = try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        let review = try await DiscussionRepository.Seed.bundled(services: services)
+        XCTAssertEqual(try XCTUnwrap(starter).revision, review.starterSHA256)
+        XCTAssertEqual(shows.map(\.id), ["atlas", "port"])
+        XCTAssertEqual(fixtures.dispatched, [:])
+        services.policy.setOffline(false)
+        for show in shows {
+            let items = try await FeedClient(policy: services.policy, fixtures: fixtures).episodes(for: show)
+            XCTAssertEqual(items.first?.title, "Same publisher title")
+            for episode in items {
+                XCTAssertTrue(try XCTUnwrap(starter).episodes.contains { $0.id == episode.id })
+                XCTAssertTrue(try fixtures.audio(from: episode.audioURL, for: .playerItem).isFileURL)
+            }
+            _ = try await services.artworkData(from: show.artwork)
+        }
+        XCTAssertEqual(fixtures.blocked, [:])
+        XCTAssertTrue(AppServices(environment: environment).policy.allowsNetwork)
+        let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "episodes"])
+        XCTAssertNil(live.episodeFixture)
+        XCTAssertEqual(live.catalogName, "Catalog")
+    }
+
     func testBaselineFeedsStayIsolated() async throws {
         let services = testServices(mode: "baseline")
         let fixtures = try XCTUnwrap(services.fixtures)
