@@ -16,6 +16,130 @@ extension EpisodeFixtureTests {
 }
 
 final class DiscussionRepositoryTests: EpisodeFixtureTests {
+    func testReviewedSourcesNeedExactShowAndCurrentParent() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let catalog = try catalog()
+        let (shows, _) = try await store.load(catalog: catalog)
+        let acquired = try XCTUnwrap(shows.first { $0.id == show })
+        let otherShow = try XCTUnwrap(shows.first { $0.id != show })
+        let discussion = DiscussionRepository(store: store)
+        let episodes = EpisodeRepository(store: store)
+        let target = episode("target", title: "Interview")
+        let other = episode("different", title: target.title, showID: otherShow.id)
+        let possible = episode("possible", title: "Second interview")
+        let starter = try seed([other, target, possible], addedListings: 2)
+        let unavailable = DiscussionRepository.EpisodeMention(post: 11, start: 8, end: 12, show: show,
+            publisher: "https://example.org/exclusive", label: "Exclusive", certainty: .confirmed,
+            listing: .unavailable)
+        var later = reviewed(target)
+        later.start = 9
+        later.end = 11
+        let seed = try reviewSeed("first", catalog: catalog, starter: starter, entries: [
+            later, reviewed(target), reviewed(target, post: 11, possible: true),
+            reviewed(possible, possible: true), unavailable
+        ])
+        try await discussion.importSeed(seed, starter: starter, batchSize: 1)
+        let edges = try await counts(store)
+        XCTAssertEqual(edges["REFERS_TO"], 1)
+        XCTAssertEqual(edges["VERIFIED_FOR"], 1)
+        XCTAssertEqual(edges["MENTIONS"], 1)
+        XCTAssertEqual(edges["EPISODE_MENTION"], 4)
+        XCTAssertEqual(edges["PUBLISHED"], 3)
+        XCTAssertNil(edges["FEATURES"])
+        let evidence = try await store.db.read("""
+            MATCH (n:Post)-[m:EPISODE_MENTION]->() RETURN m, n.preorder AS position ORDER BY position, m.start
+            """)
+        let rows = try evidence.map { try $0.decode(DiscussionRepository.EpisodeMention.self, column: "m") }
+        XCTAssertEqual(rows.filter { $0.certainty == .possible }.count, 2)
+        XCTAssertTrue(rows.contains(unavailable))
+        XCTAssertTrue(rows.contains(reviewed(target)))
+        XCTAssertFalse(rows.contains(later))
+        let source = try await discussion.source(show: acquired, episodeID: target.id)
+        XCTAssertTrue(source.isEpisode)
+        let otherSource = try await discussion.source(show: otherShow, episodeID: other.id)
+        XCTAssertFalse(otherSource.isEpisode)
+        let tentative = try await discussion.source(show: acquired, episodeID: possible.id)
+        XCTAssertFalse(tentative.isEpisode)
+        let (_, library) = try await store.load(catalog: catalog)
+        XCTAssertEqual(library, Library())
+
+        let page = try await episodes.page(showID: show, limit: 1)
+        let cursor = try XCTUnwrap(page.next)
+        var deleted = seed
+        deleted.revision = "deleted-parent"
+        deleted.posts[1].state = .deleted
+        try await discussion.importSeed(deleted, starter: starter, batchSize: 1)
+        let retired = try await counts(store)
+        XCTAssertNil(retired["EPISODE_MENTION"])
+        XCTAssertNil(retired["VERIFIED_FOR"])
+        XCTAssertNil(retired["REFERS_TO"])
+        let current = try await episodes.discover()
+        XCTAssertEqual(current.episodes, [other])
+        do {
+            _ = try await episodes.page(showID: show, after: cursor)
+            XCTFail("Reusing the same starter cannot preserve a withdrawn source's cursor")
+        } catch is EpisodeRepository.ExpiredCursor {}
+    }
+
+    func testWrongDigestsAndCrossShowReviewLeaveThePublishedPairAvailable() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let catalog = try catalog()
+        _ = try await store.load(catalog: catalog)
+        let repo = DiscussionRepository(store: store)
+        let ordinary = episode("featured")
+        let item = episode("interview")
+        let starter = try seed([ordinary, item], addedListings: 1)
+        let good = try reviewSeed("good", catalog: catalog, starter: starter, entries: [reviewed(item)])
+        try await repo.importSeed(good, starter: starter)
+        let other = try seed([ordinary])
+        let wrongCatalog = try reviewSeed("catalog", catalog: Data(), starter: starter, entries: [])
+        let wrongStarter = try reviewSeed("starter", catalog: catalog, starter: other, entries: [])
+        let crossShow = try reviewSeed("wrong", catalog: catalog, starter: starter,
+            entries: [reviewed(episode(item.id, showID: "394775318"), post: 11)])
+        for bad in [wrongCatalog, wrongStarter, crossShow] {
+            do {
+                try await repo.importSeed(bad, starter: starter)
+                XCTFail("Cannot publish incompatible evidence")
+            } catch is CocoaError {}
+            let prior = try await repo.thread(id: 12)
+            XCTAssertEqual(prior?.episodes, [item])
+        }
+        // Both discussions have five records. Fail only the transaction
+        // publishing the last cursor, after the starter is completely staged.
+        let correction = episode("interview", title: "New label")
+        let changed = try seed([ordinary, correction], addedListings: 1)
+        let revised = try reviewSeed("changed", catalog: catalog, starter: changed, entries: [reviewed(correction)])
+        try await store.db.write("CREATE CONSTRAINT block_cursor FOR (d:Discussion) REQUIRE d.cursor IS UNIQUE")
+        do {
+            try await repo.importSeed(revised, starter: changed, batchSize: 1)
+            XCTFail("The final transaction should roll back")
+        } catch RelateError.engine(let error) where error.isConstraintViolation {}
+        let prior = try await repo.thread(id: 12)
+        XCTAssertEqual(prior?.episodes, [item])
+        let published = try await EpisodeRepository(store: store).publishedRevision()
+        XCTAssertEqual(published?.id, starter.revision)
+        try await store.db.write("DROP CONSTRAINT block_cursor")
+        try await repo.importSeed(revised, starter: changed, batchSize: 1)
+        let retried = try await repo.thread(id: 12)
+        XCTAssertEqual(retried?.episodes, [correction])
+
+        _ = try await store.load(catalog: catalog + Data([10]))
+        let stale = try await repo.thread(id: 12)
+        XCTAssertNil(stale)
+        let page = try await EpisodeRepository(store: store).page(showID: show)
+        XCTAssertEqual(page.episodes, [ordinary])
+    }
+
+    func testRejectMixedAndUnknownSeedVersions() {
+        for extensionFields in [#""format":3"#, #""episodeMentions":[]"#,
+                                #""format":2,"episodeMentions":[],"references":[],"catalogSHA256":"x","starterSHA256":"y""#] {
+            let data = Data("""
+                {"story":50876124,"revision":"x","posts":[],"mentions":[],\(extensionFields)}
+                """.utf8)
+            XCTAssertThrowsError(try JSONDecoder().decode(DiscussionRepository.Seed.self, from: data))
+        }
+    }
+
     func testInterruptedRevisionPurgesEvidenceAndPreservesListeningState() async throws {
         let url = try temporaryStore()
         let original = try await DiscussionRepository.Seed.bundled()

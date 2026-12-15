@@ -159,30 +159,45 @@ extension EpisodeRepository {
         }
         var existing: [String: Episode] = [:]
         var listed = Set<String>()
+        var ordinary = Set<String>()
+        var reviewed = Set<String>()
+        var generated = Set<String>()
         for row in try tx.run("""
             MATCH (s:Player), (p:Podcast {id: \(show)})-[:PUBLISHED]->(e:Episode)
             WITH s, p, e, e.interacted = true OR e.saved = true OR e.downloaded = true
                 OR e.pinned = true OR s.currentID = e.id OR e.id IN \(Array(keep)) AS protected
             WHERE protected OR \(Self.isListed)
-            RETURN \(Self.metadata) AS entry, e.inFeed AS listed, protected
+            RETURN \(Self.metadata) AS entry, e.inFeed AS listed, protected,
+                \(Self.ordinary) AS ordinary, \(Self.reviewed) AS reviewed, e.seedOwned AS generated
             """) {
             let episode = try row.decode(Episode.self, column: "entry")
             existing[episode.id] = episode
             if try row.get("listed", as: Bool?.self) == true { listed.insert(episode.id) }
             if try row.get("protected", as: Bool?.self) == true { keep.insert(episode.id) }
+            if try row.get("ordinary", as: Bool?.self) == true { ordinary.insert(episode.id) }
+            if try row.get("reviewed", as: Bool?.self) == true { reviewed.insert(episode.id) }
+            if try row.get("generated", as: Bool?.self) == true { generated.insert(episode.id) }
         }
 
         // A short feed may omit last week's episodes. Trim by date across both
         // sources and still accept corrections to older, protected episodes.
         var merged = existing
         for episode in items { merged[episode.id] = episode }
-        keep.formUnion(merged.values.sorted {
+        let incoming = Set(items.map(\.id))
+        // A review-only listing never becomes an ordinary feed entry merely
+        // because an unrelated (possibly very short) feed arrived.
+        let candidates = ordinary.union(incoming).union(keep)
+        keep.formUnion(merged.values.filter { candidates.contains($0.id) }.sorted {
             let lhs = $0.published ?? .distantPast, rhs = $1.published ?? .distantPast
             return lhs == rhs ? $0.id < $1.id : lhs > rhs
         }.prefix(100).map(\.id))
+        let feed = keep
+        keep.formUnion(reviewed)
         update.removed = existing.keys.filter { !keep.contains($0) }
         update.changed = keep.compactMap { id in
-            guard let item = merged[id], !listed.contains(id) || existing[id] != item else { return nil }
+            guard let item = merged[id], listed.contains(id) != feed.contains(id)
+                    || existing[id] != item || (generated.contains(id) && incoming.contains(id))
+            else { return nil }
             return item
         }
         if !update.changed.isEmpty {
@@ -190,9 +205,11 @@ extension EpisodeRepository {
                 UNWIND \(try CypherValue(encoding: update.changed)) AS item
                 MATCH (p:Podcast {id: \(show)}) WHERE item.showID = p.id
                 MERGE (e:Episode {id: item.id})
+                WITH e, item, p WHERE e.showID IS NULL OR e.showID = p.id
                 SET e += item, e.published = item.published, e.publisherTags = item.publisherTags,
                     e.publisherFiles = item.publisherFiles,
-                    e.seedOwned = false, e.inFeed = true
+                    e.seedOwned = CASE WHEN item.id IN \(Array(incoming)) THEN false ELSE e.seedOwned END,
+                    e.inFeed = item.id IN \(Array(feed))
                 \(SearchRepository.indexEpisode)
                 MERGE (p)-[:PUBLISHED]->(e)
                 RETURN e.id
@@ -200,9 +217,17 @@ extension EpisodeRepository {
             guard result.count == update.changed.count else { throw CocoaError(.fileReadCorruptFile) }
         }
         if !update.removed.isEmpty {
+            // A starter may still own the dormant node after a feed eviction.
+            // Keep the publisher evidence and drop only its active resolution.
             try tx.run("""
-                UNWIND \(update.removed) AS id MATCH (e:Episode {id:id})
-                REMOVE e.inFeed WITH e WHERE e.pendingSeed IS NULL DETACH DELETE e
+                MATCH (s:Player), (n:Post)-[r:REFERS_TO]->(e:Episode)
+                WHERE n.revision = s.discussion AND e.id IN \(update.removed)
+                DELETE r
+                """)
+            try tx.run("""
+                MATCH (s:Player) UNWIND \(update.removed) AS id MATCH (e:Episode {id:id})
+                REMOVE e.inFeed WITH e, s WHERE e.pendingSeed IS NULL AND (e.seed IS NULL OR e.seed <> s.seed)
+                DETACH DELETE e
                 """)
         }
         return keep

@@ -61,9 +61,15 @@ struct LibraryStore: Sendable {
                     MERGE (p:Podcast {id: show.id}) SET p += show, p.catalog = \(revision)
                     """)
                 try tx.run("MERGE (s:Player) SET s.catalog = \(revision) REMOVE s.taxonomy")
+                try tx.run("""
+                    MATCH (s:Player) WHERE s.discussionCatalog <> s.catalog
+                    REMOVE s.discussion, s.discussionCatalog, s.discussionStarter
+                    """)
             }
         }
         if changed || oldTaxonomy != taxonomy.revision { try await rebuildTopics() }
+        let published = try await db.read("MATCH (s:Player) RETURN s.discussion AS revision LIMIT 1")
+        await discussionPublication.publish(try published.first?.get("revision", as: String?.self))
         return try await db.read { tx in
             var library = Library()
             for row in try tx.run("MATCH (p:Podcast) WHERE p.followed = true RETURN p.id AS id") {
