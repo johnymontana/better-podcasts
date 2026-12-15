@@ -232,6 +232,7 @@ struct EpisodeRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
+    var mention: DiscussionRepository.Source?
 
     var body: some View {
         let show = app.shows[episode.showID]
@@ -251,8 +252,9 @@ struct EpisodeRow: View {
                                 .accessibilityLabel("Episode from \(show.title)")
                         }
                         Text(episode.title).font(.headline).foregroundStyle(Color.ink)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                            .lineLimit(typeSize.isAccessibilitySize || mention != nil ? nil : 3)
                         EpisodeFacts(episode: episode).font(.caption)
+                        if let mention { MentionCertainty(source: mention) }
                         HStack(spacing: 5) {
                             if record?.finished == true {
                                 Label("Played", systemImage: "checkmark.circle")
@@ -262,6 +264,8 @@ struct EpisodeRow: View {
                             }
                             if app.downloads.localURL(for: episode) != nil {
                                 Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                            } else if mention != nil {
+                                Label("Listing only", systemImage: "doc.text").foregroundStyle(Color.mutedInk)
                             }
                         }.font(.caption).foregroundStyle(Color.lagoon)
                     }.multilineTextAlignment(.leading)
@@ -412,8 +416,10 @@ struct EpisodeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
+    @State private var refreshed: Episode?
 
     var body: some View {
+        let episode = refreshed ?? episode
         let show = app.shows[episode.showID]
         let saved = app.library.records[episode.id]?.saved == true
         ScrollView {
@@ -477,5 +483,12 @@ struct EpisodeView: View {
         }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
             .background(Color.sand.ignoresSafeArea())
             .toolbar { EpisodeMenu(episode: episode) }
+            .task(id: app.feedRevision) {
+                // The navigation stack may still hold a starter label after a show refresh.
+                guard app.feedRevision != nil,
+                      let current = try? await app.episodes?.episode(id: episode.id),
+                      !Task.isCancelled else { return }
+                refreshed = current
+            }
     }
 }

@@ -138,7 +138,7 @@ extension View {
             GuestsView(person: route.id, topicID: route.topicID)
         }
         .navigationDestination(for: DiscussionRoute.self) { route in
-            DiscussionView(id: route.id).id(app.discussionRevision)
+            DiscussionView(id: route.id).id(app.discussionVersion)
         }
     }
 
