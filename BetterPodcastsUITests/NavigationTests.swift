@@ -277,6 +277,13 @@ private extension XCTestCase {
         XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
     }
 
+    func waitForOfflineProgress(_ app: XCUIApplication, ready: Int, total: Int) {
+        let progress = app.progressIndicators["Available offline"].firstMatch
+        let value = NSPredicate(format: "value == %@", "\(ready) of \(total) ready")
+        let changed = expectation(for: value, evaluatedWith: progress)
+        wait(for: [changed], timeout: 8)
+    }
+
     func checkMixDuration(_ app: XCUIApplication, minutes: Int) {
         let time = app.progressIndicators["Listening time"].firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 10))
@@ -1374,9 +1381,7 @@ final class ArtworkJourneyTests: XCTestCase {
     func testPreparedCoverAfterOfflineRelaunch() {
         let app = openDiscover(feed: "normal")
         func checkPreparedCover() {
-            let progress = app.progressIndicators["Available offline"].firstMatch
-            let ready = expectation(for: NSPredicate(format: "value == '1 of 1 ready'"), evaluatedWith: progress)
-            wait(for: [ready], timeout: 8)
+            waitForOfflineProgress(app, ready: 1, total: 1)
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 of 1 covers cached'"))
                 .firstMatch.waitForExistence(timeout: 5))
         }
@@ -1450,10 +1455,7 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 8))
 
         func checkFlight(_ count: Int, minutes: Int) {
-            let progress = app.progressIndicators["Available offline"].firstMatch
-            let value = NSPredicate(format: "value == %@", "\(count) of 3 ready")
-            let ready = expectation(for: value, evaluatedWith: progress)
-            wait(for: [ready], timeout: 8)
+            waitForOfflineProgress(app, ready: count, total: 3)
             XCTAssertTrue(app.staticTexts["\(minutes) min at 1×"].firstMatch.exists)
         }
         openPreparedPlaylist(app, named: "Flight")
@@ -1590,11 +1592,6 @@ final class TripJourneyTests: XCTestCase {
 
     func testPartialPlaylistRelaunchRetryAndPlayOffline() {
         let app = openDiscover(feed: "normal", download: "partial")
-        func checkProgress(_ ready: Int) {
-            let progress = app.progressIndicators["Available offline"].firstMatch
-            let changed = expectation(for: NSPredicate(format: "value == %@", "\(ready) of 2 ready"), evaluatedWith: progress)
-            wait(for: [changed], timeout: 8)
-        }
 
         app.buttons["show.394775318"].tap()
         XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 8))
@@ -1608,11 +1605,11 @@ final class TripJourneyTests: XCTestCase {
         app.buttons["Add"].tap()
         XCTAssertTrue(app.buttons["Make available offline"].waitForExistence(timeout: 5))
         openPreparedPlaylist(app, named: "Island hopping")
-        checkProgress(0)
+        waitForOfflineProgress(app, ready: 0, total: 2)
         capture("Trip preview")
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
-        checkProgress(1)
+        waitForOfflineProgress(app, ready: 1, total: 2)
         capture("Partial playlist")
         app.terminate()
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
@@ -1620,9 +1617,9 @@ final class TripJourneyTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         openPreparedPlaylist(app, named: "Island hopping")
-        checkProgress(1)
+        waitForOfflineProgress(app, ready: 1, total: 2)
         tap(app.buttons["Retry missing items"], in: app)
-        checkProgress(2)
+        waitForOfflineProgress(app, ready: 2, total: 2)
         capture("Trip ready")
         app.swipeDown()
         toggleOfflineMode(app, on: true)
