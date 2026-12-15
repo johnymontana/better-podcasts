@@ -66,8 +66,10 @@ transfer control each passed once on iPhone 17 Pro and once on iPad Pro
 11-inch (M5). Zero failures or skips in both final bundles.
 The strict guard observed no fixture dispatches. Both runs recovered the
 interrupted download, retained the reordered queue and saved position after
-a failed start, and restored completion in History. CI execution on hosted
-runners and all physical checks remain unverified.
+a failed start, and restored completion in History. The later [hosted CI run for `51b1c1f`](https://github.com/johnymontana/better-podcasts/actions/runs/49522217932)
+passed the isolated player suite, including the flight test. Physical checks
+remain open. Include the [Up Next re-preparation case](Delivery.md#evidence-and-sign-off)
+from review when testing on the device.
 
 On earlier iPad Pro and iPhone 17 Pro simulator runs, XCTest sometimes
 could not tap **Remove download** in Now Playing. The iPad recording

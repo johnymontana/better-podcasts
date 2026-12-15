@@ -1,10 +1,19 @@
 # Better Podcasts · Offline discovery and listening
 
-**Proposed implementation plan · December 14, 2026 · iOS 17+ · Relate Swift 1.6.0**
+**Historical proposal · December 14, 2026 · iOS 17+ · Relate Swift 1.6.0**
+
+> This plan predates implementation and catalog review. For current behavior see
+> the [player guide](PlayerGuide.md), [current graph](../README.md#relate), [accepted decisions](adr-vault.md) and
+> [release checks](Delivery.md#evidence-and-sign-off). The [approved snapshot](../Data/Discussion/2026-12-14/Review.md)
+> contains 318 shows and 897 listings. The 324 shows and 972 listings below refer
+> to the original catalog and proposed workload. The app uses deterministic search.
+> [Semantic ranking](RankingEvaluation.md) and [speech](TranscriptEvaluation.md)
+> remain evaluations. [Local answers](AnswerEvaluation.md) start off and show
+> verified excerpts.
 
 The first release should pass a flight test. Prepare a playlist on Wi-Fi, close the app, enable Airplane Mode, then reopen it. Search for an idea, see why a listener recommended a show, inspect what is actually on the phone, and play a queue without a single network request. This should work even if Apple Intelligence is disabled. Ship voice transcription and generated answers separately.
 
-The app is unchanged. [The simulator experiment](DiscoveryLab/DiscoveryProbe.swift) uses a disposable database. Its results below establish feasibility for specific queries, not production relevance, performance or battery life.
+[The simulator experiment](DiscoveryLab/DiscoveryProbe.swift) uses a disposable database. Its results establish feasibility for specific queries. Production relevance, performance and battery life require separate measurements.
 
 ## What listeners could do
 
@@ -25,8 +34,8 @@ The app is unchanged. [The simulator experiment](DiscoveryLab/DiscoveryProbe.swi
 
 ## What we measured
 
-- The audited [Ask HN thread](https://news.ycombinator.com/item?id=50876124) snapshot contained one original post, 454 comments and 357 distinct authors including the poster. The raw snapshot was 231,230 bytes, 62,739 bytes gzipped. The current [catalog](../BetterPodcasts/Resources/Catalog.json) has 324 shows, one source ID per show and 183 distinct source items. It cannot recover every mention from these fields. The literal word Acquired occurs in seven comments by seven authors. That is a mention count, not an endorsement count.
-- Mapping the current one-source-per-show catalog to snapshot authors yields 351 unordered pairs of shows with a shared source author. Of these, 337 (96%) share the **same post or comment**. These are illustrative pairs before reviewing sentiment. They should not be exposed as recommendations. In the simulator, the proposed single pattern returned zero rows for a same-post pair because it had to traverse the same WROTE relationship twice. Splitting the patterns preserved that pair and counted its author once even after a second endorsement.
+- The audited [Ask HN thread](https://news.ycombinator.com/item?id=50876124) snapshot contained one original post, 454 comments and 357 distinct authors including the poster. The raw snapshot was 231,230 bytes, 62,739 bytes gzipped. The [original catalog](https://github.com/johnymontana/better-podcasts/blob/a8e31747c614ba9040ef545e663026440ea2f644/BetterPodcasts/Resources/Catalog.json) had 324 shows, one source ID per show and 183 distinct source items. Those fields cannot recover every mention. Seven authors used the word Acquired in seven comments. Endorsements require separate review.
+- Mapping the original catalog to snapshot authors yielded 351 unordered pairs of shows with a shared source author. Of these, 337 (96%) shared the **same post or comment**. These are illustrative pairs before reviewing sentiment. They should not be exposed as recommendations. In the simulator, the proposed single pattern returned zero rows for a same-post pair because it had to traverse the same WROTE relationship twice. Splitting the patterns preserved that pair and counted its author once even after a second endorsement.
 - [Feed sample](DiscoveryLab/feed-coverage.json) from the first 12 editorial picks in Browse. We examined up to the first ten enclosure-bearing RSS items per feed on December 14. All 114 had descriptions. We found 22 with a Podcasting 2.0 transcript tag, 10 with a person tag, zero with an explicit guest role and zero with a namespace chapter tag. This measures tags, not whether the linked documents are usable or whether chapters exist in an audio file. The feeds contained 4,092 entries and about 25.2 MB of uncompressed XML. Avoid fetching 324 archives at launch. The sample is not representative of the full directory.
 - The iPhone 17 Pro **simulator** running iOS 26.5 exposed Apple's English sentence encoder revision 1 with 512 dimensions. The Swift probe used it with Relate. A small, deterministic vector test also confirmed that a graph predicate excludes unavailable and finished episodes before the top-1 window, while an index filter removes the incompatible vector space. Full-text search returned the same eligible episode. These checks used synthetic records and file flags. Testing with a production media library on a physical device is still needed.
 
@@ -60,7 +69,7 @@ flowchart LR
 | Passage | Stable source ID, kind, normalized content hash, ordinal, bounded text, language and optional start/end milliseconds. Index episode notes first. Add transcript passages for selected episodes later. Associate each vector with its encoder space and revision. Keep the complete transcript in a file. |
 | Playlist, Player | Preserve ordered membership and reserved queue ID. Retain the single player’s currentID property and speed. A download pin is independent of whether its file is currently present. |
 
-The original story is itself a source of recommendations. Import it as a Post linked to the Discussion. Use the [HN item and child structure](https://github.com/HackerNews/API) or an archived tree, then process every reply. The exact audited snapshot is currently a temporary build input, not an app asset. Its SHA-256 is `b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09`. See the [snapshot report and rebuild guide](../Data/Discussion/README.md) for the source manifest, candidate mappings and outstanding review. A later recrawl may change counts.
+The original story is itself a source of recommendations. Import it as a Post linked to the Discussion. Use the [HN item and child structure](https://github.com/HackerNews/API) or an archived tree, then process every reply. The raw snapshot was a temporary build input with SHA-256 `b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09`. See the [snapshot report and rebuild guide](../Data/Discussion/README.md) for the source manifest, reviewed mappings and exclusions. A later recrawl may change counts.
 
 **Editorial rules.** Match canonical titles and feed URLs first, then aliases and reply context. Review ambiguous hosts and names manually. [This comment](https://news.ycombinator.com/item?id=50876509) names two shows together. [Its reply](https://news.ycombinator.com/item?id=50877348) uses HH and mentions a specific episode. [Another list](https://news.ycombinator.com/item?id=50887799) mixes listening habits with shows the author stopped following. Apply stance per mention. Keep negative evidence visible in context. A model may suggest a mapping, but only reviewed IDs may enter the public recommendation graph. Re-importing the same snapshot must leave counts unchanged. Retire removed edges by source revision and drop deleted text from local search and derived answers on refresh.
 
@@ -271,7 +280,7 @@ The helper builds the existing Xcode scheme for the simulator to obtain its Rela
 | Multi-hop full-text SEARCH with offline and completion restrictions, limit 1 | Same eligible item |
 | English query embedding, graph and exact cosine | Banking episode with one supporter, score 0.8581 |
 
-The proof uses a fixed miniature graph, with constructed vectors for index tests and real Apple vectors for the last query. It verifies query semantics, not the fidelity of individual feed matches, airplane-mode network isolation, real-world search quality, speech, or generation. The app has no new product features yet.
+The proof uses a fixed miniature graph, with constructed vectors for index tests and real Apple vectors for the last query. It verifies query semantics. See the [flight test](FlightTest.md) and [evaluation reports](Delivery.md#evidence-and-sign-off) for production checks.
 
 **Provisional performance gates.** On the oldest supported test iPhone, measure a library with 324 shows, 972 starter episodes and progressively 1,000, 5,000 and 10,000 passages. Target a usable local screen within 2 seconds of cold launch, warm keyword results within 200 ms p95 and warm hybrid results within 500 ms p95 without generation. Measure peak resident memory, database reopen/checkpoint time, indexing energy and playback stalls. Compare against an empty and a pre-upgrade library, with warm-up runs separated. Reduce corpus or model size if these targets conflict with uninterrupted playback. These are proposed acceptance targets, not benchmark results.
 

@@ -123,5 +123,7 @@ sample counts, p95, variance and redacted evidence for each run.
 - **Pending on iPhone and iPad.** With VoiceOver, large text, dark appearance and
   Reduce Motion, repeat the journey after relaunch. Check focus order, spoken
   snippets, parent and reply navigation, endorsement labels, supporter count and
-  Back. On iPad check portrait, landscape and a narrow window. Repeat with
-  approved release data when available. Keep unavailable cases pending.
+  Back. On iPad check portrait, landscape and a narrow window. Repeat with the
+  [approved catalog](../Data/Discussion/2026-12-14/Review.md). Confirm two
+  contributors for Acquired and Hardcore History. The shipped thread has
+  no comment text. Check snippets separately with the excerpt fixtures.

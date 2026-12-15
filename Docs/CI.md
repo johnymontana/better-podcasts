@@ -332,7 +332,7 @@ Require both suites in isolated PR CI and zero failures. Compare the
 references on iPhone and iPad. Production adds editable filters before the
 same Library sheet, with explicit resolution for unclear requests.
 
-1. Follow the [local mix setup](../README.md#time-limited-mixes) through
+1. Follow the [local mix setup](PlayerGuide.md#time-limited-mixes) through
    Offline mode. With answers off, open Search → Build a 90-minute mix →
    Preview mix. Inspect Time limit and Topics, then cancel. Change the
    total to 45 minutes and pick Business. Preview and save as Flight.
