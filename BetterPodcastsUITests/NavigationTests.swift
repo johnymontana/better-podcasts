@@ -636,9 +636,10 @@ final class ThreadNavigationTests: XCTestCase {
 
 @MainActor
 final class EpisodeMentionJourneyTests: XCTestCase {
+    private let firstTrip = "episode.81ce1c18b264a619b1ae098f859b12808799b250fabdc3759af3554907493fcc"
+
     func testOfflineSaveQueueAndRestore() {
         let app = openDiscover(discussion: "episodes", forbidRequests: true)
-        let firstTrip = "episode.81ce1c18b264a619b1ae098f859b12808799b250fabdc3759af3554907493fcc"
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.'"))
         func queue(_ action: String) {
             tap(app.buttons["Episode options"], in: app)
@@ -707,6 +708,40 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         library("History")
         XCTAssertTrue(app.staticTexts["No listening history"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Open player"].exists)
+    }
+
+    func testOfflineRetryWithdrawalUpdatesSavedQueueAndOpenDetails() {
+        let app = openDiscover(discussion: "episodes", forbidRequests: true)
+        let trip = app.buttons[firstTrip]
+        let updated = "Episode from 2025-01-02 at 13:00 UTC"
+        let options = app.buttons["Episode options"]
+        tap(app.buttons["Episodes mentioned on HN"], in: app)
+        tap(trip, in: app)
+        tap(app.buttons["Save Episode"], in: app)
+        tap(options, in: app)
+        app.buttons["Play Last"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
+        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
+        app.launch()
+        tap(app.buttons["Library"].firstMatch, in: app)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved episodes'")).firstMatch, in: app)
+        tap(trip, in: app)
+        XCTAssertTrue(app.staticTexts["First trip of the day"].waitForExistence(timeout: 5))
+        tap(app.buttons["Try again"], in: app)
+        XCTAssertTrue(app.staticTexts[updated].waitForExistence(timeout: 8))
+        XCTAssertEqual(options.label, "More actions for " + updated)
+        XCTAssertTrue(app.buttons["Remove from Saved"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(trip.waitForExistence(timeout: 5))
+        XCTAssertTrue(trip.label.contains(updated))
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
+        XCTAssertTrue(trip.waitForExistence(timeout: 5))
+        XCTAssertTrue(trip.label.contains(updated))
+        XCTAssertTrue(app.buttons["Play " + updated].exists)
     }
 
     func testEmptyCollectionPreservesDiscoverFilters() {

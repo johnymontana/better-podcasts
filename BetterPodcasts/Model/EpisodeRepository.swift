@@ -355,6 +355,18 @@ struct EpisodeRepository: Sendable {
         try await page(showID: showID, limit: 1).episodes.first
     }
 
+    // Library records can outlive a listing. Only read rows in the new starter,
+    // using the same publisher ownership rules as episode details.
+    func starterMetadata(for ids: [String]) async throws -> [Episode] {
+        guard !ids.isEmpty else { return [] }
+        let rows = try await store.db.read("""
+            MATCH (s:Player) UNWIND \(ids) AS id MATCH (e:Episode {id: id})
+            WHERE e.seed = s.seed OR e.pendingSeed = s.seed
+            RETURN \(Self.metadata) AS entry
+            """)
+        return try rows.map { try $0.decode(Episode.self, column: "entry") }
+    }
+
     func episode(id: String) async throws -> Episode? {
         let rows = try await store.db.read("""
             MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: \(id)})

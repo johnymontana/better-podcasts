@@ -295,7 +295,11 @@ final class AppModel {
                 // Only legacy starters can publish without the discussion.
                 try await episodes.importSeed(starter)
             }
-            snapshot = try await episodes.publishedRevision()
+            let published = try await episodes.publishedRevision()
+            if let published, published.id != snapshot?.id {
+                try await reconcileStarter(published, in: episodes)
+            }
+            snapshot = published
         } catch {
             snapshotError = "Couldn’t update the local episode list. Try again."
             if seed?.episodeMentions != nil { discussionFailed = true }
@@ -307,6 +311,37 @@ final class AppModel {
             discussion = repository
         } catch {
             discussionFailed = true
+        }
+    }
+
+    private func reconcileStarter(_ published: EpisodeRepository.Revision, in episodes: EpisodeRepository) async throws {
+        var recordIDs: Set<String> {
+            var ids = Set(library.records.keys)
+            if let failedEdit { ids.formUnion(failedEdit.records.keys) }
+            return ids
+        }
+        let publication = episodes.store.discussionPublication
+        while publication.current?.starter == published.id {
+            let version = publication.current
+            let ids = recordIDs
+            let entries = try await episodes.starterMetadata(for: Array(ids))
+            // Keep an in-flight save from restoring the pre-publication baseline.
+            while let saving { await saving.value }
+            try Task.checkCancellation()
+            guard version == publication.current, ids == recordIDs else { continue }
+            applyMetadata(entries)
+            return
+        }
+        throw CancellationError()
+    }
+
+    private func applyMetadata(_ entries: [Episode]) {
+        for episode in entries {
+            saved.records[episode.id]?.episode = episode
+            failedEdit?.records[episode.id]?.episode = episode
+            if let current = library.records[episode.id], current.episode != episode {
+                library.records[episode.id]?.episode = episode
+            }
         }
     }
 
@@ -543,10 +578,7 @@ final class AppModel {
         guard let episodes else { throw CancellationError() }
         let update = try await feeds.refresh(show, in: episodes, manual: manual)
         if let revision = update.revision, revision != feedRevision {
-            for episode in update.changed where library.records[episode.id] != nil {
-                saved.records[episode.id]?.episode = episode
-                library.records[episode.id]?.episode = episode
-            }
+            applyMetadata(update.changed)
             feedRevision = revision
             let topics = try await episodes.store.selectableTopics()
             if revision == feedRevision { selectableTopics = topics }

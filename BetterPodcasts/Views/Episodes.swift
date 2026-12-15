@@ -417,9 +417,11 @@ struct EpisodeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
     @State private var refreshed: Episode?
+    private var listingVersion: [String?] { [episode.id, app.snapshot?.id, app.feedRevision] }
 
     var body: some View {
-        let episode = refreshed ?? episode
+        let version = listingVersion
+        let episode = refreshed.flatMap { $0.id == episode.id ? $0 : nil } ?? episode
         let show = app.shows[episode.showID]
         let saved = app.library.records[episode.id]?.saved == true
         ScrollView {
@@ -483,11 +485,11 @@ struct EpisodeView: View {
         }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
             .background(Color.sand.ignoresSafeArea())
             .toolbar { EpisodeMenu(episode: episode) }
-            .task(id: app.feedRevision) {
-                // The navigation stack may still hold a starter label after a show refresh.
-                guard app.feedRevision != nil,
-                      let current = try? await app.episodes?.episode(id: episode.id),
-                      !Task.isCancelled else { return }
+            .task(id: version) {
+                // The navigation stack holds the listing as it was when opened.
+                guard let current = try? await app.episodes?.episode(id: episode.id),
+                      !Task.isCancelled, version == listingVersion
+                else { return }
                 refreshed = current
             }
     }
