@@ -258,6 +258,12 @@ private extension XCTestCase {
         XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
     }
 
+    func checkMixDuration(_ app: XCUIApplication, minutes: Int) {
+        let time = app.progressIndicators["Listening time"].firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue((time.value as? String)?.hasSuffix("of \(minutes) minutes") == true)
+    }
+
     func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
         app.buttons["Library"].firstMatch.tap()
         app.buttons["Playlists"].tap()
@@ -1849,9 +1855,7 @@ final class MixJourneyTests: XCTestCase {
         func build() {
             tap(app.buttons["Build a mix"], in: app)
             XCTAssertTrue(app.navigationBars["Build a mix"].waitForExistence(timeout: 5))
-            let time = app.progressIndicators["Listening time"].firstMatch
-            XCTAssertTrue(time.waitForExistence(timeout: 8))
-            XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+            checkMixDuration(app, minutes: 90)
             // At accessibility sizes the first lazy episode is below the sheet.
             if !app.staticTexts["Local episode 3"].exists {
                 capture("Large text controls")
@@ -1927,12 +1931,10 @@ final class IntentPreviewTests: XCTestCase {
         capture("Search mix suggestion")
         tap(suggestion, in: app)
         let preview = app.buttons["Preview mix"]
-        let time = app.progressIndicators["Listening time"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
         capture("Review listening filters")
         tap(preview, in: app)
-        XCTAssertTrue(time.waitForExistence(timeout: 10))
-        XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+        checkMixDuration(app, minutes: 90)
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
         app.swipeDown()
@@ -1942,8 +1944,7 @@ final class IntentPreviewTests: XCTestCase {
         app.buttons["Business"].tap()
         capture("Edited duration and topic")
         tap(preview, in: app)
-        XCTAssertTrue(time.waitForExistence(timeout: 10))
-        XCTAssertTrue((time.value as? String)?.hasSuffix("of 45 minutes") == true)
+        checkMixDuration(app, minutes: 45)
         capture("Reviewed search mix")
         tap(app.buttons["Save as playlist"], in: app)
         let alert = app.alerts.firstMatch
@@ -2214,9 +2215,7 @@ final class AnswerFallbackTests: XCTestCase {
         tap(app.buttons["Clear search"], in: app)
         tap(app.buttons["Build a 90-minute mix"], in: app)
         tap(app.buttons["Preview mix"], in: app)
-        let time = app.progressIndicators["Listening time"].firstMatch
-        XCTAssertTrue(time.waitForExistence(timeout: 10))
-        XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+        checkMixDuration(app, minutes: 90)
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
 
