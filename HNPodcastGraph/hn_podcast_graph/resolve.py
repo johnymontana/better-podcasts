@@ -564,6 +564,11 @@ def _supported_name(mention: Mention, target: Target, context: list[str]) -> boo
     )
 
 
+def correction_digest(corrections: list[Correction]) -> str:
+    rows = [c.model_dump() for c in sorted(corrections, key=lambda c: c.mention_id)]
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 class _Saved(Record):
     revision: str
     corrections: list[Correction]
@@ -572,7 +577,10 @@ class _Saved(Record):
 def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
             corrections: list[Correction] | Revision | None = None, replay: bool = False,
             baseline: Resolution | None = None) -> Resolution:
-    """Bind the review to the ordered original extraction before matching once."""
+    """Bind choices to the ordered extraction. A sealed run always uses frozen inputs."""
+    manifest = run_dir / "manifest.json"
+    sealed = manifest.is_file()
+    replay = replay or sealed
     folder = run_dir / "resolve"
     path = folder / "revision.json"
     key = stable_id("revision", capture.digest, capture.normalization,
@@ -588,6 +596,13 @@ def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
             saved.validate_choices(validate_extractions(capture, extractions))
     elif replay:
         raise ValueError("Missing resolver revision for replay")
+
+    if sealed:
+        metadata = json.loads(manifest.read_bytes())
+        if not isinstance(metadata, dict) or metadata.get("correction_digest") != correction_digest(saved.corrections):
+            raise ValueError("Saved choices differ from the run manifest")
+        if isinstance(corrections, list):
+            raise ValueError("Use pipeline replay with corrections for a sealed run")
 
     web = _Web(folder, replay)
     if isinstance(corrections, Revision):

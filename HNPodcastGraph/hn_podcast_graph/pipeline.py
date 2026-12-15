@@ -1,6 +1,5 @@
 """One private revision from HN to a standalone, read-only-verifiable research graph."""
 
-import hashlib
 import json
 import math
 import platform
@@ -21,7 +20,7 @@ from .contracts import (
 )
 from .extract import PROMPT_DIGEST, SCHEMA_DIGEST, extract, read_cost
 from .measures import Measures, measure
-from .resolve import resolve
+from .resolve import correction_digest, resolve
 from .store import RelateWriter, add_analysis, build_graph, canonical, evidence, read_graph
 
 OUTPUT = "hn-podcasts-2026.rl"
@@ -57,11 +56,6 @@ def _counts(results: list[Extraction], resolution: Resolution) -> dict[str, int]
         **{s: candidates[s] for s in ("resolved", "ambiguous", "provisional", "rejected")},
         **{f"checks_{s}": checks[s] for s in ("verified", "inconclusive", "failed")},
     }
-
-
-def _choices(resolution: Resolution) -> bytes:
-    rows = [c.model_dump() for c in sorted(resolution.corrections, key=lambda c: c.mention_id)]
-    return json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
 
 
 def _metadata(graph: Neo4jGraph) -> dict:
@@ -101,7 +95,7 @@ def verify(path: Path) -> Study:
             or not cost or not budget or cost.unknown_usage > cost.attempts
             or cost.measured_usd + cost.reserved_usd > budget.max_usd
             or provenance.counts != _counts(results, resolution)
-            or provenance.correction_digest != hashlib.sha256(_choices(resolution)).hexdigest()):
+            or provenance.correction_digest != correction_digest(resolution.corrections)):
         raise ValueError("Incomplete or inconsistent evidence provenance")
     if provenance.baseline_digest:
         review = Revision(capture_digest=thread.digest, normalization=thread.normalization,
@@ -216,7 +210,7 @@ async def run(directory: Path, *, mode: str, model: str | None = None, budget: B
             counts=_counts(results, resolved),
             baseline_digest=review.baseline_digest if review else None,
             revision_digest=review.digest() if review else None,
-            correction_digest=hashlib.sha256(_choices(resolved)).hexdigest(),
+            correction_digest=correction_digest(resolved.corrections),
         )
         return build_graph(thread, results, resolved, provenance)
 

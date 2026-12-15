@@ -197,6 +197,34 @@ def test_two_real_alternatives_and_revision_bound_correction(network, tmp_path):
         resolve(*args, tmp_path, corrections=[change])
 
 
+def test_sealed_binding_and_missing_metadata(network, tmp_path, monkeypatch):
+    args = source(("Example", "show", [guess()], None))
+    initial = resolve(*args, tmp_path)
+    binding = tmp_path / "resolve/revision.json"
+    saved = binding.read_bytes()
+    (tmp_path / "manifest.json").write_text(json.dumps({"correction_digest": hashlib.sha256(b"[]").hexdigest()}))
+    monkeypatch.setattr(resolver, "_request", lambda url: pytest.fail("publisher request"))
+    excluded = Correction(mention_id=initial.candidates[0].mention_id,
+                          hypothesis_index=None, reason="Preview only")
+    preview = resolver.resolve_frozen(*args, tmp_path, corrections=[excluded])
+    assert preview.candidates[0].status == "rejected"
+    assert resolve(*args, tmp_path, replay=False) == initial
+    assert binding.read_bytes() == saved
+    binding.unlink()
+    with pytest.raises(ValueError, match="Missing resolver revision"):
+        resolve(*args, tmp_path)
+    assert not binding.exists()
+    for invalid in (b"{}", json.dumps(dict(json.loads(saved), revision="stale")).encode()):
+        binding.write_bytes(invalid)
+        with pytest.raises(ValueError):
+            resolve(*args, tmp_path)
+        assert binding.read_bytes() == invalid
+    binding.write_bytes(saved)
+    next(binding.parent.glob("*.json.gz")).unlink()
+    with pytest.raises(ValueError, match="Missing frozen"):
+        resolve(*args, tmp_path, replay=False)
+
+
 def test_broader_separates_scores_from_publisher_checks(network, tmp_path):
     result = resolve(*source(("Example", "show", [guess(score=.74)], None),
                              ("vague description", "show", [guess()], None),

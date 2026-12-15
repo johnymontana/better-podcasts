@@ -12,6 +12,8 @@ source starts at item 50876124.
 | `capture.py` | `capture(run_dir: Path, *, replay: bool = False) -> Capture` | Raw HN responses, normalization and capture manifest |
 | `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
 | `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| Revision \| None = None, replay: bool = False, baseline: Resolution \| None = None) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
+| `resolve.py` | `resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None) -> Resolution` | In-memory preview from cached observations with only the supplied choices |
+| `pipeline.py` | `async run(directory: Path, *, mode: str, model: str \| None = None, budget: Budget \| None = None, corrections: list[Correction] \| Revision \| None = None) -> Path` | Run, resume, verified replay and publication |
 | `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph`, `RelateWriter(path: Path).write_analysis(headline: Measures, gds_run: GDSRun) -> None` and `add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None` | Checked GraphRAG graph and transactional embedded writer |
 | `measures.py` | `measure(capture: Capture, extractions: list[Extraction], resolution: Resolution, *, analysis_set: Literal["headline", "broader"] = "headline") -> Measures` | Discussion and recommendation measures including `Measures.projection: Projection` |
 | `gds.py` | `analyze(projection: Projection) -> GDSRun` | Temporary Docker instance, projection, streaming, reconciliation and cleanup |
@@ -59,12 +61,18 @@ cannot fit. A cache hit requires no new reservation.
 
 ## Review provenance
 
-`pipeline.run(directory, mode="replay", corrections=revision)` verifies the
+The top-level `manifest.json` seals the run. After sealing, `resolve` enforces
+the original binding and correction digest even with `replay=False`. Direct
+correction lists are only for unsealed runs. Use `resolve_frozen` to preview
+changes without reading or writing the binding.
+
+`await pipeline.run(directory, mode="replay", corrections=revision)` verifies the
 baseline and passes its resolution into the single matching pass. Read the
 [JSON example](README.md#review-missed-mentions-and-corrections) with
-`Revision.model_validate_json`. Legacy arrays of `Correction` bind to the
-verified original during replay. Store the normalized review and graph at
-`revisions/<revision_digest>/`. The baseline manifest and export stay intact.
+`Revision.model_validate_json`. The pipeline converts legacy arrays of
+`Correction`, including `[]`, to a `Revision` bound to the verified original.
+It stores the normalized review and graph at `revisions/<revision_digest>/`.
+The baseline manifest and export stay intact.
 Plain replay still requires an exact evidence digest match against that manifest.
 
 - `Capture.baseline_digest` identifies the original logical evidence.
