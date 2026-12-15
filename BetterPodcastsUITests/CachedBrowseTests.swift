@@ -48,8 +48,10 @@ final class CachedBrowseTests: XCTestCase {
         let app = application(feed: "offline")
         open("1050462261", in: app)
         let retry = app.buttons["Try again"]
+        let play = app.buttons["Play Morning ferry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
+        revealFirstEpisode(play, in: app)
+        XCTAssertTrue(play.exists)
         XCTAssertTrue(app.staticTexts["Episodes may be out of date."].exists)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "Stale listing and retry"
@@ -57,7 +59,8 @@ final class CachedBrowseTests: XCTestCase {
         add(image)
         retry.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Play Morning ferry"].exists)
+        revealFirstEpisode(play, in: app)
+        XCTAssertTrue(play.exists)
         XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].exists)
         XCTAssertFalse(app.buttons["Remove download"].exists)
     }

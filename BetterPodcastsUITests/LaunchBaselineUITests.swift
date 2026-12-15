@@ -29,6 +29,7 @@ final class LaunchBaselineUITests: XCTestCase {
         }
         show.tap()
         let play = app.buttons["Play Local episode 1"]
+        revealFirstEpisode(play, in: app)
         XCTAssertTrue(play.waitForExistence(timeout: 10))
         play.tap()
         app.buttons["Open player"].tap()

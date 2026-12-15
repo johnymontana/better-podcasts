@@ -1,6 +1,16 @@
 import XCTest
 
 @MainActor
+extension XCTestCase {
+    func revealFirstEpisode(_ control: XCUIElement, in app: XCUIApplication) {
+        // Compact screens can leave the first lazy row below the show controls.
+        if !control.waitForExistence(timeout: 2) || !control.isHittable {
+            app.swipeUp()
+        }
+    }
+}
+
+@MainActor
 private extension XCTestCase {
     var ferry: String { "episode.7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11" }
 
@@ -574,8 +584,9 @@ final class DiscoverJourneyTests: XCTestCase {
                 app.buttons["Try again"].tap()
                 XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
                 XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].exists)
-                XCTAssertFalse(app.buttons["Remove download"].exists)
+                revealFirstEpisode(app.buttons[ferry], in: app)
                 XCTAssertTrue(app.buttons[ferry].exists)
+                XCTAssertFalse(app.buttons["Remove download"].exists)
             }
             app.navigationBars.buttons.firstMatch.tap()
         }
