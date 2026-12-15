@@ -383,11 +383,12 @@ struct RecommendedShows: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     @State private var results: [DiscussionRepository.Recommendation]?
-    @State private var failed = false
+    @State private var loadedRevision: String?
 
     var body: some View {
+        let revision = app.discussionRevision
         VStack(alignment: .leading, spacing: 12) {
-            if let results {
+            if let revision, loadedRevision == revision, let results {
                 Text("Also recommended").font(.beach(.title2)).foregroundStyle(Color.ink)
                     .accessibilityAddTraits(.isHeader)
                 if results.isEmpty {
@@ -401,23 +402,21 @@ struct RecommendedShows: View {
                         SupporterEvidence(show: show, other: other, supporters: result.supporters)
                     }
                 }
-            }
-            if failed {
-                Button("Couldn’t read recommendations. Try again") { Task { await load() } }
+            } else if let revision, loadedRevision == revision {
+                Button("Couldn’t read recommendations. Try again") { Task { await load(revision) } }
             }
         }
-        .task(id: app.discussion != nil) { await load() }
+        .task(id: revision) { await load(revision) }
     }
 
-    private func load() async {
-        guard let repository = app.discussion else { return }
-        failed = false
-        do {
-            let rows = try await repository.recommendations(for: show.id)
-            if !Task.isCancelled { results = rows }
-        } catch {
-            if !Task.isCancelled { failed = true }
-        }
+    private func load(_ revision: String?) async {
+        guard let repository = app.discussion, let revision, revision == app.discussionRevision else { return }
+        if loadedRevision == revision, results != nil { return }
+        loadedRevision = nil
+        let rows = try? await repository.recommendations(for: show.id)
+        guard !Task.isCancelled, revision == app.discussionRevision else { return }
+        results = rows
+        loadedRevision = revision
     }
 }
 
