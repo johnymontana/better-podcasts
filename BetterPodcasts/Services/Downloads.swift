@@ -271,7 +271,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private func reconcileTripPins(_ library: Library) async {
         var requested: [String: Set<DownloadManifest.Pin>] = [:]
         for trip in library.trips {
-            for id in trip.episodeIDs where !trip.skipped.contains(id) {
+            for id in trip.pinnedIDs {
                 requested[id, default: []].insert(trip.pin)
             }
         }

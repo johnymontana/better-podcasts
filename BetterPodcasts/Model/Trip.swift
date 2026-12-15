@@ -8,6 +8,16 @@ struct Trip: Codable, Equatable, Sendable {
     let lastSync: Date
     var skipped: Set<String> = []
 
+    // Re-preparing Up Next confirms a new order, but the previous recording
+    // still belongs to the same pin until the player advances or it is released.
+    var retainedCurrentID: String?
+
+    var pinnedIDs: Set<String> {
+        var ids = Set(episodeIDs)
+        if let retainedCurrentID { ids.insert(retainedCurrentID) }
+        return ids.subtracting(skipped)
+    }
+
     static let windows = 1...20
 }
 
@@ -29,6 +39,7 @@ extension Library {
             var retained = Set(list.episodeIDs)
             if id == queue.id, let currentID { retained.insert(currentID) }
             var updated = trip
+            if updated.retainedCurrentID != currentID { updated.retainedCurrentID = nil }
             updated.episodeIDs.removeAll { !retained.contains($0) }
             updated.skipped.formIntersection(retained)
             return updated
@@ -114,7 +125,11 @@ extension AppModel {
     func release(_ pin: DownloadManifest.Pin, for episode: Episode) {
         if pin == .manual { downloads.remove(episode) }
         else if let index = library.trips.firstIndex(where: { $0.pin == pin }) {
-            library.trips[index].skipped.insert(episode.id)
+            if library.trips[index].retainedCurrentID == episode.id {
+                library.trips[index].retainedCurrentID = nil
+            } else {
+                library.trips[index].skipped.insert(episode.id)
+            }
         }
     }
 }
