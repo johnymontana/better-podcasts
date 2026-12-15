@@ -62,13 +62,52 @@ Use a single analysis notebook with executed findings, supporting tables or char
 
 Show coverage and uncertainty alongside the findings. Interpret the analysis as evidence about this one conversation. Its participants do not represent all listeners.
 
-### Worked example for review
+## Design for review
+
+### Evidence model
+
+A mention is one reference in a post. A candidate is one interpretation of that reference. Keeping the two separate lets a reader see which alternatives compete, count the reference once and follow it back to the source. The same candidate target can occur across several posts.
+
+| Graph path | Meaning |
+| --- | --- |
+| `(Capture)<-[:PART_OF]-(Post)-[:REPLY_TO]->(Post)` | The root has no parent. Each accessible reply keeps its parent ID, order and time. |
+| `(Contributor)-[:WROTE]->(Post)-[:HAS_MENTION]->(Mention)` | Each span belongs to one source item. The contributor is optional. Missing authors never share a synthetic identity. |
+| `(Mention)-[:USES_CONTEXT]->(Post)` | A parent or ancestor helped interpret the reference. Its mentions do not become the reply’s claims. |
+| `(Mention)-[:CANDIDATE]->(target)` | One edge per possible show or episode, carrying confidence, method, reason and resolution status. Keep unresolved targets explicitly provisional. |
+| `(Show)-[:PUBLISHED]->(Episode)` | A specific installment belongs to this publisher’s show. Keep uncertain parentage separately until supported. |
+| `(target)-[:EVIDENCED_BY]->(Source)` | Evidence for a show or episode. Publisher page or feed, retrieval time and digest. A publisher can confirm an entity without confirming what an author meant. |
+| `(Show)-[:CO_RECOMMENDED]->(Show)` | One edge per unordered pair, stored in stable ID order. Its weight counts distinct shared supporters. |
+
+Assign stable keys independently of database internals. Use the capture digest and HN ID for a post, add normalized character offsets and a target kind for a mention, and retain the normalization version. Prefer a persistent publisher or directory ID for a show, with a canonical feed or publisher page as fallback. Scope an episode’s GUID or canonical episode URL to its show. Keep conflicting IDs separate. Provisional IDs are tied to the source mention and hypothesis so unrelated guesses cannot collapse into one node. A series without an identified installment stays a series-level reference. Do not expand it to every episode.
+
+### Measures for the notebook
+
+Count one stance per post and target. Repeated spans in one post count once. Conflicting statements on the same target in that post become mixed. For each identified contributor, collect distinct shows with explicit positive endorsements. For each unordered pair in that set, add one to its shared support. Keep an audit path to the supporting posts. Report each show’s supporter count and each pair’s intersection over union alongside the raw weight. Large recommendation lists create many edges, so compare the strongest links with and without the most prolific lists.
+
+For the main network, keep shows with no shared recommendations visible. Use [connected components](https://neo4j.com/docs/graph-data-science/current/algorithms/wcc/) to describe fragmentation, [weighted Leiden](https://neo4j.com/docs/graph-data-science/current/algorithms/leiden/) for communities and [unweighted betweenness](https://neo4j.com/docs/graph-data-science/current/algorithms/betweenness-centrality/) for potential bridges. Raw shared support measures strength. Treating it as a shortest-path distance would make stronger ties longer. Report component sizes, singleton count and how many edges have only one supporter. If little connects, report that sparsity and avoid assigning meaning to arbitrary cluster labels.
+
+In the discussion analysis, rank shows and episodes separately by distinct posts and contributors. Show stance distributions. Report direct replies to posts mentioning a target as context, alongside the subset where the reply addresses that same target. Only compare agreement and disagreement for explicit positive or critical stances on the same resolved target by distinct known contributors. Count a parent/reply/target combination once. Keep neutral, unclear and mixed cases visible outside the agreement denominator. Link examples to their HN items. Do not add overlapping reply totals across shows or infer that every reply discusses everything in a list.
+
+### Worked example
 
 In a synthetic thread, Ada recommends shows A and B twice. Bea recommends A in one post and B in another. Cal criticizes B and recommends C. One reply praises an interview that could be either of two episodes of B.
 
 - The A–B link has weight **2**. Ada contributes once, and Bea’s separate posts still count together.
 - Cal adds a critical mention of B and one supporter of C. There is no B–C recommendation link. C remains visible as an isolate.
 - The reply adds one episode mention with two scored alternatives. It never creates two confirmed episode mentions or another endorsement of B.
+
+### Run and export checks
+
+| Check | Expected result |
+| --- | --- |
+| Project independence | Run from the proposed `HNPodcastGraph/` directory with only its own environment, configuration and inputs. No access to the iOS project, the reviewed catalog or the original review files is needed. |
+| Coverage | Account for every discovered ID and every extraction response. A failed call, a missing post and a successful extraction with zero mentions have distinct outcomes. Surface unresolved references and publisher lookup failures in the notebook. |
+| Source accuracy | Every candidate has a source item, supporting span or link, score and reasoning. Test repeated titles across shows, abbreviations resolved by a parent, a series without an installment, and two plausible matches for one mention. |
+| Replay | Resume interrupted work from recorded results. With identical frozen inputs, compare canonical IDs, relationships, counts and analysis results. Record model, prompt, schema, dependency and algorithm versions. Compare graph content independent of database file layout. |
+| Portability | Close all writers, move the single file to an empty directory and reopen it read-only. Recreate notebook tables and charts without network access, model credentials, the capture cache, Neo4j or access to the iOS project. |
+| Failure | Reject incomplete extraction, missing GDS results, broken references and partial exports. Preserve the last good file. Separately report ambiguity and unavailable publisher evidence as valid research outcomes. |
+
+Before implementation, record the durable dependencies, hosting and data handling choices under the [repository’s decision process](../../../Docs/adr-vault.md). This design leaves the app’s accepted decisions intact.
 
 ## Open decisions
 
