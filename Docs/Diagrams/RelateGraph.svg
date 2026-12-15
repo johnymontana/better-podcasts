@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1210" viewBox="0 0 1200 1210" role="img" aria-labelledby="title desc">
 <title id="title">The Relate graph</title>
-<desc id="desc">An HN user writes posts in a discussion. Posts can reply to a parent, mention a show or refer to a verified episode. Shows publish episodes. Playlists contain episodes in order. Shows and episodes link to topics. Episodes link to guests and passages. Player, IndexJob and EnglishVector are separate records.</desc>
+<desc id="desc">An HN user writes posts in a discussion. Posts can reply to a parent, mention a show or refer to a verified episode. Shows publish episodes. Playlists contain episodes in order. Shows and episodes link to topics. Episodes link to credited people and passages. Player, IndexJob and EnglishVector are separate records.</desc>
 <defs>
   <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
     <path d="M0 0 L12 6 L0 12 Z" fill="#385970"/>
@@ -50,7 +50,8 @@
 <path d="M995 568 V678 Q995 698 975 698 H681 Q661 698 661 718 V725" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
 <text x="832" y="687" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">HAS_PASSAGE</text>
 <path d="M1054 546 V706" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="1117" y="630" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">FEATURES</text>
+<text x="1117" y="626" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">FEATURES</text>
+<text x="1117" y="651" fill="#415f70" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">role</text>
 <g id="HNUser">
 <circle cx="180" cy="175" r="88" fill="#e0eef8" stroke="#1c5682" stroke-width="2.5"/>
 <text x="180" y="167" fill="#1c5682" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">HNUser</text>
@@ -103,7 +104,7 @@
 <circle cx="1025" cy="792" r="88" fill="#ebe8f9" stroke="#57439a" stroke-width="2.5"/>
 <text x="1025" y="784" fill="#57439a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Person</text>
 <path d="M1009 798 h32" fill="none" stroke="#57439a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1025" y="826" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Guest</text>
+<text x="1025" y="826" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Credit ID</text>
 </g>
 <text x="600" y="920" fill="#b3432d" font-size="19" font-weight="500" text-anchor="middle" letter-spacing="0">¹ VERIFIED_FOR records publisher evidence. REFERS_TO requires a matching episode on the device.</text>
 <path d="M46 960 H292 M908 960 H1154" fill="none" stroke="#bacbd1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
@@ -124,7 +125,7 @@
 <circle cx="1025" cy="1087" r="92" fill="#eaf0f2" stroke="#11314a" stroke-width="2.5"/>
 <text x="1025" y="1079" fill="#11314a" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0">EnglishVector</text>
 <path d="M1009 1093 h32" fill="none" stroke="#11314a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1025" y="1121" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Passage ID</text>
+<text x="1025" y="1121" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Passage or topic</text>
 </g>
 </g>
 </svg>

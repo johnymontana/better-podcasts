@@ -37,7 +37,7 @@ To try the search above, refresh Acquired while connected. Switch to Offline mod
 ## Take a playlist offline
 
 1. Open **Library → New Playlist**. Add episodes in listening order, or choose **Build a mix** to fit existing downloads into 30–180 minutes at your playback speed.
-2. Open **Offline → Prepare for a trip**, choose the playlist and confirm the downloads. Check **Ready to play** before disconnecting.
+2. Open **Offline → Prepare for a trip**, choose the playlist and confirm the downloads. Before disconnecting, check that the count for this playlist shows every item ready, as in **24 of 24 ready** below.
 3. Turn on **Offline mode**. Wait for **Network activity is paused**, then try **Search → On this device**. You can combine a topic, a seed show and an unfinished filter.
 
 <p align="center">
@@ -69,7 +69,7 @@ See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcr
 
 [Relate 1.6.0](https://github.com/relatedb/relate/releases/tag/v1.6.0) runs inside the app. [LibraryStore](BetterPodcasts/Model/LibraryStore.swift) opens `BetterPodcasts.rl` in Application Support. The same graph connects the discussion, publisher data and listening history, so a query can follow a recommendation to an episode in your own queue.
 
-[![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credits and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
+[![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credited people and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
 
 **From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. The dashed relationships require episode-specific evidence. The December snapshot has no verified episode links, so episode details point to the show’s source. The three circles below the divider are records the app reads by property.
 
@@ -98,7 +98,7 @@ The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts 
 | Save, queue and resume | [FeedClient](BetterPodcasts/Services/FeedClient.swift) hashes the show ID with the publisher GUID or audio URL. [LibraryStore](BetterPodcasts/Model/LibraryStore.swift) binds Swift values through typed Cypher interpolation and commits related edits in one `db.write`. The `queue` playlist uses `CONTAINS.ordinal`. Progress belongs to the episode and the player retains the current ID and speed. |
 | Explore topics and guests | [Topic queries](BetterPodcasts/Model/Topics.swift) prefer an episode’s reviewed category and fall back to the show’s category. [Guest queries](BetterPodcasts/Model/GuestCredits.swift) follow `FEATURES` to a person with an explicit credit and stable identity across followed shows. |
 | Search offline | [Full-text indexes](BetterPodcasts/Model/SearchRepository.swift) cover shows, episode titles and notes, searchable passages and approved mention text. This snapshot contains no comment excerpts. [IndexJob](BetterPodcasts/Model/IndexJob.swift) records a stage and cursor so interrupted work can resume. |
-| Evaluate semantic search | The [Debug experiment](BetterPodcasts/Model/HybridSearch.swift) combines keyword, graph and vector rankings. [EnglishVector](BetterPodcasts/Model/EmbeddingIndex.swift) matches a passage by ID and uses a 512-dimensional cosine index. The default player uses keyword and graph results. See the [device comparison](Docs/RankingEvaluation.md). |
+| Evaluate semantic search | The [Debug experiment](BetterPodcasts/Model/HybridSearch.swift) combines keyword, graph and vector rankings. [EnglishVector](BetterPodcasts/Model/EmbeddingIndex.swift) stores a vector keyed by passage ID or by `topic:<id>` for a reviewed topic. Relate searches a 512-dimensional cosine index. The default player uses keyword and graph results. See the [device comparison](Docs/RankingEvaluation.md). |
 
 Relate also reads the repository’s [Markdown decision vault](Docs/adr-vault.md) from the command line. The vault stays outside the app and contains no listener data.
 
