@@ -1,15 +1,41 @@
 # Ask HN episode review · December 15, 2026
 
-**Detached candidate for D1, D2 and L1.** No new show or episode row has
-maintainer approval. The [December 14 approval](../2026-12-14/Review.md)
-and [Release checksums](../../CatalogRelease.sha256) still apply to the
-existing resources. This directory stays outside the app targets.
+## Catalog approval · December 15, 2026
+
+The repository maintainer responded directly to the distribution request
+for the [exact packet at 52ea22c](https://github.com/johnymontana/better-podcasts/blob/52ea22c98231d6be3f41d1a2062cd774cbc8da0c/Data/Discussion/2026-12-15/Candidate.md#L52-L76)
+on December 15, 2026. “I approve the exact catalog packet for distribution”
+covers the five [Release checksums](../../CatalogRelease.sha256) in Better
+Podcasts. The [proposal](Candidate.md) preserves the pre-approval review.
+
+- **D1 and L1.** Keep the 318 shows and 897 ordinary listings. Use the
+  independently written labels for 12 overlaps and 80 additions. Distribute
+  the 977 listings with their public HTTPS routes, publication dates when
+  known and durations. Retain the four editorial exclusions.
+- **D2.** Distribute the reviewed classifications, item and contributor
+  numbers, episode references, labels and possible-match explanations.
+  The decision covers all 580 proposed show spans and 105 episode rows.
+  The 97 held show spans and 75 held episode clues stay excluded. Six
+  source-only references omit episode IDs, enclosures and durations.
+- **Exclusions.** Withhold HN text and usernames, publisher episode titles
+  and prose, artwork, transcripts, audio, private captures, withheld URLs
+  and listener data. Keep audit files and previews out of the app.
+  Changed bytes need fresh approval. Playback, device checks and permission
+  to ship the app remain separate.
+
+Two offline builds from the final ledgers and a third build with the
+approved [manifest](manifest.json) SHA-256
+`d6887135d817f1af6125a03c59996b06aa18459105fde5e152fe297dd0a280ef`
+matched the proposal byte for byte, including the [audit exclusions](exceptions.json).
+Only [seed.json](seed.json) from this directory enters the app. The
+[starter manifest](../../../StarterCatalog/StarterManifest.json) requires
+a separate approval by design. This record supplies it.
 
 ## One capture for both reviews
 
-The private archive for the approved revision was unavailable. The
-[original pin](../2026-12-14/revision.json) identifies 231,230 bytes with
-SHA-256 `b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09`.
+The December 14 archive was unavailable during intake. At release verification
+the recovered 231,230 bytes matched the [original pin](../2026-12-14/revision.json)
+and reproduced the original seed, manifest and exclusions byte for byte.
 A separate [capture](capture.json) of the
 [Algolia tree](https://hn.algolia.com/api/v1/items/50876124) on December 15 UTC
 yielded 261,326 bytes with SHA-256
@@ -39,9 +65,9 @@ The [show review](review.csv) retains 546 supported and 60 held spans from
 the earlier inventory. The 14 old episode markers remain held on the show
 side. Six previously unclassified replies now supply direct show context
 for nested replies. The new positions add 28 supported and 37 held spans.
-The result is 580 candidates and 97 exclusions across 355 positions. All
-318 original active show mappings still resolve. In a hypothetical preview,
-551 post/show pairs across 312 positions would include 273 positive, 98
+The result is 580 approved spans and 97 exclusions across 355 positions. All
+318 original active show mappings still resolve. The 551 post/show pairs
+across 312 positions include 273 positive, 98
 neutral, 34 critical and 146 unclear. Only independent show assessments
 supply those stances. Episode approval cannot change them.
 
@@ -80,24 +106,25 @@ held leads, 50 with matches and nine with both. Its span and row counts
 can be reconciled against the two ledgers by item ID. A lead is a distinct
 item and span. Several target rows may share it.
 
-- **165 leads in 113 positions.** Of these, 90 support 105 candidate rows.
+- **165 leads in 113 positions.** Of these, 90 support 105 approved rows.
   The 75 remaining leads have individual exclusion reasons. The ledger
   identifies 36 series, 19 unsupported clues, eight ambiguous shows, eight
   outside-catalog references, two withdrawn sources, one roundup and one
   recurring segment. A held row may record a parent that lacks a usable
   show link. It contributes no evidence.
-- **101 proposed post/target associations.** Repeated evidence in 50880168,
+- **101 approved post/target associations.** Repeated evidence in 50880168,
   50884491 and 50886120 collapses to the earliest span per target. Three
   targets each have two posts, including the CoRecursive discussion in
   50888460 and its reply 50889024.
 - **98 distinct targets in 39 shows.** The 92 listed IDs overlap 12 ordinary
-  entries. Adding the other 80 would bring the starter from 897 to 977
-  listings. Six targets are source-only. Actual release associations
-  remain zero for this revision.
+  entries. Adding the other 80 brings the starter from 897 to 977
+  listings. Six targets are source-only. The 101 associations come
+  from 59 distinct items. Only the 53 confirmed listed associations
+  qualify for verified episode links.
 
 | Unit | Confirmed, listed | Confirmed, unavailable | Possible, listed | Possible, unavailable |
 | --- | ---: | ---: | ---: | ---: |
-| Candidate rows | 57 | 3 | 42 | 3 |
+| Approved rows | 57 | 3 | 42 | 3 |
 | Post/target pairs | 53 | 3 | 42 | 3 |
 | Distinct targets | 50 | 3 | 42 | 3 |
 
@@ -114,7 +141,7 @@ The same caution applies to both Berghain parts in 50884907. In 50884466
 the guest recommends a [Shift Key episode](https://podcasts.apple.com/us/podcast/id1728932037?i=1000802445665)
 during an unidentified Volts program. The parent names both shows.
 
-Fifteen added positions contain leads. Five supply candidate matches,
+Fifteen added positions contain leads. Five supply reviewed matches,
 including the prediction-market reply 50889666. Both shows in the parent
 of 50897006 released on December 14. The
 [earlier program’s publisher](https://www.backendbanter.fm/) points listeners
@@ -140,7 +167,7 @@ that each additional route passes the [starter checks](../../../scripts/starter-
 and editorial exclusions. Labels are independently written. No audio was
 fetched and playback was not tested.
 
-The [frozen facts](episode-facts.jsonl) contain one record per candidate
+The [frozen facts](episode-facts.jsonl) contain one record per reviewed
 target under [ADR-0032](../../../Docs/adr/0032-mentioned-episode-listings.md).
 The SHA-256 in each fact identifies the captured XML for its catalog feed.
 Public episode links come from publisher pages or show-specific Apple
@@ -188,7 +215,9 @@ PY
 If a digest differs, stop. A fresh request can produce different bytes
 even for the same number of posts. A new capture requires a separate
 revision and review. Reuse the frozen extracts offline for both builds
-and compare all output bytes. A hypothetical preview may include the
-candidate rows solely to prepare a detached review packet. Preserve the
-input ledgers. Obtain fresh maintainer approval for the exact resources
-and manifests before updating any distribution status or release pin.
+and compare all output bytes using the [detached procedure](../README.md#detached-rebuild-and-approval).
+Use the frozen facts as pinned. Re-extraction from XML verified all 92
+listed IDs and their metadata. Compare by show and publisher because the
+facts are sorted by show and episode ID. Five source-only dates come from
+the separate publisher review and cannot be recovered by the feed extractor.
+Keep the reviewed dates and omit all six media routes.

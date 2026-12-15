@@ -8,6 +8,18 @@ Discover → Acquired → Hacker News → Shows mentioned in the
 [ADR-0002](../../Docs/adr/0002-discussion-catalog.md)
 still governs catalog eligibility.
 
+## December 15, 2026
+
+The [maintainer approval](2026-12-15/Review.md#catalog-approval--december-15-2026)
+covers the [current pair](../CatalogRelease.sha256). The [discussion](2026-12-15/manifest.json)
+has 518 positions, 401 contributors and 551 reviewed show links. Only 273
+positive show links count toward recommendations. The [episode review](2026-12-15/episode-review.csv)
+adds 56 confirmed and 45 possible associations across 59 items. Of 98
+distinct targets, 92 have [starter listings](../../StarterCatalog/README.md)
+and six are source-only. Item [50877348](https://news.ycombinator.com/item?id=50877348)
+identifies Acquired’s Visa episode. The Mongol series remains unresolved.
+The app omits usernames and original discussion text.
+
 ## December 14, 2026
 
 The [input pins](2026-12-14/revision.json) match the exact 231,230-byte
@@ -15,7 +27,7 @@ The [input pins](2026-12-14/revision.json) match the exact 231,230-byte
 `b64b5aaaadd8b2df713934d7b0ba89e4f317c4211b2d7f2be5d282643e5b8c09`.
 The original [story](https://news.ycombinator.com/item?id=50876124), 454 comment
 positions and 357 distinct authors including the poster are accounted for.
-There was no second capture. All 455 items had authors and text at capture.
+All 455 items had authors and text at capture.
 
 | Maintainer handoff | Result |
 |---|---|
@@ -26,7 +38,10 @@ There was no second capture. All 455 items had authors and text at capture.
 | [Manifest](2026-12-14/manifest.json) and [seed](2026-12-14/seed.json) | 518 links across 284 posts. 261 positive, 85 neutral, 30 critical and 142 unclear after grouping. No usernames, excerpts or episode references. |
 
 The [December 15 approval](2026-12-14/Review.md#catalog-approval--december-15-2026)
-covers this revision. The original archive is pinned. Only positive links by
+covers this earlier revision. The [archived pins](2026-12-14/CatalogRelease.sha256)
+record its original paths. The offline tests regenerate its starter from
+the retained frozen extract before comparing both manifests and seeds.
+Only positive links by
 distinct contributors qualify for shared recommendations.
 
 **D2 checks.** [50876509](https://news.ycombinator.com/item?id=50876509)
@@ -55,7 +70,7 @@ python3 -B scripts/discussion/build.py "$fixture/tree.json" "$fixture" .build/hn
 diff -r "$fixture/expected" .build/hn-fixture
 ```
 
-With the temporary audited archive available, set `ARCHIVE` to its local path.
+For the December 14 regression, set `ARCHIVE` to the original private archive.
 The builder checks every input hash before writing. Compare only generated files.
 
 ```sh
@@ -78,7 +93,7 @@ done
 
    ```sh
    python3 -B scripts/discussion/capture.py "$ARCHIVE" \
-     --previous Data/Discussion/2026-12-14/seed.json
+     --previous Data/Discussion/2026-12-15/seed.json
    ```
 
 2. Prepare a fresh `review.csv` in a new revision directory. Inspect the archived
@@ -123,8 +138,8 @@ purge retired evidence and derived search data when integrating it in the app.
 
 [ADR-0031](../../Docs/adr/0031-reviewed-episode-evidence.md) covers D2 source
 review. [ADR-0032](../../Docs/adr/0032-mentioned-episode-listings.md) covers
-D1 browsing and L1 queuing. The December approval remains limited to the
-original files. With no episode ledger, the original build stays byte-identical.
+D1 browsing and L1 queuing. Each approval covers only the exact files
+in that review. With no episode ledger, the original build stays byte-identical.
 
 Set `ARCHIVE` to the private HN tree, `REV` to a new review directory,
 `RAW` to a private feed capture directory and `OUT` to a fresh staging

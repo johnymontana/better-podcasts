@@ -229,7 +229,8 @@ duplicate posts and ties at the ten-show limit.
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
    With the [December release data](../Data/Discussion/README.md), Acquired
    and Hardcore History have two shared contributors. Expect items 50876509
-   and 50877348, no text and no episode-specific links.
+   and 50877348 without comment text. The reply at 50877348 links to
+   Acquired’s Visa episode. The Mongol series has no individual link.
 
 ## Reviewed topics
 

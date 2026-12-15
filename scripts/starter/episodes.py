@@ -97,6 +97,7 @@ def read_facts(data, rows, shows):
             held, _ = EDITORIAL_HOLDS.get((show, day, digest), (set(), None))
             require(row["episodeID"] == listing["id"] and listing["id"] not in held,
                     "Mismatched or withheld episode")
+            listing.update(showID=show, title=row["label"], summary="")
         else:
             require(set(listing) <= {"published"}, "Unavailable episode has a listing")
             publication_date(listing)

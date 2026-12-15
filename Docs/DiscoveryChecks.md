@@ -81,10 +81,11 @@ are needed.
 ## Measured keyword search
 
 The current Debug timing test uses 318 catalog shows and the
-[897-listing starter catalog](../StarterCatalog/StarterManifest.json).
-The [discussion snapshot](../Data/Discussion/2026-12-14/manifest.json)
-has 455 positions and 518 approved mentions without excerpts. CI records
-this pair as `starter-2026-12-14-897` and `discussion-2026-12-14-455-518-v3`.
+[977-listing starter catalog](../StarterCatalog/StarterManifest.json).
+The [discussion snapshot](../Data/Discussion/2026-12-15/manifest.json)
+has 518 positions, 551 approved show mentions and 101 episode associations
+without excerpts. CI records this pair as `starter-2026-12-15-977` and
+`discussion-2026-12-15-518-551-101-v4`.
 
 ### Before the catalog review
 
@@ -124,6 +125,6 @@ sample counts, p95, variance and redacted evidence for each run.
   Reduce Motion, repeat the journey after relaunch. Check focus order, spoken
   snippets, parent and reply navigation, endorsement labels, supporter count and
   Back. On iPad check portrait, landscape and a narrow window. Repeat with the
-  [approved catalog](../Data/Discussion/2026-12-14/Review.md). Confirm two
+  [approved catalog](../Data/Discussion/2026-12-15/Review.md). Confirm two
   contributors for Acquired and Hardcore History. The shipped thread has
   no comment text. Check snippets separately with the excerpt fixtures.

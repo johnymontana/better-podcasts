@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "captured": "2026-12-14",
+  "captured": "2026-12-15",
   "catalogSHA256": "91c046eddd117ab9ca487cece2fe34299e96ca11cfd7991b27ffc59f0dad10ed",
   "frozenSHA256": "a630a1eb90f55e9d27ea3258468c7189284f08e3bd430c3409c4210f6a9cc95f",
-  "outputSHA256": "dee49b85c6cd79cdefbe7dee790ab35c8c8bb8e6b093167a263436c3380efff1",
-  "bytes": 309786,
-  "listings": 897,
+  "outputSHA256": "b022ef95cc099786414e0fbecd62f100614bb8a9657c0a994037fef8f27e6df0",
+  "bytes": 335348,
+  "listings": 977,
   "shows": 318,
   "missing": [
     "1793783665",
@@ -27,7 +27,7 @@
     "1335814741",
     "1502782720"
   ],
-  "distribution": "Approved 2026-12-15. Generated labels and public listing metadata only. No publisher text, images or audio.",
+  "distribution": "Separate maintainer approval required. Listing metadata only. No audio.",
   "sources": [
     {
       "captured": "2026-12-14",
@@ -90,7 +90,7 @@
       "feed": "https://feeds.transistor.fm/acquired",
       "sha256": "5498f08a8eadf98b131e413cf35927e27a0984d2c59f61bb2569e8cb1ab6fed3",
       "showID": "1050462261",
-      "count": 3,
+      "count": 4,
       "commentID": 50876509
     },
     {
@@ -106,7 +106,7 @@
       "feed": "https://feeds.megaphone.fm/FSMI7575968096",
       "sha256": "24a4cd921f3ea6ed8e17b84c9726508943e01699b69558c1c75ffd83f5d6f902",
       "showID": "990149481",
-      "count": 3,
+      "count": 4,
       "commentID": 50876551
     },
     {
@@ -269,7 +269,7 @@
       "feed": "https://apple.dwarkesh-podcast.workers.dev/feed.rss",
       "sha256": "bd70786137237056e45500e40e34900ef0f5dac03c6426ea9b5a6ba2f6dde2e8",
       "showID": "1516093381",
-      "count": 3,
+      "count": 6,
       "commentID": 50883217
     },
     {
@@ -363,7 +363,7 @@
       "feed": "https://rss.amperwave.net/v2/feed/audacynetwork/search-engine",
       "sha256": "584e5c60a434506dee119de2c36b0be1ec0322342a33bf76747b5d3352f81612",
       "showID": "1614253637",
-      "count": 3,
+      "count": 18,
       "commentID": 50876890
     },
     {
@@ -405,7 +405,7 @@
       "feed": "https://feeds.megaphone.fm/GLT4787413333",
       "sha256": "7104657713087d0d10841fe45f39d4889bbc64f36570ac359f590f89ad48ea64",
       "showID": "1537788786",
-      "count": 3,
+      "count": 4,
       "commentID": 50876918
     },
     {
@@ -438,7 +438,7 @@
       "feed": "https://lexfridman.com/feed/podcast/",
       "sha256": "89a8c908ed081d2040d77c265c81bda2c8088ebb9be6217f53511a5beac9c8c1",
       "showID": "1434243584",
-      "count": 3,
+      "count": 18,
       "commentID": 50877239
     },
     {
@@ -446,7 +446,7 @@
       "feed": "https://feeds.simplecast.com/Y8lFbOT4",
       "sha256": "025aab4ad291bf61e9eaf87c600b6a82718dc78c0117a78d910a6c0adfb6ca86",
       "showID": "354668519",
-      "count": 3,
+      "count": 4,
       "commentID": 50881402
     },
     {
@@ -526,7 +526,7 @@
       "feed": "https://rss.buzzsprout.com/2617061.rss",
       "sha256": "2ac8e4ccd5fa3259e1bba7bda1c3cd96f8128bda39ccf340aee69f2c4d48d630",
       "showID": "1759333374",
-      "count": 3,
+      "count": 4,
       "commentID": 50877071
     },
     {
@@ -558,7 +558,7 @@
       "feed": "https://audioboom.com/channels/5093219.rss",
       "sha256": "cd0fd3c6b98e8900d966a424e7ace605a6ecf59b5db8826281db95ecee468e0a",
       "showID": "1135137367",
-      "count": 3,
+      "count": 4,
       "commentID": 50877173
     },
     {
@@ -646,7 +646,7 @@
       "feed": "https://feeds.simplecast.com/wgl4xEgL",
       "sha256": "3c49cf793a36cc96be1b1f532de4944099ff4a7024b450fb467007adb09da43d",
       "showID": "135066958",
-      "count": 3,
+      "count": 4,
       "commentID": 50877250
     },
     {
@@ -678,7 +678,7 @@
       "feed": "https://feeds.acast.com/public/shows/68b1d0ea993d10acb9c3fe4f",
       "sha256": "877e5c7507a49460634b4e05093afa62c322083fd14f5b1ad8855d58f37766d2",
       "showID": "1685093486",
-      "count": 3,
+      "count": 8,
       "commentID": 50879515
     },
     {
@@ -758,7 +758,7 @@
       "feed": "https://rss.libsyn.com/shows/94577/destinations/480596.xml",
       "sha256": "705cb32a2736ab90d4463c03be8c1ac57909b70f46c6260f1b4f92673b7c855a",
       "showID": "733163012",
-      "count": 3,
+      "count": 5,
       "commentID": 50880248
     },
     {
@@ -782,7 +782,7 @@
       "feed": "https://feed.podbean.com/tractionmediaproductions/feed.xml",
       "sha256": "25aa118bfa0aeefba29badf0f531c77d4c5c38ff96f96556de8eb25bb21c6433",
       "showID": "1631699827",
-      "count": 3,
+      "count": 4,
       "commentID": 50882607
     },
     {
@@ -846,7 +846,7 @@
       "feed": "https://feeds.transistor.fm/oxide-and-friends",
       "sha256": "278821e5e23fda810e8a3290324102dcd1f53ebac8130a4ec6342adbb5a6baf7",
       "showID": "1625932222",
-      "count": 3,
+      "count": 7,
       "commentID": 50879700
     },
     {
@@ -870,7 +870,7 @@
       "feed": "https://podcast.darknetdiaries.com",
       "sha256": "bee19c004b90bfd20aa9e2919dbd576b57c3bac5508416f3d522e9cbc1034c4e",
       "showID": "1296350485",
-      "count": 3,
+      "count": 5,
       "commentID": 50879713
     },
     {
@@ -926,7 +926,7 @@
       "feed": "https://feeds.redcircle.com/b6f505a9-f29d-4915-9e94-85182953a0ba",
       "sha256": "14b7263bc62583b1ca446c4a580138f92fbe5075bed9cddfc290a8c140892ad5",
       "showID": "1497785843",
-      "count": 3,
+      "count": 6,
       "commentID": 50879817
     },
     {
@@ -966,7 +966,7 @@
       "feed": "https://feeds.podcastmirror.com/bound-by-oath",
       "sha256": "71217b6ea1bab17dba49428df998fe661d81d44230dd17217e331e5fbf5372d8",
       "showID": "1445199346",
-      "count": 3,
+      "count": 4,
       "commentID": 50884064
     },
     {
@@ -1014,7 +1014,7 @@
       "feed": "https://feeds.simplecast.com/L9810DOa",
       "sha256": "351b315052df3cf106bd1fb06bba64a304bfc42ac966034079a8c8f29d790962",
       "showID": "1528917129",
-      "count": 3,
+      "count": 6,
       "commentID": 50879991
     },
     {
@@ -1102,7 +1102,7 @@
       "feed": "https://feeds.megaphone.fm/not-so-quiet-on-the-western-front",
       "sha256": "6f6a9485f46305ef3b267f0bbec149a8764fbede911afa7e4ef632f6dabca96e",
       "showID": "1716885995",
-      "count": 3,
+      "count": 4,
       "commentID": 50880168
     },
     {
@@ -1234,7 +1234,7 @@
       "feed": "https://subtextpodcast.com/feed/podcast/",
       "sha256": "b436750936ded2c25ceb95bc25b1ea007fc34b411aac8ccefbc7681b008d44e7",
       "showID": "1526882382",
-      "count": 3,
+      "count": 5,
       "commentID": 50886802
     },
     {
@@ -1266,7 +1266,7 @@
       "feed": "https://rss.libsyn.com/shows/127327/destinations/763774.xml",
       "sha256": "02519343399791dfaa80a42309004eedaaad6c859c9cd3882abaee546c944e45",
       "showID": "1426530582",
-      "count": 3,
+      "count": 6,
       "commentID": 50880543
     },
     {
@@ -1418,7 +1418,7 @@
       "feed": "https://api.substack.com/feed/podcast/193024.rss",
       "sha256": "59b70328514efd13cd813ac059f61e5e7cb03e177887c086df6ee6859ed1a2a3",
       "showID": "1548554104",
-      "count": 3,
+      "count": 6,
       "commentID": 50880996
     },
     {
@@ -1426,7 +1426,7 @@
       "feed": "https://feeds.acast.com/public/shows/shift-key",
       "sha256": "fc80cc480dc7ef3dfeb1b69e5d398198c4e661333e2ad2b070a0390f833973fa",
       "showID": "1728932037",
-      "count": 3,
+      "count": 4,
       "commentID": 50884124
     },
     {
@@ -1434,7 +1434,7 @@
       "feed": "https://api.substack.com/feed/podcast/458709.rss",
       "sha256": "c5be564767c5d30ca7e057b5a6453bddfd8bd8e5ceca7dde845a33cb1da8d0e0",
       "showID": "1769051199",
-      "count": 3,
+      "count": 4,
       "commentID": 50881251
     },
     {
@@ -1458,7 +1458,7 @@
       "feed": "https://podcast.firewallsdontstopdragons.com/feed/podcast/",
       "sha256": "8c8a20b3cd032f4c255eb50a81c3f8cab1927a0c751b615c9c7cf984e15f6713",
       "showID": "1213366517",
-      "count": 3,
+      "count": 4,
       "commentID": 50881308
     },
     {
@@ -1758,7 +1758,7 @@
       "feed": "https://rss.libsyn.com/shows/112428/destinations/628353.xml",
       "sha256": "f5b5685f5be3bda698b1820926fbfdcc7ab44cbeec01ae8615f1257d056d45b9",
       "showID": "1330329512",
-      "count": 3,
+      "count": 5,
       "commentID": 50883483
     },
     {
@@ -1864,7 +1864,7 @@
       "feed": "https://podcasts.files.bbci.co.uk/b006qykl.rss",
       "sha256": "23e5ecfe1a48435758b4b8f00d864f0437ec3db66d7bdec976207e5a85a690fd",
       "showID": "73330895",
-      "count": 3,
+      "count": 6,
       "commentID": 50884248
     },
     {
@@ -1912,7 +1912,7 @@
       "feed": "https://rss.libsyn.com/shows/177941/destinations/1206722.xml",
       "sha256": "ee713b80b564b4a99aa7b7ef511755f96893699a33b8fea5054ea4a62f25abd8",
       "showID": "1459202600",
-      "count": 3,
+      "count": 4,
       "commentID": 50884816
     },
     {
@@ -2256,7 +2256,7 @@
       "feed": "https://feeds.fountain.fm/UZSKQcrOnhqYS1JopxGg",
       "sha256": "cedf047b41b463bcd6e77608203ce2b7ff202d805cf821e554ac3dfcee8a0ab3",
       "showID": "1482455669",
-      "count": 3,
+      "count": 4,
       "commentID": 50887422
     },
     {
@@ -2620,5 +2620,9 @@
       "count": 3,
       "commentID": 50880121
     }
-  ]
+  ],
+  "generatorVersion": 2,
+  "addedListings": 80,
+  "episodeReviewSHA256": "a3aca2e3f963cc971d14e91c525b8116bb32c0f5b9d15c8f56d82fa8bb4d9c68",
+  "episodeFactsSHA256": "70b531fe76338e4eef7f2ab335c768e5bd8f3f9a8b0779b6325d39d6d8fadec8"
 }

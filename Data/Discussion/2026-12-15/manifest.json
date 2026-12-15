@@ -1,0 +1,40 @@
+{
+  "addedListings": 80,
+  "byCertainty": {
+    "confirmed": 56,
+    "possible": 45
+  },
+  "catalogSHA256": "91c046eddd117ab9ca487cece2fe34299e96ca11cfd7991b27ffc59f0dad10ed",
+  "catalogShows": 318,
+  "commentPositions": 517,
+  "distinctAuthors": 401,
+  "episodeFactsSHA256": "70b531fe76338e4eef7f2ab335c768e5bd8f3f9a8b0779b6325d39d6d8fadec8",
+  "episodeReviewSHA256": "a3aca2e3f963cc971d14e91c525b8116bb32c0f5b9d15c8f56d82fa8bb4d9c68",
+  "episodeSpans": 165,
+  "frozenSHA256": "a630a1eb90f55e9d27ea3258468c7189284f08e3bd430c3409c4210f6a9cc95f",
+  "generatorVersion": 2,
+  "outputs": {
+    "StarterCatalog.json": "b022ef95cc099786414e0fbecd62f100614bb8a9657c0a994037fef8f27e6df0",
+    "StarterManifest.json": "2cc3539f5f4d2029cb33b2e25dfb7f223ad5194e9d65479cb8f15c7a2e693d41",
+    "exceptions.json": "33f57e4594c42711e955ec085565ad0dc29adbac48af006f09e657d524c3c004",
+    "seed.json": "224725979f5caccc4c3ee6883d22e1fce1ad82a9f376a8cf4c9b087cf1898261"
+  },
+  "parserVersion": 2,
+  "rawTextsReleased": 0,
+  "releasedAssociations": 101,
+  "releasedMentions": 551,
+  "reviewSHA256": "7f1b84695037223f68cea376d53239b53980df6169d1de915e62207ec701fe16",
+  "reviewSpans": {
+    "approved": 580,
+    "quarantine": 97
+  },
+  "revision": "98ed5d07149a1f8107fb098123677fe3a6bdb93b78d17704ad2290d467abb9f3",
+  "snapshotDate": "2026-12-15",
+  "sourceSHA256": "756522f014028330a24463b91d510e9f9651fc2d809f3aa2c325350750884a05",
+  "starterSHA256": "b022ef95cc099786414e0fbecd62f100614bb8a9657c0a994037fef8f27e6df0",
+  "states": {
+    "present": 518
+  },
+  "story": 50876124,
+  "uniqueTargets": 98
+}
