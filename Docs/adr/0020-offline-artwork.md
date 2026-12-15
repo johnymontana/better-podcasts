@@ -3,7 +3,7 @@ type: adr
 area: offline
 date: 2026-12-14
 name: 0020-offline-artwork
-status: proposed
+status: accepted
 tags:
   - downloads
   - offline

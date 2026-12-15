@@ -3,7 +3,7 @@ type: adr
 area: playback
 date: 2026-12-14
 name: 0018-player-controls
-status: proposed
+status: accepted
 tags:
   - playback
   - queue

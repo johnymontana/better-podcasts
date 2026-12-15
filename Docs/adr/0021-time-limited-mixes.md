@@ -3,7 +3,7 @@ type: adr
 area: library
 date: 2026-12-14
 name: 0021-time-limited-mixes
-status: proposed
+status: accepted
 tags:
   - downloads
   - offline

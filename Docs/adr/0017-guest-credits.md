@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0017-guest-credits
-status: proposed
+status: accepted
 tags:
   - feeds
   - identity

@@ -13,7 +13,7 @@ listings locally. A separate test seed keeps simulator fixtures isolated.
 covers the exact starter catalog and manifest in both Debug and Release.
 [Release builds](../project.yml) check the [approved digests](../Data/CatalogRelease.sha256)
 and exclude test resources.
-See [the proposed decision](../Docs/adr/0005-starter-catalog.md) and
+See [the starter catalog decision](../Docs/adr/0005-starter-catalog.md) and
 [the catalog rule](../Docs/adr/0002-discussion-catalog.md).
 
 ## Review inventory

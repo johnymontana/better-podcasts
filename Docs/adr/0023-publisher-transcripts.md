@@ -3,7 +3,7 @@ type: adr
 area: offline
 date: 2026-12-14
 name: 0023-publisher-transcripts
-status: proposed
+status: accepted
 tags:
   - downloads
   - feeds

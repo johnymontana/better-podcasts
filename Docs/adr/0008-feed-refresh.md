@@ -3,7 +3,7 @@ type: adr
 area: library
 date: 2026-12-14
 name: 0008-feed-refresh
-status: proposed
+status: accepted
 tags:
   - feeds
   - offline

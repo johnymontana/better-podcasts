@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0022-local-embeddings
-status: proposed
+status: accepted
 tags:
   - embeddings
   - offline

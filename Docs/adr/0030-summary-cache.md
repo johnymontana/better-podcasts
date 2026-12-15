@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0030-summary-cache
-status: proposed
+status: accepted
 tags:
   - offline
   - privacy

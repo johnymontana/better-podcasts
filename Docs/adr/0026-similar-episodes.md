@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0026-similar-episodes
-status: proposed
+status: accepted
 tags:
   - hacker-news
   - offline

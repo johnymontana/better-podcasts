@@ -3,7 +3,7 @@ type: adr
 area: catalog
 date: 2026-12-14
 name: 0005-starter-catalog
-status: proposed
+status: accepted
 tags:
   - offline
   - rss

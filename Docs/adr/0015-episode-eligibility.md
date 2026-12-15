@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0015-episode-eligibility
-status: proposed
+status: accepted
 tags:
   - downloads
   - hacker-news

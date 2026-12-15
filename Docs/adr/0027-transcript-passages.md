@@ -3,7 +3,7 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0027-transcript-passages
-status: proposed
+status: accepted
 tags:
   - offline
   - playback

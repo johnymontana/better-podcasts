@@ -3,7 +3,7 @@ type: adr
 area: playback
 date: 2026-12-14
 name: 0013-confirmed-playback
-status: proposed
+status: accepted
 tags:
   - offline
   - persistence

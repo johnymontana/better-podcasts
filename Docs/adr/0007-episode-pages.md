@@ -3,7 +3,7 @@ type: adr
 area: library
 date: 2026-12-14
 name: 0007-episode-pages
-status: proposed
+status: accepted
 tags:
   - offline
   - persistence

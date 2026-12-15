@@ -3,7 +3,7 @@ type: adr
 area: offline
 date: 2026-12-14
 name: 0006-media-manifest
-status: proposed
+status: accepted
 tags:
   - downloads
   - persistence
