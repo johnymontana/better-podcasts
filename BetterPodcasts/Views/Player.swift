@@ -182,7 +182,7 @@ struct PlayerView: View {
 
     private var speed: some View {
         Menu {
-            Picker("Playback speed", selection: Binding(get: { player.rate }, set: player.setRate)) {
+            Picker("Playback speed", selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
                 ForEach(Playback.rates, id: \.self) { speed in Text(speed.formatted() + "×").tag(speed) }
             }
         } label: {
