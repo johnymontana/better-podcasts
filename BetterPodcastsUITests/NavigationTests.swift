@@ -278,10 +278,11 @@ private extension XCTestCase {
     }
 
     func waitForOfflineProgress(_ app: XCUIApplication, ready: Int, total: Int) {
-        let progress = app.progressIndicators["Available offline"].firstMatch
-        let value = NSPredicate(format: "value == %@", "\(ready) of \(total) ready")
-        let changed = expectation(for: value, evaluatedWith: progress)
-        wait(for: [changed], timeout: 8)
+        // Match the value on each redraw. A hosted accessibility snapshot can take seven seconds.
+        let expected = "\(ready) of \(total) ready"
+        let progress = app.progressIndicators.matching(identifier: "Available offline")
+            .matching(NSPredicate(format: "value == %@", expected)).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 30), "Expected Available offline to show \(expected)")
     }
 
     func checkMixDuration(_ app: XCUIApplication, minutes: Int) {
