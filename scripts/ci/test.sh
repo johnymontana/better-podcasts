@@ -112,6 +112,15 @@ fi
       xcrun xcresulttool get test-results summary --path "$bundle" |
         jq -r '.testFailures[]? | if (.failureText | contains("Publisher ")) then
           "Publisher unavailable or source changed" else "Investigate test or player failure" end'
+      # Diagnostic only. Never emit the live assertion, publisher data or runner path.
+      if [[ $status != 0 ]]; then
+        xcrun xcresulttool get test-results test-details --path "$bundle" \
+          --test-id 'NavigationTests/testAddLiveEpisodeToPlaylist()' 2>/dev/null |
+          jq -c 'select(.testResult == "Failed") |
+            [.. | objects | .sourceLocation? | objects |
+              select(.filePath | endswith("/NavigationTests.swift")) | .lineNumber | numbers] |
+            unique | select(length > 0) | {navigationFailureLines: .}' 2>/dev/null || true
+      fi
     fi
     xcrun xcresulttool get test-results tests --path "$bundle" |
       jq -r '.. | objects | select(.nodeType == "Test Case" and .result != "Passed") |

@@ -9,10 +9,11 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
 | Projects and ADRs | XcodeGen regeneration of both projects and validation of the [decision graph](adr-vault.md). |
 
-The isolated suite runs serially and took over 40 minutes in a local simulator.
-Allow 80 minutes for the test step and 90 minutes for its job so a timeout
-still leaves time to report the failure. The design suite gets 25 minutes
-within a 30-minute job.
+The [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
+took 72 minutes 54 seconds. Allow 100 minutes for the test step to accommodate
+runner variation and 110 minutes for the job to leave time for failure reports.
+The design suite gets 25 minutes within a 30-minute job. Individual test limits
+are unchanged.
 
 The two schemes run independently, including on changes to the mock. The mock uses fixtures
 for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
@@ -659,7 +660,12 @@ transcript text, listening history or personal identifiers in logs or captures.
 
 Run **Actions → Live publishers → Run workflow** on the revision to check.
 The [manual job](../.github/workflows/live.yml) runs the two opt-in tests with
-muted playback and a 15-minute limit. It has no push or pull request trigger.
+muted playback and a 20-minute limit. One [hosted run](https://github.com/johnymontana/better-podcasts/actions/runs/49441395834/job/152191464534)
+used 14 minutes 55 seconds of the former 15-minute budget. The extra time
+allows for simulator startup and reporting. When the playlist test fails,
+`navigationFailureLines` lists the available line numbers in `NavigationTests.swift`.
+The diagnostic omits paths and assertion text and cannot change the test result.
+The workflow has no push or pull request trigger.
 Keep **Publisher download and playback** outside branch protection. When switching
 required checks, replace the former network-dependent UI check with **BetterPodcasts
 (isolated)**.
