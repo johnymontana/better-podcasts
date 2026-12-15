@@ -324,6 +324,7 @@ class GDSRun(Record):
 class Cost(Record):
     """Known token charges and separate outstanding reservations across attempts."""
     attempts: PositiveInt
+    prompt_attempts: dict[Digest, PositiveInt]
     unknown_usage: NonNegativeInt
     input_tokens: NonNegativeInt
     output_tokens: NonNegativeInt

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from decimal import Decimal
 from importlib.metadata import version
@@ -40,6 +41,34 @@ Classify this author's stance per target as positive for endorsement, critical
 for criticism, neutral for a plain reference or unclear when uncertain. Praise
 of an episode implies no show endorsement. Return an empty mentions list when
 the post itself contains no references."""
+
+RETRY_PROMPT = PROMPT + """
+
+A previous extraction failed source validation. Extract every reference again.
+For this attempt set EVERY url field to null. The reader recovers links from
+the original spans. For a link reference, quote its exact visible label in text.
+Check that each quote is a short, literal substring of text, case-sensitive,
+including punctuation. Put inferred names and expansions only in hypotheses.
+If a reply refers back to a title, quote the reply's words and record the
+ancestor ID as context. Never quote the ancestor, before or a hidden URL.
+Use occurrence 0 unless that exact same quote appeared earlier in text.
+Combine competing hypotheses for the same quote, occurrence and kind."""
+
+SOURCE_PROMPT = RETRY_PROMPT + """
+
+The first data message is for context only. The FINAL data message contains
+the sole source for quotes. For each reference use a short, literal substring
+of that final text. If the source says "listen to abc", quote "abc" even if
+its title is "ABC". Never correct spelling, capitalization, or punctuation.
+An ancestor title that the reply omits belongs only in a hypothesis. Quote
+the pronoun or other referring expression in the reply. If nothing in the
+final text refers to that target, it belongs to another post or window."""
+
+SPELLING_PROMPT = SOURCE_PROMPT + """
+
+Use the words array as a spelling guide. Copy a single distinctive word from
+each reference as its quote. Match the exact capital letters from the array.
+Put longer titles in hypotheses, not quotes. Select the correct occurrence."""
 
 CHUNK = 1400
 OVERLAP = 200
@@ -147,10 +176,13 @@ def read_cost(run_dir: Path, budget: Budget) -> Cost:
     """Reconcile the whole ledger, including unsuccessful and interrupted attempts."""
     path = run_dir / "extract" / "attempts.sqlite"
     inputs = outputs = unknown = attempts = 0
+    prompt_attempts = Counter()
     reserved = Decimal(0)
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        for usage, usd, bound in db.execute("SELECT usage, usd, input_bound FROM attempts"):
+        rows = db.execute("SELECT usage, usd, input_bound, versions FROM attempts")
+        for usage, usd, bound, versions in rows:
             attempts += 1
+            prompt_attempts[json.loads(versions)["prompt_digest"]] += 1
             tokens = json.loads(usage) if usage else {}
             i, o = tokens.get("request_tokens") or 0, tokens.get("response_tokens") or 0
             if i > 0 and o > 0 and tokens.get("total_tokens") == i + o:
@@ -166,7 +198,8 @@ def read_cost(run_dir: Path, budget: Budget) -> Cost:
     measured = _cost(budget, inputs, outputs)
     if measured + reserved > budget.max_usd:
         raise ValueError("Run budget exceeded")
-    return Cost(attempts=attempts, unknown_usage=unknown, input_tokens=inputs, output_tokens=outputs,
+    return Cost(attempts=attempts, prompt_attempts=dict(prompt_attempts),
+                unknown_usage=unknown, input_tokens=inputs, output_tokens=outputs,
                 measured_usd=measured, reserved_usd=reserved)
 
 
@@ -199,7 +232,7 @@ class ExtractMentions(Component):
                 )
             """)
 
-    def _prepare_attempt(self, key: str, input_bound: int) -> int:
+    def _prepare_attempt(self, key: str, versions: str, input_bound: int) -> int:
         reserved = _cost(self.budget, input_bound, MAX_OUTPUT)
         # Serialize the check and debit. A crash or unknown usage keeps the full debit.
         with self.db:
@@ -217,29 +250,45 @@ class ExtractMentions(Component):
             row = self.db.execute("""
                 INSERT INTO attempts (cache_key, versions, budget, input_bound, usd, status)
                 VALUES (?, ?, ?, ?, ?, 'reserved')
-            """, (key, self.versions, self.budget.model_dump_json(), input_bound, str(reserved)))
+            """, (key, versions, self.budget.model_dump_json(), input_bound, str(reserved)))
             return row.lastrowid
 
     async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
         data = _json(window)
-        key = _digest(_json([self.versions, data]))
-        cached = self.db.execute("""
-            SELECT response FROM attempts WHERE cache_key = ? AND status = 'ok'
-            ORDER BY id DESC LIMIT 1
-        """, (key,)).fetchone()
-        if cached:
-            return _ground(cached[0], window, offset)
+        # A resume can clarify a rejected span without invalidating successful
+        # windows. Only one request is sent per window in any invocation.
+        versions = self.versions
+        for prompt in (PROMPT, RETRY_PROMPT, SOURCE_PROMPT, SPELLING_PROMPT):
+            if prompt != PROMPT:
+                versions = _json(json.loads(versions) | {"prompt_digest": _digest(prompt),
+                                                          "retry_of": PROMPT_DIGEST})
+            key = _digest(_json([versions, data]))
+            cached = self.db.execute("""
+                SELECT status, response FROM attempts WHERE cache_key = ?
+                AND status IN ('ok', 'unsupported_link', 'unsupported_span',
+                               'unsupported_context', 'duplicate_mention')
+                ORDER BY status = 'ok' DESC, id DESC LIMIT 1
+            """, (key,)).fetchone()
+            if not cached:
+                break
+            if cached[0] == "ok":
+                return _ground(cached[1], window, offset)
         if self.replay:
             raise _Failure("cache_miss")
 
-        messages = [LLMMessage(role="system", content=PROMPT), LLMMessage(role="user", content=data)]
+        messages = [LLMMessage(role="system", content=prompt), LLMMessage(role="user", content=data)]
+        if prompt in (SOURCE_PROMPT, SPELLING_PROMPT):
+            source = {"text": window["text"]}
+            if prompt == SPELLING_PROMPT:
+                source["words"] = window["text"].split()
+            messages.append(LLMMessage(role="user", content=_json(source)))
         # Upper bound byte-level tokens by UTF-8 bytes, including the structured
         # response schema, plus room for chat framing. Guard pathological link lists.
         input_bound = len(_json([messages, Answer.model_json_schema()]).encode()) + 1024
         if input_bound > 65536:
             raise _Failure("input_too_large")
 
-        attempt = self._prepare_attempt(key, input_bound)
+        attempt = self._prepare_attempt(key, versions, input_bound)
         try:
             raw = await self.llm.ainvoke(messages, response_format=Answer,
                                          max_completion_tokens=MAX_OUTPUT, store=False)

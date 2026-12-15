@@ -161,6 +161,40 @@ async def test_reject_unsupported_or_malformed(single, provider, tmp_path, bad, 
     assert replay.error == "cache_miss" and provider.await_count == 1
 
 
+async def test_retry_grounding_on_resume_keeps_original_evidence(single, provider, tmp_path):
+    single.items[0].text = "Echo here"
+    single.items[0].links = [Link(start=5, end=9, url="https://fixture.invalid/echo")]
+    bad = reference()
+    bad["hypotheses"][0]["url"] = single.items[0].links[0].url  # Wrong span.
+    provider.side_effect = [
+        response(bad), response(reference("ECHO")), response(reference("echo")), response(reference()),
+    ]
+    for code in ("unsupported_link", "unsupported_span", "unsupported_span"):
+        result, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
+        assert result.error == code
+    good = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
+    assert good[0].mentions[0].quote == "Echo"
+    assert payload(provider, 0) == payload(provider, 1) == payload(provider, 2)
+    records = attempts(tmp_path)
+    assert len({row["cache_key"] for row in records}) == 4
+    separated = provider.await_args_list[2].kwargs["messages"][-1]
+    assert json.loads(separated["content"]) == {"text": single.items[0].text}
+    spelled = provider.await_args_list[3].kwargs["messages"][-1]
+    assert json.loads(spelled["content"])["words"] == ["Echo", "here"]
+    assert [row["status"] for row in records] == [
+        "unsupported_link", "unsupported_span", "unsupported_span", "ok"
+    ]
+    prompts = [call.kwargs["messages"][0]["content"] for call in provider.await_args_list]
+    assert len(set(prompts)) == 4
+    for row, prompt in zip(records, prompts):
+        assert json.loads(row["versions"])["prompt_digest"] == stage._digest(prompt)
+    cost = stage.read_cost(tmp_path, BUDGET)
+    assert cost.measured_usd == Decimal("0.00104")
+    assert cost.prompt_attempts == {stage._digest(prompt): 1 for prompt in prompts}
+    assert await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True) == good
+    assert provider.await_count == 4
+
+
 async def test_parent_is_never_a_reply_span(capture, provider, tmp_path):
     capture.items = capture.items[:2]
     capture.items[0].text = "I recommend Echo"
