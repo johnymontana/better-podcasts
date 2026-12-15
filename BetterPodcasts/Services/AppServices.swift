@@ -22,6 +22,7 @@ struct AppServices: Sendable {
     var fixtures: FixtureServices?
     var artworkResponse: (@Sendable () async throws -> Data)?
     var retractPair = false
+    var episodeFixture: String?
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -36,18 +37,27 @@ struct AppServices: Sendable {
             downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
-            policy = NetworkPolicy(suite: sessionID)
             let live = environment["BP_TEST_MODE"] == "live"
+            let discussion = environment["BP_TEST_DISCUSSION"]
+            if !live, environment["BP_TEST_MODE"] != "baseline", discussion == "episodes" || discussion == "withdrawal" {
+                episodeFixture = discussion == "withdrawal" ? "FixtureWithdrawal" : "FixtureEpisode"
+                // Exercise a fresh offline launch and remember later changes across relaunches.
+                let defaults = UserDefaults(suiteName: sessionID)
+                if defaults?.object(forKey: "offlineMode") == nil { defaults?.set(true, forKey: "offlineMode") }
+            }
+            policy = NetworkPolicy(suite: sessionID)
             localModel = FixtureModel(behavior: environment["BP_TEST_MODEL"])
             if !live, environment["BP_TEST_SPEECH"] == "missing" { speech = FixtureSpeech(missing: true) }
             fixtures = live ? nil : FixtureServices(
+                isEpisodeReview: episodeFixture != nil,
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
-            let discussion = environment["BP_TEST_DISCUSSION"]
-            if !live, discussion == "pair" || discussion == "retracted" {
+            if episodeFixture != nil {
+                catalogName = "FixtureEpisodeCatalog"
+            } else if !live, discussion == "pair" || discussion == "retracted" {
                 catalogName = "FixturePairCatalog"
                 retractPair = discussion == "retracted"
             } else {

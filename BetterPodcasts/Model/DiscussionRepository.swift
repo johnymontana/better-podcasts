@@ -10,9 +10,45 @@ struct DiscussionRepository: Sendable {
     // excerpts at publication, before older revisions are purged.
     @MainActor @Observable
     final class Publication {
-        private(set) var revision: String?
+        private(set) var current: Revision?
+        var revision: String? { current?.discussion }
+        @ObservationIgnored private var generation = 0
         nonisolated init() {}
-        func publish(_ revision: String?) { self.revision = revision }
+
+        func reload(from db: Database) async throws {
+            generation += 1
+            let request = generation
+            // Once the writer commits, cancellation of its caller must not
+            // suppress invalidation of a withdrawn review.
+            let snapshot = try await Task { try await db.read { try Revision(in: $0) } }.value
+            if request == generation { current = snapshot }
+        }
+    }
+
+    struct Revision: Equatable, Sendable {
+        let catalog: String
+        let starter: String?
+        let feed: String?
+        let discussion: String?
+        fileprivate let coupled: Bool
+
+        init(in tx: Transaction) throws {
+            guard let row = try tx.run("""
+                MATCH (s:Player)
+                RETURN s.catalog AS catalog, s.seed AS starter, s.feedRevision AS feed,
+                       s.discussion AS discussion, s.discussionStarter AS expectedStarter,
+                       s.discussionCatalog AS expectedCatalog LIMIT 1
+                """).first else { throw CocoaError(.fileReadCorruptFile) }
+            catalog = try row.get("catalog")
+            starter = try row.get("starter")
+            feed = try row.get("feed")
+            let expectedStarter: String? = try row.get("expectedStarter")
+            let expectedCatalog: String? = try row.get("expectedCatalog")
+            coupled = expectedStarter != nil || expectedCatalog != nil
+            guard !coupled || (expectedStarter != nil && expectedStarter == starter && expectedCatalog == catalog)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            discussion = try row.get("discussion")
+        }
     }
 
     struct Post: Codable, Identifiable, Sendable {
@@ -98,11 +134,14 @@ struct DiscussionRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
-            let name = switch services.catalogName {
+            var name = switch services.catalogName {
             case "Catalog": "seed"
             case "FixturePairCatalog": "FixturePairDiscussion"
             default: "FixtureDiscussion"
             }
+            #if DEBUG
+            if let fixture = services.episodeFixture { name = fixture + "Discussion" }
+            #endif
             guard let url = Bundle.main.url(forResource: name, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             var seed = try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
@@ -281,7 +320,7 @@ struct DiscussionRepository: Sendable {
             }
             return end == total
         }
-        if published { await store.discussionPublication.publish(revision) }
+        if published { try await store.discussionPublication.reload(from: store.db) }
         return published
     }
 
@@ -393,37 +432,139 @@ struct DiscussionRepository: Sendable {
         }
     }
 
-    struct Source: Sendable {
+    struct Source: Identifiable, Sendable {
         let id: Int
+        let created: Int?
         let context: String?
-        let isEpisode: Bool
+        // nil is the show's source, unrelated to a particular episode.
+        let certainty: EpisodeMention.Certainty?
+        let explanation: String?
+        var isEpisode: Bool { certainty == .confirmed }
+        fileprivate let preorder: Int
+        fileprivate let start: Int
+    }
+
+    struct MentionedEpisode: Identifiable, Sendable {
+        struct ID: Hashable, Sendable {
+            let show: String
+            let target: String // exact episode ID, or publisher reference for an unavailable listing
+        }
+
+        let id: ID
+        let episode: Episode?
+        let title: String
+        let published: Date?
+        fileprivate(set) var sources: [Source]
+        var primary: Source { sources.first(where: \.isEpisode) ?? sources[0] }
+        var certainty: EpisodeMention.Certainty { primary.isEpisode ? .confirmed : .possible }
+    }
+
+    struct Cursor: Equatable, Sendable {
+        fileprivate let revision: Revision
+        fileprivate let offset: Int
+    }
+
+    struct MentionPage: Sendable {
+        let revision: Revision
+        let items: [MentionedEpisode]
+        let next: Cursor?
+    }
+
+    func mentionedEpisodes(after: Cursor? = nil, limit: Int = 30) async throws -> MentionPage {
+        try await store.db.read { tx in
+            let revision = try Revision(in: tx)
+            if let after, after.revision != revision { throw EpisodeRepository.ExpiredCursor() }
+            guard revision.discussion != nil else { throw CocoaError(.fileNoSuchFile) }
+            let items = try Self.associations(in: tx, revision: revision)
+            let start = after?.offset ?? 0
+            let end = min(items.count, start + min(100, max(1, limit)))
+            let next = end < items.count ? Cursor(revision: revision, offset: end) : nil
+            return MentionPage(revision: revision, items: Array(items[start..<end]), next: next)
+        }
+    }
+
+    // Read only reviewed edges, never the full feed. Group the complete review
+    // before slicing: a later confirmed source can move an earlier possible hit.
+    private static func associations(in tx: Transaction, revision: Revision, post: Int? = nil,
+                                     show: String? = nil, episodeID: String? = nil) throws -> [MentionedEpisode] {
+        let link: Statement = revision.coupled ? "m:EPISODE_MENTION" : "m:REFERS_TO {verified: true}"
+        let active: Statement = try """
+            n.revision = s.discussion AND n.state = 'present' AND p.catalog = s.catalog
+              AND (\(post) IS NULL OR n.id = \(post))
+            """
+        let source: Statement = """
+            OPTIONAL MATCH (n)-[c:MENTIONS]->(p)
+            RETURN n.id AS post, n.created AS created, n.preorder AS preorder, c.context AS context,
+                   p.id AS show, m,
+            """
+        var rows = Array(try tx.run("""
+            MATCH (s:Player), (n:Post)-[\(link)]->(e:Episode)<-[:PUBLISHED]-(p:Podcast)
+            WHERE \(active) AND e.showID = p.id AND \(EpisodeRepository.isReadable)
+              AND (\(show) IS NULL OR p.id = \(show)) AND (\(episodeID) IS NULL OR e.id = \(episodeID))
+            \(source) \(EpisodeRepository.metadata) AS entry
+            """))
+        if revision.coupled, episodeID == nil {
+            rows += try tx.run("""
+                MATCH (s:Player), (n:Post)-[m:EPISODE_MENTION]->(p:Podcast)
+                WHERE \(active) AND m.listing = 'unavailable' AND m.show = p.id
+                \(source) null AS entry
+                """)
+        }
+        var groups: [MentionedEpisode.ID: MentionedEpisode] = [:]
+        for row in rows {
+            try Task.checkCancellation()
+            let item = revision.coupled ? try row.decode(EpisodeMention.self, column: "m") : nil
+            let episode = item?.listing == .unavailable ? nil : try row.decode(Episode.self, column: "entry")
+            guard let key = episode?.id ?? item?.publisher, let title = episode?.title ?? item?.label
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let id = try MentionedEpisode.ID(show: row.get("show"), target: key)
+            let post: Int = try row.get("post")
+            let source = try Source(id: post, created: row.get("created"), context: row.get("context"),
+                                    certainty: item?.certainty ?? .confirmed, explanation: item?.explanation,
+                                    preorder: row.get("preorder") ?? post, start: item?.start ?? 0)
+            let published = episode?.published ?? item?.published.map(Date.init(timeIntervalSince1970:))
+            groups[id, default: MentionedEpisode(id: id, episode: episode, title: title,
+                published: published, sources: [])].sources.append(source)
+        }
+        for id in groups.keys {
+            groups[id]?.sources.sort { ($0.preorder, $0.start, $0.id) < ($1.preorder, $1.start, $1.id) }
+        }
+        return groups.values.sorted { lhs, rhs in
+            if post == nil, lhs.certainty != rhs.certainty { return lhs.certainty == .confirmed }
+            let a = lhs.primary, b = rhs.primary
+            return (a.preorder, a.start, lhs.id.target, lhs.id.show) < (b.preorder, b.start, rhs.id.target, rhs.id.show)
+        }
+    }
+
+    func sources(show: Podcast, episodeID: String? = nil) async throws -> [Source] {
+        try await store.db.read { tx in
+            let revision = try Revision(in: tx)
+            if let episodeID, let match = try Self.associations(in: tx, revision: revision,
+                                                               show: show.id, episodeID: episodeID).first {
+                return match.sources
+            }
+            let row = try tx.run("""
+                MATCH (s:Player), (p:Podcast {id: \(show.id)}) WHERE p.catalog = s.catalog
+                OPTIONAL MATCH (n:Post)-[m:MENTIONS]->(p)
+                WHERE n.revision = s.discussion AND n.id = p.commentID
+                RETURN p.commentID AS id, n.created AS created, m.context AS context LIMIT 1
+                """).first
+            return [try Source(id: row?.get("id") ?? show.commentID, created: row?.get("created"),
+                               context: row?.get("context"), certainty: nil, explanation: nil,
+                               preorder: 0, start: 0)]
+        }
     }
 
     func source(show: Podcast, episodeID: String? = nil) async throws -> Source {
-        try await store.db.read { tx in
-            if let episodeID, let row = try tx.run("""
-                MATCH (s:Player), (n:Post)-[:REFERS_TO {verified: true}]->(e:Episode {id: \(episodeID)})
-                    <-[:PUBLISHED]-(p:Podcast {id: \(show.id)})
-                WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                  AND \(EpisodeRepository.isReadable)
-                OPTIONAL MATCH (n)-[m:MENTIONS]->(p)
-                RETURN n.id AS id, m.context AS context ORDER BY n.id LIMIT 1
-                """).first {
-                return try Source(id: row.get("id"), context: row.get("context"), isEpisode: true)
-            }
-            let row = try tx.run("""
-                MATCH (s:Player), (n:Post {id: \(show.commentID)})-[m:MENTIONS]->(p:Podcast {id: \(show.id)})
-                WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                RETURN m.context AS context LIMIT 1
-                """).first
-            return try Source(id: show.commentID, context: row?.get("context"), isEpisode: false)
-        }
+        let results = try await sources(show: show, episodeID: episodeID)
+        return results.first(where: \.isEpisode) ?? results[0]
     }
 
     struct Thread: Sendable {
         let post: Post
         let mentions: [Mention]
-        let episodes: [Episode]
+        let associations: [MentionedEpisode]
+        var episodes: [Episode] { associations.filter { $0.certainty == .confirmed }.compactMap(\.episode) }
     }
 
     func thread(id: Int) async throws -> Thread? {
@@ -431,16 +572,11 @@ struct DiscussionRepository: Sendable {
             guard let row = try tx.run("""
                 MATCH (s:Player), (n:Post {id: \(id)}) WHERE n.revision = s.discussion RETURN n LIMIT 1
                 """).first else { return nil }
+            let revision = try Revision(in: tx)
             let mentions = try tx.run("""
                 MATCH (s:Player), (n:Post {id: \(id)})-[m:MENTIONS]->(p:Podcast)
                 WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                RETURN m ORDER BY m.start, p.id LIMIT 100
-                """)
-            let episodes = try tx.run("""
-                MATCH (s:Player), (n:Post {id: \(id)})-[:REFERS_TO {verified:true}]->(e:Episode)<-[:PUBLISHED]-(p:Podcast)
-                WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                  AND \(EpisodeRepository.isReadable)
-                RETURN \(EpisodeRepository.metadata) AS entry ORDER BY e.id LIMIT 100
+                RETURN m ORDER BY m.start, p.id
                 """)
             let active = try mentions.map { try $0.decode(Mention.self, column: "m") }
             var post = try row.decode(Post.self, column: "n")
@@ -449,7 +585,7 @@ struct DiscussionRepository: Sendable {
             let contexts = active.compactMap(\.context)
             post.context = contexts.isEmpty ? nil : contexts.joined(separator: "\n\n")
             return try Thread(post: post, mentions: active,
-                              episodes: episodes.map { try $0.decode(Episode.self, column: "entry") })
+                              associations: Self.associations(in: tx, revision: revision, post: id))
         }
     }
 

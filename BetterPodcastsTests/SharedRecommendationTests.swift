@@ -42,6 +42,35 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
         ])
     }
 
+    func testOnlyANewReviewPromotesAnEpisodeAndNeverChangesSupporters() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let catalog = try catalog(pair)
+        _ = try await store.load(catalog: catalog)
+        let repo = DiscussionRepository(store: store)
+        let original = try await review()
+        try await repo.importSeed(original)
+        let ranked = try await repo.recommendations(for: show)
+        XCTAssertEqual(ranked.first?.supporters.map(\.id), [2, 3])
+        let item = episode("guest")
+        let starter = try seed([item], addedListings: 1)
+        for possible in [true, false] {
+            var replacement = try reviewSeed(possible ? "possible" : "confirmed", catalog: catalog, starter: starter,
+                                              entries: [reviewed(item, possible: possible)])
+            replacement.posts = original.posts
+            replacement.mentions = original.mentions
+            try await repo.importSeed(replacement, starter: starter)
+            let promoted = try await repo.mentionedEpisodes()
+            XCTAssertEqual(promoted.items.map(\.certainty), [possible ? .possible : .confirmed])
+            let edges = try await counts(store)
+            XCTAssertEqual(edges["VERIFIED_FOR"] ?? 0, possible ? 0 : 1)
+            XCTAssertEqual(edges["REFERS_TO"] ?? 0, possible ? 0 : 1)
+            let same = try await repo.recommendations(for: show)
+            XCTAssertEqual(same, ranked)
+            let sources = try await repo.answerSources(show: show, post: 12, term: "guest")
+            XCTAssertFalse(sources.contains { $0.post?.id == 12 })
+        }
+    }
+
     func testIndependentEvidenceAndWithdrawalAcrossReopen() async throws {
         let url = try temporaryStore()
         let original = try await review()
