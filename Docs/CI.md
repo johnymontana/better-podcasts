@@ -16,6 +16,8 @@ disconnected operation through the [production release checks](Delivery.md#phase
 The isolated check also requires the [offline flight test and its forbidden
 request control](FlightTest.md#pull-request-smoke-test). Keep the [physical
 run sheet](FlightTest.md#physical-run-sheet) open for independent release review.
+Every isolated player run must also pass the [answer safety corpus, transcript
+request control and strict fallback journey](AnswerEvaluation.md#pull-request-checks).
 
 The [launch and playback baselines](Baselines.md) cover local Discover, upgrade
 and playback during import. The weekly workflow keeps redacted timings for
@@ -266,8 +268,8 @@ mode. Device traffic still needs independent measurement.
 The Debug test library uses an injected model even on capable devices.
 In [fixture mode](#isolated-player-tests), use `BP_TEST_MODEL=delayed` for
 a held selection, `refused` for a refusal, `interrupted` for an interrupted
-answer or `disabled` for Apple Intelligence off. Omitting it simulates
-ineligible hardware. Keep the library UUID across launches. Compare the
+answer, `missing` for unavailable assets or `disabled` for Apple Intelligence
+off. Omitting it simulates ineligible hardware. Keep the library UUID across launches. Compare the
 [Postcard reference](../DesignSpike/Previews/search.png) on phone and tablet.
 Production keeps topic chips and shows readiness alongside a shared switch.
 The question opens local matches first. **Ask on this device** requires a
@@ -277,6 +279,8 @@ excerpts. Only the synthetic fixture exercises a reviewed post in simulator CI.
 ### Device run for #34
 
 **Pending** for [#34](https://github.com/johnymontana/better-podcasts/issues/34).
+Use the [answer evaluation worksheet](AnswerEvaluation.md#physical-release-comparison)
+to combine this check with listening requests, citations, generation limits and the flight test.
 Use a clean device library with no test environment variables for the real
 adapter. Include iOS 17, an eligible iOS 26+ phone and an iOS 27 phone with
 its installed model. For generation on eligible hardware, use a build with

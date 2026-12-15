@@ -77,7 +77,7 @@ final class FixtureServices: Sendable {
     }
 
     func transcript(from url: URL) throws -> Data {
-        starts.withLock { $0[.transcript, default: 0] += 1 }
+        try record(.transcript)
         if ProcessInfo.processInfo.environment["BP_TEST_TRANSCRIPT"] == "fail-once", dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }

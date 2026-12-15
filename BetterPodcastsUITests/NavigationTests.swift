@@ -258,6 +258,12 @@ private extension XCTestCase {
         XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
     }
 
+    func checkMixDuration(_ app: XCUIApplication, minutes: Int) {
+        let time = app.progressIndicators["Listening time"].firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue((time.value as? String)?.hasSuffix("of \(minutes) minutes") == true)
+    }
+
     func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
         app.buttons["Library"].firstMatch.tap()
         app.buttons["Playlists"].tap()
@@ -1849,9 +1855,7 @@ final class MixJourneyTests: XCTestCase {
         func build() {
             tap(app.buttons["Build a mix"], in: app)
             XCTAssertTrue(app.navigationBars["Build a mix"].waitForExistence(timeout: 5))
-            let time = app.progressIndicators["Listening time"].firstMatch
-            XCTAssertTrue(time.waitForExistence(timeout: 8))
-            XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+            checkMixDuration(app, minutes: 90)
             // At accessibility sizes the first lazy episode is below the sheet.
             if !app.staticTexts["Local episode 3"].exists {
                 capture("Large text controls")
@@ -1927,12 +1931,10 @@ final class IntentPreviewTests: XCTestCase {
         capture("Search mix suggestion")
         tap(suggestion, in: app)
         let preview = app.buttons["Preview mix"]
-        let time = app.progressIndicators["Listening time"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
         capture("Review listening filters")
         tap(preview, in: app)
-        XCTAssertTrue(time.waitForExistence(timeout: 10))
-        XCTAssertTrue((time.value as? String)?.hasSuffix("of 90 minutes") == true)
+        checkMixDuration(app, minutes: 90)
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
         app.swipeDown()
@@ -1942,8 +1944,7 @@ final class IntentPreviewTests: XCTestCase {
         app.buttons["Business"].tap()
         capture("Edited duration and topic")
         tap(preview, in: app)
-        XCTAssertTrue(time.waitForExistence(timeout: 10))
-        XCTAssertTrue((time.value as? String)?.hasSuffix("of 45 minutes") == true)
+        checkMixDuration(app, minutes: 45)
         capture("Reviewed search mix")
         tap(app.buttons["Save as playlist"], in: app)
         let alert = app.alerts.firstMatch
@@ -2179,5 +2180,56 @@ final class CitationJourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Two navigation tones mark the harbor entrance."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Open player"].exists)
         capture("Episode notes · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+    }
+}
+
+@MainActor
+final class AnswerFallbackTests: XCTestCase {
+    func testStrictFlightWithAnswersOffAndMissingAssets() {
+        let app = localQueue(downloadAll: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FEED"] = "normal"
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_MODEL"] = "missing"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
+        app.buttons["Settings"].tap()
+        checkOfflineMode(app, on: true)
+        let preference = app.switches["On-device answers"].firstMatch
+        XCTAssertEqual(preference.value as? String, "0")
+        app.buttons["Done"].tap()
+
+        app.buttons["Search"].firstMatch.tap()
+        tap(app.buttons["Why do people like Acquired?"], in: app)
+        let source = app.buttons["Read discussion"]
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        tapSwitch(preference)
+        XCTAssertTrue(app.staticTexts["The local model isn’t ready. Check Apple Intelligence in Settings and try again later."]
+            .waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        tap(source, in: app)
+        XCTAssertTrue(app.buttons["reply.50877348"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.swipeDown()
+        tap(app.buttons["Clear search"], in: app)
+        tap(app.buttons["Build a 90-minute mix"], in: app)
+        tap(app.buttons["Preview mix"], in: app)
+        checkMixDuration(app, minutes: 90)
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
+
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
+        let rows = (1...3).map { app.buttons["Play Local episode \($0)"] }
+        for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 8)) }
+        XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)
+        XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        rows[0].tap()
+        XCTAssertTrue(app.buttons["Open player"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["Mini player play or pause"].label, "Pause")
     }
 }

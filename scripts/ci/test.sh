@@ -23,6 +23,7 @@ elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) 
   fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
   unset TEST_RUNNER_BP_TEST_MODEL BP_TEST_MODEL TEST_RUNNER_BP_EVALUATE_EMBEDDINGS BP_EVALUATE_EMBEDDINGS
+  unset TEST_RUNNER_BP_EVALUATE_SPEECH BP_EVALUATE_SPEECH TEST_RUNNER_BP_TEST_SPEECH BP_TEST_SPEECH
   if [[ $lane == isolated ]]; then unset TEST_RUNNER_BP_RANKING_MATRIX BP_RANKING_MATRIX; fi
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
@@ -63,6 +64,9 @@ fi
 if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
     jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
+      index("AnswerSafetyTests/testAnswerCorpusV1()") != null and
+      index("AnswerSafetyTests/testStrictGuardRejectsEvenKnownPublisherText()") != null and
+      index("AnswerFallbackTests/testStrictFlightWithAnswersOffAndMissingAssets()") != null and
       any(startswith("GenerationBudgetTests/testReopenRevalidateAndInvalidateEveryRevision")) and
       any(startswith("GenerationBudgetTests/testEvictionByBytesAndPressure")) and
       any(startswith("GenerationBudgetTests/testClearPreservesAudioPositionAndPlaylists")) and
@@ -95,7 +99,7 @@ if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
       any(startswith("EmbeddingIndexTests/testMissingLocaleAndInvalidVectorsKeepOfflineKeywordAndGraph")) and
       index("FixtureIsolationTests/testFlightGuardRejectsFixtureRequest()") != null and
       index("FlightTests/testPreparedPlaylistAcrossStrictRelaunches()") != null' >/dev/null ||
-    { echo "Missing passing generation budget, citation, transcript recovery, guest, speech, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
+    { echo "Missing passing answer safety, fallback, generation budget, citation, transcript recovery, guest, speech, intent, local model, answer settings, similarity, hybrid search, embedding, flight or forbidden request test" >&2; status=1; }
 fi
 
 # Keep counts and test identifiers. Leave assertion contents and app output out of the log.
