@@ -1,0 +1,82 @@
+# How the resolver checks publisher evidence
+
+[Stage interfaces](STAGES.md) · [Resolver](hn_podcast_graph/resolve.py) · [Synthetic examples](tests/test_resolve.py)
+
+A candidate describes what an HN author might mean. A publisher check
+establishes what the publisher lists. The original hypothesis, confidence,
+reason, alternatives and stance stay in the extraction.
+
+## Discovery and identity
+
+Use a link on the span, or a hypothesis URL only when that URL appears in
+the captured post or an attributed ancestor. Read one advertised RSS
+alternate from a supplied page. Search the US Apple podcast directory by
+show title, or look up an explicit Apple podcast ID. Check up to five
+results. A title search requires equal normalized titles, ignoring case,
+spacing and punctuation. Directory rank alone never selects a show.
+
+An RSS channel must have a title and an audio enclosure. Inspect enclosure
+metadata only. A publisher page with explicit PodcastSeries metadata and
+a same-site series URL can establish a show without a usable feed. Prefer
+an Apple collection ID corroborated by publisher metadata, then an RSS
+podcast:guid, then the final feed or canonical publisher page URL. Reconcile
+aliases sharing a feed before assigning fallback IDs. Keep competing shows
+provisional unless a supplied link identifies one. A second matching
+directory entry can indicate ambiguity even if its feed is missing.
+
+Consider only installments with a matching RSS link or normalized title.
+A linked item takes priority over a title match. For short archives, use
+a linked publisher episode page with PodcastEpisode and matching series
+metadata, or audio, an Open Graph title, a matching Apple podcast ID and
+a site linked by the feed. Scope the GUID or canonical episode URL to the
+show. Leave competing identities provisional under the mention ID and
+hypothesis index. A short feed cannot establish that a missing episode
+never existed. Series mentions stay at show level outside both analyses.
+
+## Which associations count
+
+Both sets require a single publisher-backed identity for the selected
+hypothesis. The cutoffs below are analysis choices. Scores have no
+probability calibration.
+
+- **Headline** requires a sole hypothesis scoring at least 0.90, plus
+  either an identifying link on the span, the publisher title in the
+  quote, or an initialism whose expansion occurs in an attributed ancestor.
+- **Broader** includes those matches and the unique highest-scored
+  hypothesis when it scores at least 0.65 and leads any runner-up by
+  at least 0.15. It can include an indirect description of a verified
+  entity. At most one interpretation per mention counts.
+- **Corrections** override association selection. A selected, verified
+  hypothesis qualifies for both sets. Other alternatives remain visible
+  as rejected. Selecting an unsupported target cannot supply evidence,
+  establish episode parentage or promote a series. A null selection
+  excludes the mention.
+
+No correction is required. Pass a list of `Correction` records to
+`resolve`. Each needs a capture-specific `mention_id`, zero-based
+`hypothesis_index` or null, and a nonempty `reason`. The optional
+`stance` is an override for analysis. The original stance stays intact.
+Use the same run directory. Its `resolve/revision.json` binds the saved
+choices to the capture, normalization and complete ordered extraction.
+Changes to the extraction require a new run. Duplicate or foreign choices
+and out-of-range indexes fail validation. Omit corrections to restore
+saved choices, or pass an empty list to clear them. Explicit overrides
+during replay stay in memory.
+
+## Frozen observations
+
+Requests run serially over public HTTPS. Directory requests are spaced
+at least 3.2 seconds apart. Each URL allows one retry for transient
+failures. A Retry-After beyond 30 seconds defers further checks on that
+host and records a failure. Limit each lookup to three redirects, an
+8-second socket timeout, a 25-second body deadline and 8 MiB of metadata.
+Ignore audio destinations and never follow enclosure URLs.
+
+Each observed URL has one private `resolve/<SHA-256 of URL>.json.gz`
+record. It contains the URL, retrieval time, HTTP status when available,
+redirect destination or error, and the base64-encoded metadata and
+SHA-256 digest when read. Feed snapshots can contain other items. Only
+matching evidence enters the graph. Missing, inconclusive and failed
+observations survive resume. With `replay=True` the resolver requires
+the frozen observations and checks their URLs and digests without DNS or
+network requests.
