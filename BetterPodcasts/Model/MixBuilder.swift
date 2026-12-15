@@ -6,7 +6,7 @@ struct MixBuilder {
         let duration: Double? // Measured from the verified local file.
     }
 
-    struct Item: Identifiable {
+    struct Item: Identifiable, Equatable {
         let episode: Episode
         let seconds: Double
         var id: String { episode.id }
@@ -16,13 +16,16 @@ struct MixBuilder {
     private(set) var seconds = 0.0
     private(set) var unknown = 0
     private(set) var tooLong = 0
+    private(set) var excluded = 0
     let budget: Double
     var unused: Double { budget - seconds }
 
     // Input rank resolves ties by episode ID. Give every show a turn before
     // revisiting repeat shows, preserving input order within each pass.
-    init(ranked: [Candidate], minutes: Int, library: Library, maxMinutes: Int? = nil) {
+    init(ranked: [Candidate], minutes: Int, library: Library, maxMinutes: Int? = nil,
+         excluding ids: Set<String> = []) {
         budget = Double(minutes) * 60
+        let itemLimit = min(budget, Double(maxMinutes ?? minutes) * 60)
         var seen = Set<String>()
         var shows = Set<String>()
         var deferred: [Item] = []
@@ -32,7 +35,8 @@ struct MixBuilder {
             guard let duration = candidate.duration,
                   let cost = SearchRepository.remainingSeconds(episode, in: library, verifiedDuration: duration)
             else { unknown += 1; continue }
-            if let maxMinutes, cost > Double(maxMinutes) * 60 { tooLong += 1; continue }
+            if cost > itemLimit { tooLong += 1; continue }
+            if ids.contains(episode.id) { excluded += 1; continue }
             let item = Item(episode: episode, seconds: cost)
             if shows.contains(episode.showID) {
                 deferred.append(item)
@@ -56,6 +60,7 @@ struct MixPreview {
     struct Request: Equatable {
         let minutes: Int
         let query: SearchRepository.Query
+        let excluded: Set<String>
         let library: Library
         let files: [String: VerifiedAudio]
         let seed: String?
@@ -64,16 +69,18 @@ struct MixPreview {
     }
 
     enum Destination { case playlist(String), queue }
+    enum EmptyReason { case noDownloads, finished, filtered, tooLong, unknown, excluded }
 
     let request: Request
     let mix: MixBuilder
+    let emptyReason: EmptyReason?
 }
 
 extension AppModel {
-    func mixRequest(minutes: Int, query: SearchRepository.Query) -> MixPreview.Request {
+    func mixRequest(minutes: Int, query: SearchRepository.Query, excluding ids: Set<String> = []) -> MixPreview.Request {
         var query = query
         query.localOnly = true
-        return .init(minutes: minutes, query: query, library: library,
+        return .init(minutes: minutes, query: query, excluded: ids, library: library,
                      files: downloads.manifest.compactMapValues { $0.state == .ready ? $0.audio : nil },
                      seed: snapshot?.id, feed: feedRevision, discussion: discussionRevision)
     }
@@ -94,17 +101,32 @@ extension AppModel {
         }
         try Task.checkCancellation()
         let mix = MixBuilder(ranked: candidates, minutes: request.minutes, library: request.library,
-                             maxMinutes: request.query.maxMinutes)
-        return MixPreview(request: request, mix: mix)
+                             maxMinutes: request.query.maxMinutes, excluding: request.excluded)
+        return MixPreview(request: request, mix: mix, emptyReason: emptyReason(for: mix, request: request))
+    }
+
+    private func emptyReason(for mix: MixBuilder, request: MixPreview.Request) -> MixPreview.EmptyReason? {
+        guard mix.items.isEmpty else { return nil }
+        if mix.excluded > 0 { return .excluded }
+        if mix.tooLong > 0 { return .tooLong }
+        if mix.unknown > 0 { return .unknown }
+        // Filters may have hidden every hit before search checked the files.
+        let audio = verifiedEpisodes
+        guard !audio.isEmpty else { return .noDownloads }
+        if request.query.unfinished, audio.allSatisfy({ request.library.records[$0.id]?.finished == true }) {
+            return .finished
+        }
+        return .filtered
     }
 
     // Compare with the snapshot captured when the listener opened the prompt.
     // Recheck stamps at the point of use, with no suspension before the edit.
-    func confirmMix(_ preview: MixPreview, into destination: MixPreview.Destination) -> Bool {
+    func confirmMix(_ preview: MixPreview, into destination: MixPreview.Destination,
+                    excluding excluded: Set<String> = []) -> Bool {
         let request = preview.request
         let items = preview.mix.items
         guard !items.isEmpty, !saveFailed, pendingStart == nil,
-              request == mixRequest(minutes: request.minutes, query: request.query),
+              request == mixRequest(minutes: request.minutes, query: request.query, excluding: excluded),
               items.allSatisfy({ library.records[$0.id] != nil && downloads.verifiedMedia(for: $0.episode) != nil })
         else { return false }
         let ids = items.map(\.id)

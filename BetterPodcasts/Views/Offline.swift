@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DownloadsView: View {
+    var isTabRoot = true
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var width
     @State private var choice: DownloadManifest.Pin?
@@ -81,7 +82,7 @@ struct DownloadsView: View {
             .padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity)
         }
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
         .onChange(of: app.library.playlists) {
             if case .playlist(let id) = choice, app.library.playlist(id) == nil { choice = nil }
         }

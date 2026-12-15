@@ -42,6 +42,24 @@ final class MixBuilderTests: XCTestCase {
         }
     }
 
+    func testExcludingBeforeFittingPromotesAnotherShowAndUndoRestoresOrder() {
+        let ranked = [candidate("a", 35), candidate("b", 30), candidate("c", 30, show: "other"),
+                      candidate("d", 25), candidate("over", 61, show: "third")]
+        func build(_ excluded: Set<String>) -> MixBuilder {
+            MixBuilder(ranked: ranked, minutes: 1, library: Library(), maxMinutes: 1, excluding: excluded)
+        }
+        let original = build([])
+        XCTAssertEqual(original.items.map(\.id), ["a", "d"])
+        let edited = build(["a"])
+        XCTAssertEqual(edited.items.map(\.id), ["b", "c"])
+        XCTAssertEqual(edited.seconds, 60)
+        XCTAssertEqual(edited.unused, 0)
+        let one = build(["a", "b", "d"])
+        XCTAssertEqual(one.items.map(\.id), ["c"])
+        XCTAssertEqual(one.unused, 30)
+        XCTAssertEqual(build([]).items.map(\.id), original.items.map(\.id))
+    }
+
     func testUnknownLengthsStaleTimingAndNoEligibleItems() {
         var library = Library()
         let stale = candidate("stale", 10).episode
@@ -77,6 +95,86 @@ final class MixBuilderTests: XCTestCase {
         app.setOffline(true)
         try await waitUntilOffline(app)
         return app
+    }
+
+    func testEmptyReasonsUseVerifiedFilesEvenWhenFiltersHideEveryHit() async throws {
+        let services = offlineServices()
+        let app = try await prepared(services)
+        let dispatched = services.fixtures?.dispatched
+        var query = SearchRepository.Query(unfinished: true)
+        func preview(excluding ids: Set<String> = []) async throws -> MixPreview {
+            try await app.previewMix(app.mixRequest(minutes: 1, query: query, excluding: ids))
+        }
+        let excluded = try await preview(excluding: ["a", "b"])
+        XCTAssertEqual(excluded.emptyReason, .excluded)
+        XCTAssertFalse(app.confirmMix(excluded, into: .queue))
+        app.library.rate = 0.25
+        let long = try await preview()
+        XCTAssertEqual(long.emptyReason, .tooLong)
+        app.library.rate = 1
+        app.library.records["a"]?.finished = true
+        let one = try await preview()
+        XCTAssertNil(one.emptyReason)
+        XCTAssertEqual(one.mix.items.map(\.id), ["b"])
+        query.topicIDs = ["business"]
+        let filtered = try await preview()
+        XCTAssertEqual(filtered.emptyReason, .filtered)
+        query.topicIDs = []
+        app.library.records["b"]?.finished = true
+        let finished = try await preview()
+        XCTAssertEqual(finished.emptyReason, .finished)
+        for id in ["a", "b"] {
+            let episode = try XCTUnwrap(app.library.records[id]?.episode)
+            try FileManager.default.removeItem(at: XCTUnwrap(app.downloads.localURL(for: episode)))
+        }
+        XCTAssertEqual(app.mixRequest(minutes: 1, query: query).files.count, 2)
+        let missing = try await preview()
+        XCTAssertEqual(missing.emptyReason, .noDownloads)
+        XCTAssertEqual(app.library.queue.episodeIDs, ["b", "a"])
+        XCTAssertNil(app.player.episode)
+        XCTAssertEqual(app.policy.state, .offline)
+        XCTAssertEqual(services.fixtures?.dispatched, dispatched)
+    }
+
+    func testReviewChangesRejectBothActionsAndSavingPreservesEveryManualDownload() async throws {
+        let services = offlineServices()
+        let app = AppModel(services: services)
+        await app.load()
+        let episodes = try BaselineFixture.seed().episodes.filter { $0.showID == "1050462261" }
+        XCTAssertEqual(episodes.map(\.title), ["Local episode 1", "Local episode 2", "Local episode 3"])
+        let excluded: Set<String> = [try XCTUnwrap(episodes.first?.id)]
+        for episode in episodes {
+            app.enqueue(episode, next: false)
+            app.download(episode)
+        }
+        await app.checkpoint()
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        let original = app.library
+        let manifest = app.downloads.manifest
+        let query = SearchRepository.Query(unfinished: true)
+        let before = try await app.previewMix(app.mixRequest(minutes: 1, query: query))
+        XCTAssertEqual(before.mix.items.map(\.episode.title), ["Local episode 1", "Local episode 3"])
+        let edited = try await app.previewMix(app.mixRequest(minutes: 1, query: query, excluding: excluded))
+        XCTAssertEqual(edited.mix.items.map(\.episode.title), ["Local episode 3", "Local episode 2"])
+        XCTAssertFalse(app.confirmMix(before, into: .queue, excluding: excluded))
+        XCTAssertFalse(app.confirmMix(edited, into: .playlist("Stale"), excluding: []))
+        XCTAssertEqual(app.library, original)
+        XCTAssertTrue(app.confirmMix(edited, into: .playlist("Commute"), excluding: excluded))
+        XCTAssertEqual(app.library.playlists.first?.episodeIDs, edited.mix.items.map(\.id))
+        XCTAssertEqual(app.library.queue, original.queue)
+        XCTAssertNil(app.player.episode)
+        let nextReview = try await app.previewMix(app.mixRequest(minutes: 1, query: query, excluding: excluded))
+        XCTAssertTrue(app.confirmMix(nextReview, into: .queue, excluding: excluded))
+        await app.checkpoint()
+        XCTAssertEqual(app.library.queue.episodeIDs, edited.mix.items.map(\.id))
+        XCTAssertEqual(app.downloads.manifest, manifest)
+        for episode in episodes {
+            XCTAssertTrue(app.play(episode, localOnly: true))
+            try await waitForPlayback(app.player)
+            XCTAssertEqual(app.player.episode?.id, episode.id)
+            app.player.pause()
+        }
     }
 
     func testOfflineTopicsCompletionAndBothDestinationsSurviveReopening() async throws {
