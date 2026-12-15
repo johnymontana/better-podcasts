@@ -81,6 +81,32 @@ and out-of-range indexes fail validation. Omit corrections to restore
 saved choices, or pass an empty list to clear them. Explicit overrides
 during replay stay in memory.
 
+## Reviewing omissions
+
+[ADR 0036](../Docs/adr/0036-hn-evidence-revisions.md) keeps the original
+study intact. [Reviewed replay](README.md#review-missed-mentions-and-corrections)
+requires its verified export, manifest and private inputs. Compare the original
+graph reconstructed from the frozen capture, model results, usage and stored
+decisions with both the baseline evidence digest and manifest. Check the saved
+resolver binding and compare original source URLs, times and response digests
+with cached observations, including failed requests. A missing required cache
+file or a changed baseline fails review. This permits new matching rules to
+produce a different graph without weakening plain replay's manifest check.
+
+A revision can add a show or episode even to a post with zero extracted
+mentions. Record the reason and a complete scored mention on that post.
+Duplicate spans of the same kind, wrong quotes, unavailable posts, foreign
+links, invalid ancestors and stale choices fail validation. Use only URLs
+in that post or its attributed context. Review all alternatives on a span
+together. Selection, exclusion and stance overrides use the same correction
+rules as the original mentions.
+
+Match original and added hypotheses in one pass against observations from
+the baseline. A new directory query or publisher link absent from the frozen
+study provides no evidence. No requests are sent. Unverified additions
+remain provisional or ambiguous and expose a `CANDIDATE.support_note`.
+Neither a reviewer score nor a selection can supply a missing publisher check.
+
 ## Frozen observations
 
 Requests run serially over public HTTPS. Directory requests are spaced

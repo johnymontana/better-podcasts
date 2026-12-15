@@ -11,7 +11,7 @@ import pytest
 
 from hn_podcast_graph import resolve as resolver
 from hn_podcast_graph.contracts import (
-    Capture, Correction, Extraction, Hypothesis, Link, Mention, stable_id,
+    Addition, Capture, Correction, Extraction, Hypothesis, Link, Mention, Revision, stable_id,
 )
 from hn_podcast_graph.resolve import resolve
 
@@ -404,3 +404,26 @@ def test_conflicting_publisher_guids_across_mentions(network, tmp_path):
         assert target.id == stable_id("provisional", candidate.mention_id, 0)
         assert {c.url for c in target.checks} >= {FEED, FEED + "2"}
         assert all(c.outcome != "verified" for c in target.checks)
+
+
+def test_review_cannot_promote_competing_frozen_episode(network, tmp_path):
+    routes, directory, _ = network
+    directory["example"].append(hit(number=2, url=FEED + "2"))
+    routes[FEED + "2"] = feed()
+    capture, results = source(("Example", "show", [guess()], None),
+                              ("One", "episode", [guess("One", show="Example")], None))
+    added = results[0].mentions.pop()
+    baseline = resolve(capture, results, tmp_path)
+    choice = Correction(mention_id=capture.mention_id(1, added), hypothesis_index=0, reason="Review")
+    review = Revision(capture_digest=capture.digest, normalization=capture.normalization,
+                      baseline_digest="a" * 64, corrections=[choice],
+                      additions=[Addition(hn_id=1, mention=added, reason="Omission")])
+    result = resolve(capture, results, tmp_path, replay=True, baseline=baseline, corrections=review)
+    candidate = result.candidates[-1]
+    assert candidate.status == "ambiguous" and not candidate.headline and not candidate.broader
+    assert candidate.support_note == "Competing publisher matches"
+    assert candidate_target(result, 1).show_id is None
+    assert candidate.target_id == stable_id("provisional", choice.mention_id, 0)
+    with pytest.raises(ValueError, match="URL"):
+        added.hypotheses[0].url = "https://foreign.example/"
+        resolve(capture, results, tmp_path, replay=True, baseline=baseline, corrections=review)

@@ -33,6 +33,7 @@ def build_graph(
     capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance,
 ) -> Neo4jGraph:
     """Map one checked capture to GraphRAG without resolving or pruning alternatives."""
+    extractions = resolution.effective(extractions)
     mentions = validate_extractions(capture, extractions)
     resolution.validate_against(mentions)
     if provenance.capture_digest != capture.digest:
@@ -56,6 +57,7 @@ def build_graph(
          dependencies_json=_json(provenance.dependencies))
 
     results = {e.hn_id: e for e in extractions}
+    additions = {capture.mention_id(a.hn_id, a.mention): a.reason for a in resolution.additions}
     corrections = {c.mention_id: _json(c.model_dump()) for c in resolution.corrections}
     for item in capture.items:
         post = capture.post_id(item.hn_id)
@@ -76,7 +78,8 @@ def build_graph(
         for mention in result.mentions:
             key = capture.mention_id(item.hn_id, mention)
             node("Mention", key, **mention.model_dump(exclude={"context_ids", "hypotheses"}),
-                 normalization=capture.normalization, correction_json=corrections.get(key))
+                 normalization=capture.normalization, correction_json=corrections.get(key),
+                 addition_reason=additions.get(key))
             edges.append(_edge(post, "HAS_MENTION", key))
             for ancestor in mention.context_ids:
                 edges.append(_edge(key, "USES_CONTEXT", capture.post_id(ancestor)))
@@ -96,7 +99,7 @@ def build_graph(
         original = mentions[candidate.mention_id].hypotheses[candidate.hypothesis_index]
         edges.append(_edge(candidate.mention_id, "CANDIDATE", candidate.target_id,
                            **original.model_dump(exclude_none=True),
-                           **candidate.model_dump(exclude={"mention_id", "target_id"})))
+                           **candidate.model_dump(exclude={"mention_id", "target_id"}, exclude_none=True)))
     graph = Neo4jGraph(nodes=list(nodes.values()), relationships=edges)
     # Seal the source records independently of storage order and GDS labels.
     records = [[row.model_dump() for row in rows] for rows in canonical(graph)]
@@ -276,13 +279,19 @@ def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, 
                 hypotheses.append(fields(choice.properties, Hypothesis))
                 candidates.append(dict(
                     mention_id=key, target_id=choice.end_node_id,
+                    support_note=choice.properties.get("support_note"),
                     **{k: choice.properties[k] for k in ("hypothesis_index", "status", "headline", "broader")},
                 ))
             context = [nodes[r.end_node_id].properties["hn_id"] for r in outgoing[key, "USES_CONTEXT"]]
-            mentions.append(Mention(**fields(props, Mention), context_ids=sorted(context),
-                                    hypotheses=hypotheses))
+            mention = Mention(**fields(props, Mention), context_ids=sorted(context), hypotheses=hypotheses)
+            if "addition_reason" in props:
+                additions.append(dict(hn_id=nodes[post].properties["hn_id"], mention=mention.model_dump(),
+                                      reason=props["addition_reason"]))
+            else:
+                mentions.append(mention)
         return sorted(mentions, key=lambda m: (m.start, m.end, m.kind))
 
+    additions = []
     items, results, targets, candidates, corrections = [], [], [], [], []
     for node in sorted(nodes.values(), key=lambda n: n.id):
         props = node.properties
@@ -308,6 +317,6 @@ def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, 
     provenance = dict(fields(props, RunProvenance), capture_digest=root.id)
     for name in ("budget", "cost", "counts", "dependencies"):
         provenance[name] = json.loads(props[name + "_json"])
-    resolution = dict(targets=targets, candidates=candidates, corrections=corrections)
+    resolution = dict(targets=targets, candidates=candidates, corrections=corrections, additions=additions)
     return (Capture.model_validate_json(_json(capture)), results,
             Resolution.model_validate_json(_json(resolution)), RunProvenance.model_validate_json(_json(provenance)))

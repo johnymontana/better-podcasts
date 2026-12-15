@@ -11,7 +11,7 @@ source starts at item 50876124.
 | --- | --- | --- |
 | `capture.py` | `capture(run_dir: Path, *, replay: bool = False) -> Capture` | Raw HN responses, normalization and capture manifest |
 | `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
-| `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None, replay: bool = False) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
+| `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| Revision \| None = None, replay: bool = False, baseline: Resolution \| None = None) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
 | `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph`, `RelateWriter(path: Path).write_analysis(headline: Measures, gds_run: GDSRun) -> None` and `add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None` | Checked GraphRAG graph and transactional embedded writer |
 | `measures.py` | `measure(capture: Capture, extractions: list[Extraction], resolution: Resolution, *, analysis_set: Literal["headline", "broader"] = "headline") -> Measures` | Discussion and recommendation measures including `Measures.projection: Projection` |
 | `gds.py` | `analyze(projection: Projection) -> GDSRun` | Temporary Docker instance, projection, streaming, reconciliation and cleanup |
@@ -55,3 +55,32 @@ cannot fit. A cache hit requires no new reservation.
   Write one headline pair per sorted show ID pair. Use `projection.digest()`
   for provenance and `gds_run.validate_against(projection)` to check coverage
   including isolates.
+
+
+## Review provenance
+
+`pipeline.run(directory, mode="replay", corrections=revision)` verifies the
+baseline and passes its resolution into the single matching pass. Read the
+[JSON example](README.md#review-missed-mentions-and-corrections) with
+`Revision.model_validate_json`. Legacy arrays of `Correction` bind to the
+verified original during replay. Store the normalized review and graph at
+`revisions/<revision_digest>/`. The baseline manifest and export stay intact.
+Plain replay still requires an exact evidence digest match against that manifest.
+
+- `Capture.baseline_digest` identifies the original logical evidence.
+  `Capture.revision_digest` is SHA-256 of compact, sorted-key JSON of the typed
+  revision, including the baseline digest, capture digest and normalization.
+  Sort corrections by mention ID, additions by item ID, start, end and kind,
+  and context IDs numerically. Preserve hypothesis order. The existing
+  `correction_digest` still covers just the sorted correction array.
+- `Mention.addition_reason` marks a reviewer addition under the same stable
+  span ID rules. `Mention.correction_json` records an optional override.
+  `CANDIDATE.support_note` explains missing or competing support for an
+  addition. Candidate scores and reasons remain separate.
+- `verify(path)` reconstructs original extractions and `resolution.additions`
+  from the portable file. Pass the originals to `measure` or `build_graph`.
+  Both apply `resolution.effective(extractions)` internally before validation.
+  Use `validate_extractions(capture, resolution.effective(extractions))` for
+  the complete mention index. In `counts_json`, `zero_mentions` counts
+  originally empty successes, `mentions` includes additions and `additions`
+  gives their count when present.

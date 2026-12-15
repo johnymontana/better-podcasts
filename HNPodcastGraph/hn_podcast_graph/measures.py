@@ -160,6 +160,7 @@ def measure(capture: Capture, extractions: list[Extraction], resolution: Resolut
     """
     if analysis_set not in ("headline", "broader"):
         raise ValueError("Unknown analysis set")
+    extractions = resolution.effective(extractions)
     mentions = validate_extractions(capture, extractions)
     resolution.validate_against(mentions)
     if any(e.status == "failed" for e in extractions) or any(i.state == "failed" for i in capture.items):
