@@ -129,7 +129,10 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 Compare the test attachments and the [Postcard mock](../DesignSpike/README.md#postcard-design-system)
 in light and dark on both device families. Production still uses the spotlight,
 native playlist editor and individual downloads. See the [offline Search checks](#offline-text-search) for grouped results.
-There is no sample playback on a new install.
+A new install has no sample playback. To simulate a startup failure, use a
+fresh fixture UUID with `BP_TEST_OPEN=mismatch,mismatch`. Tap **Try again**,
+then **Copy code** after the second failure. Only `STORE` should copy.
+Retry again and check that Library opens and Offline says **No audio downloaded**.
 
 Repeat on physical iPhone and iPad for the [flight test](https://github.com/johnymontana/better-podcasts/issues/18),
 including iOS 17 and 26. Record the device, OS, build, connectivity and any defects.
@@ -145,7 +148,9 @@ including iOS 17 and 26. Record the device, OS, build, connectivity and any defe
    Verify that a single mini player leaves the final row reachable with both the
    iOS 17 safe-area inset and iOS 26 accessory. Listen for episode and show names,
    Play or Pause and Forward 30 seconds. Confirm playback changes without a cover
-   animation, and verify the paused position after relaunch.
+   animation, and verify the paused position after relaunch. In Search and
+   Offline, stop a scroll with a row partly visible at the top. Check it stays
+   below the status indicators and the iPad tab strip.
 
 ## Discover and details
 
@@ -170,6 +175,13 @@ and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
    check that dates descend, and find a listing with Duration unknown. With VoiceOver
    and Reduce Motion, verify that titles, controls and statuses remain reachable
    without a decorative transition. Record device, OS, snapshot date and any clipping.
+
+For show search and ordering, run `-only-testing:BetterPodcastsUITests/CachedBrowseTests`.
+Use a fresh fixture UUID with `BP_TEST_FEED=pages`. In Acquired, enter
+**beacon** in **Search episodes** before loading another page. Expect Voyage 1
+Beacon. Search **voyage**, switch **Newest first** to **Oldest first**, then
+tap **More episodes** twice. Check that the phrase and order survive paging.
+After pulling to refresh, expect Voyage 1 Beacon revised first.
 
 ## Offline discussion
 
@@ -257,7 +269,7 @@ Use one new `BP_TEST_LIBRARY` UUID and `BP_TEST_MODE=fixtures` for these launche
    [#11](https://github.com/johnymontana/better-podcasts/issues/11). The same
    GUID moves from explicit `science` to inherited `business`. Unreviewed
    never becomes a selectable topic. Compare labels with the
-   [Search mock](../DesignSpike/Previews/search.png) and repeat the correction with the Search topic chips.
+   [Search mock](../DesignSpike/Previews/search.png) and repeat the correction in **Search → Filters → Topics**.
 
 ## On-device answers
 
@@ -265,8 +277,8 @@ For [6A](https://github.com/johnymontana/better-podcasts/issues/30),
 [R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) and
 [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea), use the
 [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/LocalModelTests -only-testing:BetterPodcastsUITests/AnswerSettingsTests`.
-The isolated PR lane requires both suites. The unit host injects a model to
+`-only-testing:BetterPodcastsTests/LocalModelTests -only-testing:BetterPodcastsUITests/AnswerSettingsTests -only-testing:BetterPodcastsUITests/AnswerFallbackTests`.
+The isolated PR lane checks the unit and UI tests. The unit host injects a model to
 change eligibility, Apple Intelligence, assets and language independently
 of consent, simulate refusal and interruption and complete a canceled request.
 It checks zero adapter access while off and zero fixture dispatches in Offline
@@ -278,10 +290,13 @@ a held selection, `refused` for a refusal, `interrupted` for an interrupted
 answer, `missing` for unavailable assets or `disabled` for Apple Intelligence
 off. Omitting it simulates ineligible hardware. Keep the library UUID across launches. Compare the
 [Postcard reference](../DesignSpike/Previews/search.png) on phone and tablet.
-Production keeps topic chips and shows readiness alongside a shared switch.
-The question opens local matches first. **Ask on this device** requires a
-second tap and local evidence. The December snapshot has no reviewed discussion
-excerpts. Only the synthetic fixture exercises a reviewed post in simulator CI.
+In Search the switch shows readiness on a question or when turned on.
+With a fresh fixture UUID and `BP_TEST_DISCUSSION=reviewed`, choose **Why do
+people like Acquired?**. The December snapshot has no comment text to quote.
+Verify **Read discussion** opens the same local thread with answers off,
+unavailable and ready, including in Offline mode. Expect no **Ask on this
+device**. For the [synthetic excerpt check](#local-citations), omit
+`BP_TEST_DISCUSSION` and use another UUID.
 
 ### Device run for #34
 
@@ -377,8 +392,9 @@ Require both suites to run and zero failures. Compare the
    open Read discussion, its first reply and the linked Morning ferry episode.
    Use Back to check that the query survives.
 2. Type and immediately replace a creator’s name with **ferry**. Confirm one
-   **Listing only** episode and one discussion hit. Choose Arts, check the
-   empty state, then Clear topic. Open the comment and check its parent.
+   **Listing only** episode and one discussion hit. Choose **Filters → Arts →
+   Done**, check the empty state, then **Clear topic**. Open the comment and
+   check its parent.
    Return to Search and open the episode. Download it using the local fixture,
    relaunch the same library and verify **Audio on this device**.
 3. The [store tests](../BetterPodcastsTests/TextSearchTests.swift) check a
@@ -391,6 +407,12 @@ Require both suites to run and zero failures. Compare the
    and Reduce Motion, check selected topic, result type, audio state and Back
    on disconnected hardware in [#18](https://github.com/johnymontana/better-podcasts/issues/18).
    The [December snapshot](../Data/Discussion/README.md) has no approved text.
+
+With a fresh fixture UUID and `BP_TEST_FEED=keyword`, open Acquired and wait
+for its publisher date. Search **Nvidia** and dismiss the keyboard. At default
+text size both complete snippets and **Listing only** labels should fit above
+the bottom controls. At larger sizes check wrapping and scrolling. Apply
+**Filters → Arts → Done**, then **Clear filters**. The query should survive.
 
 ## Manual episode filters
 
@@ -405,9 +427,10 @@ Require tests in both suites and zero failures. Compare the
    Relaunch the same library with `BP_TEST_FEED=offline`.
 2. **[D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea)** — Select
    On this device in Discover, then in the show. Check that only the downloaded
-   episode appears. Search for **crossing**, select On this device and History.
-   In Filters select Acquired, require a shared recommendation, choose
-   unfinished episodes and set a 30-minute limit.
+   episode appears. Search for **crossing**, select **On this device**, then
+   **Filters → History**. Open **Seed show**, type **gilbert**, choose Acquired
+   and tap **Done**. Enable **Require shared recommendation**, **Unfinished only**
+   and **Limit time per episode**. Check the 30-minute limit and tap **Done**.
 3. **[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn)** — Check
    the time at the current speed. Expand See who recommended both and open
    item 50876509. Leave that screen open and remove the download from Offline.
@@ -416,8 +439,9 @@ Require tests in both suites and zero failures. Compare the
 4. **[L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline)** — Repeat
    with a new library, enabling Offline mode before relaunch. Leave normal feeds
    available and set `BP_TEST_REQUEST_COUNTS=1`. From the miss choose Search all
-   results and open the listing, notes and discussion. Expect no stream or
-   download action and Offline mode still enabled. Reopen Filters and check
+   results and open the listing, notes and discussion. Choose **Download
+   options → Stay offline**. Expect no stream or transfer and Offline mode
+   still enabled. Reopen Filters and check
    zero fixture dispatches and blocked attempts. Repeat on connected and
    disconnected hardware with network measurement, large text, dark appearance,
    VoiceOver and Reduce Motion in [#18](https://github.com/johnymontana/better-podcasts/issues/18).
@@ -456,7 +480,7 @@ For [4D · #22](https://github.com/johnymontana/better-podcasts/issues/22), run
 the [production command](../AGENTS.md#build-and-verify) with
 `-only-testing:BetterPodcastsTests/SimilarEpisodeTests -only-testing:BetterPodcastsUITests/SimilarityJourneyTests`.
 Require a nonzero count for each and no failures. The isolated PR lane checks
-both UI journeys. Compare [Postcard](../DesignSpike/README.md#postcard-design-system)
+the UI journeys. Compare [Postcard](../DesignSpike/README.md#postcard-design-system)
 with `-preview episode` on iPhone and iPad. Production opens the suggestions
 on a separate screen to make room for the [Search filters](#manual-episode-filters).
 [ADR-0026](adr/0026-similar-episodes.md) describes the local evidence.
@@ -466,9 +490,9 @@ on a separate screen to make room for the [Search filters](#manual-episode-filte
    Hardcore History. Enable Offline mode and relaunch the same library with
    `BP_TEST_FEED=offline`, `BP_TEST_FORBID_STREAMING=1` and `BP_TEST_REQUEST_COUNTS=1`.
 2. For [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea), open
-   Morning ferry → More like this. Enter **crossing**, choose On this device
-   and History, then in Filters require shared recommendations with Acquired
-   and unfinished episodes. Check the two supporters. Open item 50876509 and
+   Morning ferry → More like this. Enter **crossing** and choose **On this device**.
+   In **Filters** select History, require shared recommendations with Acquired
+   and enable **Unfinished only**. Tap **Done**. Check the two supporters. Open item 50876509 and
    return. Expect the same restrictions, phrase and download.
 3. For [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline), play
    and pause the result. Remove the file in Offline. Return to the suggestions
@@ -482,6 +506,16 @@ on a separate screen to make room for the [Search filters](#manual-episode-filte
    Verify actual disconnection and spoken labels on hardware for
    [#18](https://github.com/johnymontana/better-podcasts/issues/18). Semantic
    ranking stays in evaluation for [#24](https://github.com/johnymontana/better-podcasts/issues/24).
+
+For a transcript outside that scope, use a fresh fixture UUID with
+`BP_TEST_FEED=transcripts`. Download **99% Invisible → Who Owns the Ocean?**,
+save the English text and turn on Offline mode. Relaunch the same library
+with `BP_TEST_FEED=offline` and `BP_TEST_FORBID_STREAMING=1`. In **Morning
+ferry → More like this**, search **high harbor tone**. Check that neither
+**On this device** nor **Search all results** shows the unrelated transcript.
+**Search whole library** opens a new search. Open the passage, check the
+highlight at 0:13 and no autoplay, then use Back twice to verify the original
+phrase and filters. See [transcript checks](#transcript-search-and-playback).
 
 ## Verified guests
 

@@ -57,6 +57,12 @@ and transfer service. The task spy also counts resumes. The
 while work is active. Fixture audio is silent. These checks cannot measure
 traffic from AVFoundation or the iOS background session.
 
+Use a fresh fixture library with `BP_TEST_DOWNLOAD=hanging`. Turn on Offline
+mode and find Morning ferry in **Search → All results**. Open the listing and
+tap **Download options**. Check the warning about pending downloads. **Stay
+offline** should leave the query, queue, playback and transfer counts unchanged.
+Repeat with **Turn off and download**, then check progress and **Cancel download**.
+
 ### Connected device procedure
 
 For [#18](https://github.com/johnymontana/better-podcasts/issues/18), test
@@ -108,11 +114,14 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 
 Require both test classes to run and pass. The unit tests checkpoint and
 reopen real temporary libraries after failures, cancellations, a retry,
-reordering and completion. The UI test uses a fresh UUID, baseline local
-clips 1 and 3, and a missing clip 2. Its fixture refuses any stream request
+reordering and completion. The UI tests use fresh UUIDs. One starts with
+baseline clips 1 and 3 and a missing clip 2. Its fixture refuses any stream request
 with `BP_TEST_FORBID_STREAMING=1`. Retry should preserve the queue while
 clip 2 is missing. Skip should move to clip 3. Downloading the missing file
-requires an explicit return online. Press Play again to listen.
+requires an explicit return online. In the separate retry case, use
+`BP_TEST_DOWNLOAD=partial` to interrupt the second transfer. Tap **Retry
+download** in episode details and wait for **Downloaded**. The queue, current
+episode and position should stay intact until you explicitly play clip 2.
 
 For [#18](https://github.com/johnymontana/better-podcasts/issues/18) repeat on
 physical iPhone and iPad. Record build, OS, connectivity and observed results
@@ -148,11 +157,28 @@ Repeat on iPad. Require both selectors to run at least one test and pass.
 The [unit tests](../BetterPodcastsTests/TripPreparationTests.swift) inject
 capacity, time and transfers. They stop after a final unpin commits and
 reopen twice to check recovery. The [UI tests](../BetterPodcastsUITests/NavigationTests.swift)
-use a new `BP_TEST_LIBRARY` UUID with `BP_TEST_MODE=fixtures`. Use
+use a new `BP_TEST_LIBRARY` UUID per journey. With `BP_TEST_MODE=fixtures`, use
 `BP_TEST_DOWNLOAD=partial` to fail the second transfer. Prepare a playlist
 of Morning ferry and Crossing the bay. Relaunch with the same UUID and
 ordinary transfers, retry the missing item and play it with Offline mode on.
 Use `BP_TEST_DOWNLOAD=hanging` to hold a queue transfer for cancellation.
+
+With `BP_TEST_MODE=baseline`, try these separate libraries on both devices.
+
+- Set `BP_TEST_TRIP_QUEUE=20` for the initial launch only. Turn on Offline
+  mode and relaunch the same library with `BP_TEST_FORBID_REQUESTS=1`.
+  From **No audio downloaded**, open **View Up Next** and go back. Under
+  **Prepare for a trip**, expand **Missing audio · 20**. Open the first
+  title, choose **Download options → Stay offline** and go back. Expect the
+  same expanded list with 0 of 20 ready. Check the last title too.
+- Prepare two Acquired episodes in Up Next without manual downloads. Turn
+  on Offline mode, play the first and pause. Prepare the remaining queue
+  again and relaunch. Expect **2 downloaded**, **1 of 1 ready** in Up Next
+  and the first episode paused at its bookmark. Resume it offline.
+- Create a playlist and select it in **Prepare for a trip**. Reopen the
+  selector, choose **Shows** and search **rest is hist**. Check that **Cancel**
+  preserves the playlist selection. Repeat, select The Rest Is History and tap
+  **Done**. Changing the count previews a new window without pinning it.
 
 For [#18](https://github.com/johnymontana/better-podcasts/issues/18), record
 build, OS, device, connectivity, available bytes and expected and observed
