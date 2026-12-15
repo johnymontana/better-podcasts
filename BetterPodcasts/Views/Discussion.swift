@@ -250,9 +250,8 @@ private extension DiscussionRepository.Post {
 struct DiscussionView: View {
     @Environment(AppModel.self) private var app
     let id: Int
-    @State private var thread: DiscussionRepository.Thread?
+    @State private var page: DiscussionRepository.ThreadPage?
     @State private var replies: [DiscussionRepository.Post] = []
-    @State private var hasMore = false
     @State private var loading = true
     @State private var failed = false
 
@@ -261,7 +260,7 @@ struct DiscussionView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Ask HN: Best podcasts of 2026?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
                 DiscussionPreparation()
-                if let thread {
+                if page?.revision == app.discussionVersion, let thread = page?.thread {
                     let post = thread.post
                     if let parent = post.parent {
                         NavigationLink(value: DiscussionRoute(id: parent)) {
@@ -294,7 +293,7 @@ struct DiscussionView: View {
                                     }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
                                 }.buttonStyle(.plain).accessibilityIdentifier("reply.\(reply.id)")
                             }
-                            if hasMore && !loading {
+                            if page?.next != nil && !loading {
                                 Button("More replies") { Task { await load(more: true) } }
                             }
                         }
@@ -332,26 +331,29 @@ struct DiscussionView: View {
         }
         .background(Color.sand.ignoresSafeArea())
         .navigationTitle("Hacker News").navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task(id: app.discussionVersion) { await load() }
     }
 
     private func load(more: Bool = false) async {
         guard app.discussionRevision != nil else { return }
+        let after = more ? page?.next : nil
         failed = false
         loading = true
         defer { if !Task.isCancelled { loading = false } }
         do {
-            let after = more ? replies.last?.ordinal ?? -1 : -1
-            let (detail, page) = try await app.readDiscussion { repository in
-                let detail = try await repository.thread(id: id)
-                return try await (detail, repository.replies(to: id, after: after, limit: 21))
-            }
-            thread = detail
-            if !more { replies = [] }
-            replies += page.prefix(20)
-            hasMore = page.count > 20
+            let result = try await app.readThread(id: id, after: after)
+            if after == nil { replies = [] }
+            replies += result.replies
+            page = result
+        } catch is CancellationError {
+            return
         } catch {
-            if !Task.isCancelled { failed = true }
+            guard !Task.isCancelled else { return }
+            if error is EpisodeRepository.ExpiredCursor {
+                page = nil
+                replies = []
+            }
+            failed = true
         }
     }
 }

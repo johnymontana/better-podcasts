@@ -557,39 +557,69 @@ struct DiscussionRepository: Sendable {
 
     func thread(id: Int) async throws -> Thread? {
         try await store.db.read { tx in
-            guard let row = try tx.run("""
-                MATCH (s:Player), (n:Post {id: \(id)}) WHERE n.revision = s.discussion RETURN n LIMIT 1
-                """).first else { return nil }
-            let revision = try Revision(in: tx)
-            let mentions = try tx.run("""
-                MATCH (s:Player), (n:Post {id: \(id)})-[m:MENTIONS]->(p:Podcast)
-                WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                RETURN m ORDER BY m.start, p.id
-                """)
-            let active = try mentions.map { try $0.decode(Mention.self, column: "m") }
-            var post = try row.decode(Post.self, column: "n")
-            // Every searchable excerpt must be visible here. Ignore any copy
-            // on older Post nodes that may now belong to a retired show.
-            let contexts = active.compactMap(\.context)
-            post.context = contexts.isEmpty ? nil : contexts.joined(separator: "\n\n")
-            return try Thread(post: post, mentions: active,
-                              associations: Self.associations(in: tx, revision: revision, post: id))
+            try Self.thread(id: id, revision: Revision(in: tx), in: tx)
         }
     }
 
-    func replies(to id: Int, after ordinal: Int = -1, limit: Int = 20) async throws -> [Post] {
-        let rows = try await store.db.read("""
+    private static func thread(id: Int, revision: Revision, in tx: Transaction) throws -> Thread? {
+        guard let row = try tx.run("""
+            MATCH (s:Player), (n:Post {id: \(id)}) WHERE n.revision = s.discussion RETURN n LIMIT 1
+            """).first else { return nil }
+        let mentions = try tx.run("""
+            MATCH (s:Player), (n:Post {id: \(id)})-[m:MENTIONS]->(p:Podcast)
+            WHERE n.revision = s.discussion AND p.catalog = s.catalog
+            RETURN m ORDER BY m.start, p.id
+            """)
+        let active = try mentions.map { try $0.decode(Mention.self, column: "m") }
+        var post = try row.decode(Post.self, column: "n")
+        // Every searchable excerpt must be visible here. Ignore any copy
+        // on older Post nodes that may now belong to a retired show.
+        let contexts = active.compactMap(\.context)
+        post.context = contexts.isEmpty ? nil : contexts.joined(separator: "\n\n")
+        return try Thread(post: post, mentions: active,
+                          associations: Self.associations(in: tx, revision: revision, post: id))
+    }
+
+    struct ReplyCursor: Equatable, Sendable {
+        fileprivate let revision: Revision
+        fileprivate let parent: Int
+        fileprivate let ordinal: Int
+    }
+
+    struct ThreadPage: Sendable {
+        let revision: Revision
+        let thread: Thread?
+        let replies: [Post]
+        let next: ReplyCursor?
+    }
+
+    func threadPage(id: Int, after: ReplyCursor? = nil, limit: Int = 20) async throws -> ThreadPage {
+        try await store.db.read { tx in
+            try Self.threadPage(id: id, after: after, limit: limit, revision: Revision(in: tx), in: tx)
+        }
+    }
+
+    static func threadPage(id: Int, after: ReplyCursor?, limit: Int,
+                           revision: Revision, in tx: Transaction) throws -> ThreadPage {
+        if let after, after.parent != id || after.revision != revision {
+            throw EpisodeRepository.ExpiredCursor()
+        }
+        let detail = try thread(id: id, revision: revision, in: tx)
+        let size = min(100, max(1, limit))
+        let rows = try tx.run("""
             MATCH (s:Player), (n:Post)-[:REPLY_TO]->(:Post {id: \(id)})
-            WHERE n.revision = s.discussion AND n.ordinal > \(ordinal)
-            WITH n, s ORDER BY n.ordinal LIMIT \(min(100, max(1, limit)))
+            WHERE n.revision = s.discussion AND n.ordinal > \(after?.ordinal ?? -1)
+            WITH n, s ORDER BY n.ordinal LIMIT \(size + 1)
             OPTIONAL MATCH (n)-[m:MENTIONS]->(p:Podcast) WHERE p.catalog = s.catalog
             WITH n, m ORDER BY m.start, p.id
             RETURN n, head(collect(m.context)) AS excerpt ORDER BY n.ordinal
             """)
-        return try rows.map {
+        let replies = try rows.prefix(size).map {
             var post = try $0.decode(Post.self, column: "n")
             post.context = try $0.get("excerpt")
             return post
         }
+        let next = rows.count > size ? ReplyCursor(revision: revision, parent: id, ordinal: replies[size - 1].ordinal) : nil
+        return ThreadPage(revision: revision, thread: detail, replies: replies, next: next)
     }
 }

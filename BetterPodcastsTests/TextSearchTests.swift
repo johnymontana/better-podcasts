@@ -129,7 +129,7 @@ final class TextSearchTests: EpisodeFixtureTests {
         let retired = try await search.search("listener")
         XCTAssertTrue(retired.comments.isEmpty)
         let current = try await discussion.thread(id: selected.post)
-        let replies = try await discussion.replies(to: seed.story)
+        let replies = try await discussion.threadPage(id: seed.story).replies
         XCTAssertEqual(current?.post.context, selected.snippet)
         XCTAssertEqual(replies.first?.context, selected.snippet)
     }

@@ -205,6 +205,13 @@ final class AppModel {
         return result
     }
 
+    func readThread(id: Int, after: DiscussionRepository.ReplyCursor?) async throws -> DiscussionRepository.ThreadPage {
+        let page = try await readDiscussion { try await $0.threadPage(id: id, after: after) }
+        // The writer may already have committed while Publication.reload is pending.
+        guard page.revision == discussionVersion else { throw EpisodeRepository.ExpiredCursor() }
+        return page
+    }
+
     func prepareDiscussion() async {
         await prepareSnapshot()
     }
