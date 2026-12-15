@@ -260,6 +260,10 @@ final class AppModel {
         }
     }
 
+    #if DEBUG
+    @ObservationIgnored private var failDiscussionOnce = ProcessInfo.processInfo.environment["BP_TEST_DISCUSSION_READ"] == "fail-once"
+    #endif
+
     func prepareSnapshot() async {
         guard let episodes, let store, !preparingSnapshot else { return }
         preparingSnapshot = true
@@ -272,6 +276,13 @@ final class AppModel {
         if store.discussionPublication.revision != nil { discussion = repository }
         var seed: DiscussionRepository.Seed?
         do {
+            #if DEBUG
+            // Let a UI test retry the incoming review with the previous thread still open.
+            if services.episodeFixture != nil, failDiscussionOnce {
+                failDiscussionOnce = false
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            #endif
             seed = try await DiscussionRepository.Seed.bundled(services: services)
         } catch {
             discussionFailed = true

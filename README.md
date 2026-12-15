@@ -3,7 +3,7 @@
 A native SwiftUI podcast player for iPhone and iPad, built around one conversation, [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Every show traces to the original post or a reply. Follow a recommendation back to its source, build a playlist and take it offline.
 
 <p align="center">
-  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Discover with the Ask HN collection, topic picker and dated starter listings"></a>
+  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Offline Discover with the show shelf, Episodes mentioned on HN and starter listings"></a>
   <a href="Docs/Screenshots/Acquired.png"><img src="Docs/Screenshots/Acquired.png" width="31%" alt="Acquired with the publisher feed, follow control and discussion link"></a>
   <a href="Docs/Screenshots/Player.png"><img src="Docs/Screenshots/Player.png" width="31%" alt="Now Playing with Acquired artwork, progress and transport controls"></a>
 </p>
@@ -22,11 +22,13 @@ The project and shared scheme are included. If you change the target structure, 
 
 ## Offline discussion
 
-Open **Acquired** in Discover, scroll to **Also recommended** and tap **See who recommended both** under **Dan Carlin’s Hardcore History**. Two people recommended both shows. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
+Open **[Discover → Episodes mentioned on HN](Docs/PlayerGuide.md#episodes-mentioned-on-hn)** to browse [confirmed mentions](Docs/Screenshots/ReviewedEpisodes.png) and possible matches before refreshing a feed. Tap a listing to save it or add it to Up Next. Under **From Hacker News**, choose a source to read the thread offline.
+
+To see which shows people recommended together, open **Acquired** in Discover, scroll to **Also recommended** and tap **See who recommended both** under **Dan Carlin’s Hardcore History**. Two people recommended both shows. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
 
 <p align="center">
   <a href="Docs/Screenshots/Recommendations.png"><img src="Docs/Screenshots/Recommendations.png" width="31%" alt="Two contributors recommended Acquired and Hardcore History, with their source item IDs"></a>
-  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with a parent, a reply and two positive mentions"></a>
+  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with the confirmed Visa episode, parent, reply and shows mentioned"></a>
   <a href="Docs/Screenshots/Search.png"><img src="Docs/Screenshots/Search.png" width="31%" alt="Local results for Nvidia in Acquired episodes, marked Listing only"></a>
 </p>
 
@@ -48,7 +50,7 @@ To try the search above, refresh Acquired while connected. Switch to Offline mod
   <a href="Docs/Screenshots/Offline.png"><img src="Docs/Screenshots/Offline.png" width="31%" alt="Offline mode showing 24 verified downloads ready for a trip"></a>
 </p>
 
-**Filtered search · Shared guest credits · Trip readiness.** These three screens use the production app with isolated test libraries, synthetic credits and short audio clips. The first six screenshots use the reviewed catalog and public publisher data. All were captured in the iOS simulator.
+**Filtered search · Shared guest credits · Trip readiness.** These three screens use the production app with isolated test libraries, synthetic credits and short audio clips. The first six screenshots use the reviewed catalog and public publisher data. Discover and the source thread show the app before artwork downloads, with initials for each show. All were captured in the iOS simulator.
 
 | Available on the device | When a connection helps |
 | --- | --- |

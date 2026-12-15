@@ -27,6 +27,129 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 python3 scripts/ci/baselines.py "$out/checks.xcresult" --discovery
 ```
 
+## Episodes mentioned on HN
+
+Check the [player route](PlayerGuide.md#episodes-mentioned-on-hn) for
+[D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog),
+[D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume).
+Run from the repository root with the production scheme. Change `device` to
+`iPad Pro 11-inch (M5)` and use a new result path for the second run.
+
+```sh
+device="iPhone 17 Pro"
+out=$(mktemp -d)
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination "platform=iOS Simulator,name=$device,OS=26.5" \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -only-testing:BetterPodcastsUITests/EpisodeMentionJourneyTests \
+  -only-testing:BetterPodcastsUITests/ThreadNavigationTests/testReviewedEpisodeLinksAndUnavailableListing \
+  -only-testing:BetterPodcastsTests/FixtureIsolationTests \
+  -resultBundlePath "$out/mentions.xcresult" test
+```
+
+### Expected fixture results
+
+The [UI cases](../BetterPodcastsUITests/NavigationTests.swift) use
+`BP_TEST_MODE=fixtures` and a fresh `BP_TEST_LIBRARY` UUID per case. Reuse it only
+to relaunch. With `BP_TEST_DISCUSSION=episodes`, the [synthetic review](../BetterPodcasts/Fixtures/FixtureEpisodeDiscussion.json)
+starts in Offline mode. Use `BP_TEST_FORBID_REQUESTS=1` for the strict journey.
+Any attempted dispatch fails the run.
+
+- **Discover → Episodes mentioned on HN** shows four confirmed rows, then
+  one possible row. Atlas and Port each have a separate **Lights at the harbor**.
+  The two Atlas sources share one listing. Item 2 confirms it and **First trip of
+  the day**. Reply 3 needs that parent. It marks both the Atlas listing and
+  **Night crossing** as possible, with “The guest appeared twice.” Check the
+  reason on the row and the source card. The single link on Night crossing
+  opens the reply. Use Back to return to details.
+- Port’s **A vanished film** says **Listing unavailable** and opens item 4.
+  Only the other listing has playback, download and menu buttons. Trying the
+  website while offline must leave the reader open with a connection warning.
+- Save Atlas’s **Lights at the harbor** and choose **Play Last**. Use **Play Next**
+  for **Night crossing**, then **Play Last** for **First trip of the day**.
+  Relaunch and check Up Next for Night crossing, Lights, then First trip.
+  Only Lights is saved. No file is downloaded. Try the first item and choose
+  **Stay offline**. The order stays intact and History stays empty.
+- For the empty case use `BP_TEST_DISCUSSION=pair` with the ordinary fixture
+  settings. Select Business and **On this device** in New episodes. Expect
+  **No reviewed episode mentions yet**, no group headings and **Back to shows**.
+  Both filters remain selected.
+- For the update case omit the strict guard and set `BP_TEST_FEED=normal`.
+  Open Atlas’s Lights, turn off Offline mode and tap Atlas. The
+  [local feed](../BetterPodcasts/Fixtures/FixtureAtlas.xml) replaces the title
+  with **Same publisher title**. Night crossing becomes **Evening ferry** and
+  remains possible. Relaunch with `BP_TEST_DISCUSSION=withdrawal` and
+  `BP_TEST_DISCUSSION_READ=fail-once`. The failed first read preserves the old
+  review. Tap **Try again** from item 2. The [replacement](../BetterPodcasts/Fixtures/FixtureWithdrawalDiscussion.json)
+  deletes that comment and removes both links in reply 3. Go back to the
+  open episode. **Show only** still holds after a second refresh. The
+  collection now has just the two Port entries and no possible group.
+
+### Upgrade and withdrawal
+
+Run these nine cases against temporary stores. The [starter tests](../BetterPodcastsTests/EpisodeRepositoryTests.swift)
+interrupt joint publication, reopen and retry. The [discussion tests](../BetterPodcastsTests/DiscussionRepositoryTests.swift)
+cover mismatches, exact identity, parent evidence and withdrawn legacy references.
+The [feed tests](../BetterPodcastsTests/FeedRefreshTests.swift) protect current
+listings across a short feed and listener edits across corrections.
+
+```sh
+device="iPhone 17 Pro"
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination "platform=iOS Simulator,name=$device,OS=26.5" \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -only-testing:BetterPodcastsTests/EpisodeRepositoryTests/testJointUpgradeResumesAfterStarterAndReusesPublishedListings \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testReviewedSourcesNeedExactShowAndCurrentParent \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testWrongDigestsAndCrossShowReviewLeaveThePublishedPairAvailable \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testRejectMixedAndUnknownSeedVersions \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testPendingReferenceResolvesOnPublisherChangeThenDisappears \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testWithdrawnPendingReferenceCannotReappearOnPublisherChange \
+  -only-testing:BetterPodcastsTests/FeedRefreshTests/testReviewedListingsSurviveShortFeedThenLoseOnlyReviewRetention \
+  -only-testing:BetterPodcastsTests/FeedRefreshTests/testLateDownloadAndProgressRaceCorrectionAndSurviveReopen \
+  -only-testing:BetterPodcastsTests/FeedRefreshTests/testOlderResponseCannotReplaceNewerListing \
+  test
+```
+
+### Simulator comparison
+
+December 15, 2026 · Xcode 27.2 (27B52) · iOS Simulator 26.5 (23F77).
+Both iPhone 17 Pro and iPad Pro 11-inch (M5) passed five UI and eight
+isolation cases each. The nine upgrade cases passed on iPhone 17 Pro.
+The [strict flight journey and negative control](FlightTest.md#pull-request-smoke-test)
+both passed on iPhone 17 Pro Max. All runs used the production scheme with
+local fixtures and had zero skips. No request path was added.
+
+Compare the [Postcard scheme](../DesignSpike/BetterPodcastsDesign.xcodeproj)
+in both device families with [Discover](../DesignSpike/Previews/home.png),
+[Episode](../DesignSpike/Previews/episode.png), [Thread](../DesignSpike/Previews/thread.png)
+and [Library](../DesignSpike/Previews/library.png). Run the design app on
+Discover, then use `-preview episode`, `-preview thread` and `-preview library`.
+
+- **D1.** Both production layouts keep the coastal header and show shelf.
+  A single row leads to the collection above New episodes. The fixture uses
+  initials for artwork. On iPhone, scroll to see all the possible matches.
+  At standard size the iPad fits both groups on one screen.
+- **D2.** The [source card and reply](PlayerGuide.md#episodes-mentioned-on-hn)
+  keep Postcard’s serif headings and teal accents. Production uses contributor
+  numbers, item IDs and the text-unavailable message in place of the mock’s
+  names and paraphrases. At Accessibility Large the controls stack below the
+  listings. The explanation wraps on the phone. In dark appearance the iPad
+  shows both source labels and their item numbers together.
+- **L1.** The [restored queue](Screenshots/MentionQueue.png) shows the three
+  synthetic Atlas listings and a single bookmark on an iPhone simulator.
+  With no local audio, details show **Offline mode · Audio unavailable**.
+  The mock opens with a mini player. Here it stays hidden throughout.
+- XCTest checked the accessibility labels for certainty, the reason,
+  **Listing only**, **Listing unavailable** and source item numbers. With
+  Reduce Motion enabled on both simulators (verified via UIKit), the
+  Accessibility Large case passed again from Discover to the reply.
+
+The fixture guard measures dispatch attempts. Use the [physical run sheet](FlightTest.md#physical-run-sheet)
+for actual traffic, transfers, audible playback, interruptions and lock-screen
+controls. Spoken VoiceOver order, motion and hardware accessibility remain
+open under [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+
 ## Review the evidence
 
 The [nine positions](../scripts/discussion/fixture/tree.json) and

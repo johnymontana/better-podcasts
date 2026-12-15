@@ -5,8 +5,10 @@ import XCTest
 
 @MainActor
 final class FixtureIsolationTests: XCTestCase {
-    private func testServices(mode: String = "fixtures") -> AppServices {
-        let services = AppServices(environment: ["BP_TEST_MODE": mode, "BP_TEST_LIBRARY": UUID().uuidString])
+    private func testServices(mode: String = "fixtures", discussion: String? = nil) -> AppServices {
+        var environment = ["BP_TEST_MODE": mode, "BP_TEST_LIBRARY": UUID().uuidString]
+        environment["BP_TEST_DISCUSSION"] = discussion
+        let services = AppServices(environment: environment)
         addTeardownBlock {
             if let root = services.databaseURL?.deletingLastPathComponent() {
                 try? FileManager.default.removeItem(at: root)
@@ -79,6 +81,28 @@ final class FixtureIsolationTests: XCTestCase {
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "episodes"])
         XCTAssertNil(live.episodeFixture)
         XCTAssertEqual(live.catalogName, "Catalog")
+    }
+
+    func testOfflineEpisodeActionsStayLocal() async throws {
+        let services = testServices(discussion: "episodes")
+        let app = AppModel(services: services)
+        await app.load()
+        try await waitUntilOffline(app)
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let reply = try await app.readDiscussion { try await $0.thread(id: 3) }
+        let episode = try XCTUnwrap(reply?.associations.last?.episode)
+        app.bookmark(episode)
+        app.enqueue(episode, next: true)
+        app.toggle(episode)
+        XCTAssertEqual(app.missingDownload?.id, episode.id)
+        XCTAssertEqual(app.library.queue.episodeIDs, [episode.id])
+        XCTAssertTrue(app.library.history.isEmpty)
+        XCTAssertNil(app.downloads.localURL(for: episode))
+        XCTAssertNil(app.downloads.progress(for: episode))
+        app.authorizedLinks(using: fixtures.openURL)(Podcast.discussionURL(3))
+        XCTAssertTrue(app.error?.contains("Turn off Offline mode") == true)
+        XCTAssertEqual(fixtures.dispatched, [:])
+        XCTAssertEqual(fixtures.blocked, [:])
     }
 
     func testBaselineFeedsStayIsolated() async throws {
