@@ -1,0 +1,57 @@
+# Stage interfaces
+
+The modules below live in `hn_podcast_graph/`. Each owns its implementation
+and corresponding `tests/test_<module>.py`. The shared [records and graph
+schema](hn_podcast_graph/contracts.py) use strict Pydantic validation.
+Read persisted records with `model_validate_json` or `TypeAdapter.validate_json`.
+The [fixtures](tests/fixtures/) use a synthetic story with ID 1. The live
+source starts at item 50876124.
+
+| Module | Entry point | Owns |
+| --- | --- | --- |
+| `capture.py` | `capture(run_dir: Path, *, replay: bool = False) -> Capture` | Raw HN responses, normalization and capture manifest |
+| `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
+| `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None, replay: bool = False) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
+| `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph` and `RelateWriter(path: Path)` | Checked GraphRAG graph and transactional embedded writer |
+| `measures.py` | `measure(capture: Capture, extractions: list[Extraction], resolution: Resolution, *, analysis_set: Literal["headline", "broader"] = "headline") -> Measures` | Discussion and recommendation measures including `Measures.projection: Projection` |
+| `gds.py` | `analyze(projection: Projection) -> GDSRun` | Temporary Docker instance, projection, streaming, reconciliation and cleanup |
+
+Additional keyword arguments for injected test dependencies may be local to
+each stage. The pipeline owns orchestration, persists the run provenance and
+publishes the validated file. Place private runs under `runs/<run_id>/` with
+subdirectories `capture/`, `extract/` and `resolve/` for the three network
+stages. Each stage receives the run directory and owns its own subdirectory.
+Resume uses the same directory. Replay reads frozen evidence without network
+requests. A fresh extraction uses a new run ID. The finished file is
+`hn-podcasts-2026.rl`.
+
+For live extraction, price a worst-case attempt using the configured USD
+rates and bounded input and output token counts. Reserve its cost durably
+against the run cap before dispatch, including every retry. Reconcile known
+usage, retain uncertain charges across restarts and refuse attempts that
+cannot fit. A cache hit requires no new reservation.
+
+## Record keys and checks
+
+- `Capture.id` in the graph is the capture digest. Use `capture.post_id(hn_id)`
+  and `capture.mention_id(hn_id, mention)`. Text and link offsets refer to the
+  same normalized text. Sibling and hypothesis indexes start at zero.
+- Use `stable_id("contributor", capture.digest, handle)` for known authors.
+  For shows use `stable_id("show", scheme, value)` with a publisher or directory
+  ID, then a canonical feed or page URL as fallback. Use
+  `stable_id("episode", show_id, scheme, value)` with a GUID or canonical
+  episode URL. Keep conflicting IDs separate. Use
+  `stable_id("provisional", mention_id, hypothesis_index)` for guesses.
+  Key source observations by `stable_id("source", url, retrieved_at.isoformat(), digest or "")`.
+- `validate_extractions(capture, extractions)` returns a mention index for
+  `resolution.validate_against(index)`. Failures remain visible in partial
+  runs and prevent publication. Preserve the original hypothesis order,
+  stance and alternatives through any corrections. Each candidate references
+  its original index. Only one candidate per mention can count in the broader
+  set. Headline eligibility also requires resolution and publisher evidence.
+  Keep series references at show level, outside both sets.
+- `NODE_PROPERTIES`, `EDGE_PROPERTIES` and `PATTERNS` define the graph.
+  Preserve the hypothesis index when writing candidate relationships.
+  Write one headline pair per sorted show ID pair. Use `projection.digest()`
+  for provenance and `gds_run.validate_against(projection)` to check coverage
+  including isolates.

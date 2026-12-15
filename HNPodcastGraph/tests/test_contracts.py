@@ -1,0 +1,170 @@
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from hn_podcast_graph.contracts import (
+    Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Hypothesis, Pair, Projection,
+    Resolution, RunProvenance, stable_id, validate_extractions,
+)
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def read(name, record):
+    schema = TypeAdapter(record)
+    value = schema.validate_json((FIXTURES / name).read_bytes())
+    assert schema.validate_json(schema.dump_json(value)) == value
+    return value
+
+
+@pytest.fixture
+def capture():
+    return read("capture.json", Capture)
+
+
+@pytest.fixture
+def extractions():
+    return read("extractions.json", list[Extraction])
+
+
+@pytest.fixture
+def resolution():
+    return read("resolution.json", Resolution)
+
+
+def test_worked_example(capture, extractions, resolution):
+    items = json.loads((FIXTURES / "items.json").read_text())
+    assert {str(i.hn_id) for i in capture.items} == items.keys()
+    assert capture.items[7].state == "deleted" and capture.items[8].parent_id == 8
+    assert extractions[7].status == "unavailable"
+    assert extractions[8].status == "ok" and not extractions[8].mentions
+    link = capture.items[3].links[0]
+    assert capture.items[3].text[link.start:link.end] == "A"
+
+    mentions = validate_extractions(capture, extractions)
+    resolution.validate_against(mentions)
+    assert len(mentions) == 9
+    assert len(resolution.candidates) == 10
+    interview = extractions[6].mentions[0]
+    assert interview.context_ids == [6]
+    choices = [c for c in resolution.candidates if c.mention_id == capture.mention_id(7, interview)]
+    assert len({c.target_id for c in choices}) == 2
+    assert all(not c.headline and not c.broader for c in choices)
+
+    projection = read("projection.json", Projection)
+    shows = {t.name: t.id for t in resolution.targets if t.kind == "show"}
+    assert sorted(shows.values()) == projection.show_ids
+    a, b = sorted([shows["A"], shows["B"]])
+    assert projection.pairs == [Pair(left=a, right=b, weight=2)]
+
+
+def test_post_and_mention_keys(capture, extractions):
+    mention = extractions[1].mentions[0]
+    key = capture.mention_id(2, mention)
+    assert key != capture.mention_id(3, mention)
+    assert key != capture.mention_id(2, extractions[1].mentions[1])
+    assert key != capture.model_copy(update={"normalization": "v2"}).mention_id(2, mention)
+    assert key != capture.model_copy(update={"digest": "a" * 64}).mention_id(2, mention)
+    mention.hypotheses[0].confidence = 0.5
+    assert key == capture.mention_id(2, mention)
+    assert stable_id("provisional", key, 0) != stable_id("provisional", key, 1)
+    assert stable_id("episode", "A", "guid", "x") != stable_id("episode", "B", "guid", "x")
+
+
+@pytest.mark.parametrize("bad", [-0.01, 1.01, float("nan"), float("inf"), "0.9", True])
+def test_confidence(bad):
+    fields = dict(name="Episode", method="description", reason="Two possible episodes")
+    with pytest.raises(ValidationError):
+        Hypothesis(**fields, confidence=bad)
+    for bound in (0.0, 1.0):
+        assert Hypothesis(**fields, confidence=bound).confidence == bound
+
+
+def test_missing_parent_or_out_of_bounds_link(capture):
+    data = capture.model_dump()
+    data["items"][8]["parent_id"] = 99
+    with pytest.raises(ValidationError, match="parent"):
+        Capture.model_validate(data)
+    data = capture.model_dump()
+    data["items"][3]["links"][0]["end"] = 1000
+    with pytest.raises(ValidationError, match="link"):
+        Capture.model_validate(data)
+
+
+def test_failed_extraction_is_distinct_from_success(capture, extractions):
+    with pytest.raises(ValidationError):
+        Extraction(hn_id=9, status="failed", mentions=[])
+    with pytest.raises(ValueError, match="missing"):
+        validate_extractions(capture, extractions[:-1])
+    extractions[-1] = Extraction(hn_id=9, status="failed", mentions=[], error="timeout")
+    assert len(validate_extractions(capture, extractions)) == 9
+    extractions[-1] = Extraction(hn_id=9, status="unavailable", mentions=[])
+    with pytest.raises(ValueError, match="availability"):
+        validate_extractions(capture, extractions)
+
+
+def test_quote_and_context_must_belong_to_source(capture, extractions):
+    mention = extractions[6].mentions[0]
+    mention.context_ids = [2]
+    with pytest.raises(ValueError, match="context"):
+        validate_extractions(capture, extractions)
+    mention.context_ids = [6]
+    mention.quote = "different interview"
+    with pytest.raises(ValueError, match="span"):
+        validate_extractions(capture, extractions)
+
+
+def test_invalid_resolution_references(capture, extractions, resolution):
+    mentions = validate_extractions(capture, extractions)
+    choice = resolution.candidates[-1]
+    resolution.corrections.append(Correction(mention_id=choice.mention_id, hypothesis_index=2,
+                                            reason="Manual selection"))
+    with pytest.raises(ValueError, match="correction"):
+        resolution.validate_against(mentions)
+    resolution.corrections.clear()
+    choice.headline = choice.broader = True
+    with pytest.raises(ValueError, match="headline"):
+        resolution.validate_against(mentions)
+    choice.target_id = "unknown"
+    with pytest.raises(ValueError, match="reference"):
+        resolution.validate_against(mentions)
+
+
+def test_projection_and_gds_coverage():
+    projection = read("projection.json", Projection)
+    with pytest.raises(ValidationError):
+        Pair(left="B", right="A", weight=2)
+    with pytest.raises(ValidationError):
+        Pair(left="A", right="B", weight=0)
+    with pytest.raises(ValidationError):
+        Projection(show_ids=["A"], pairs=[Pair(left="A", right="B", weight=1)])
+    run = GDSRun(projection_digest=projection.digest(), neo4j_version="fixture", gds_version="fixture",
+                 settings={"concurrency": 1},
+                 rows=[GDSResult(show_id=s, component=0, community=0, betweenness=0.0)
+                       for s in projection.show_ids])
+    GDSRun.model_validate_json(run.model_dump_json()).validate_against(projection)
+    projection.show_ids.reverse()
+    run.validate_against(projection)
+    run.rows.pop()
+    with pytest.raises(ValueError, match="missing"):
+        run.validate_against(projection)
+
+
+def test_run_provenance(capture):
+    record = RunProvenance(run_id="fixture", capture_digest=capture.digest, model="offline",
+                           prompt_digest="b" * 64, schema_digest="c" * 64,
+                           dependencies={"relate-db": "1.6.0"})
+    assert RunProvenance.model_validate_json(record.model_dump_json()) == record
+
+
+def test_budget_uses_decimal_dollars():
+    prices = dict(input_usd_per_million=Decimal("0.25"), output_usd_per_million=Decimal("1.50"))
+    cap = Budget(max_usd=Decimal("0.01"), **prices)
+    assert Budget.model_validate_json(cap.model_dump_json()) == cap
+    for bad in (Decimal("-0.01"), Decimal("NaN"), 0.1):
+        with pytest.raises(ValidationError):
+            Budget(max_usd=bad, **prices)
