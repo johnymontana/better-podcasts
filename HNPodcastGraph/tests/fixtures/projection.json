@@ -1,0 +1,14 @@
+{
+  "show_ids": [
+    "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+    "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+    "show:df2509885cc36ed63bec8e2b90e8c4659d1a4ba06695d0de792a39cb2027bbcb"
+  ],
+  "pairs": [
+    {
+      "left": "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+      "right": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "weight": 2
+    }
+  ]
+}

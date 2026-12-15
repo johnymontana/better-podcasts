@@ -1,0 +1,207 @@
+[
+  {
+    "hn_id": 1,
+    "status": "ok",
+    "mentions": []
+  },
+  {
+    "hn_id": 2,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 12,
+        "end": 13,
+        "quote": "A",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "A",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      },
+      {
+        "start": 18,
+        "end": 19,
+        "quote": "B",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "B",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 3,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 15,
+        "end": 16,
+        "quote": "A",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "A",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      },
+      {
+        "start": 21,
+        "end": 22,
+        "quote": "B",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "B",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 4,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 7,
+        "end": 8,
+        "quote": "A",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "A",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 5,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 12,
+        "end": 13,
+        "quote": "B",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "B",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 6,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 10,
+        "end": 11,
+        "quote": "B",
+        "kind": "show",
+        "stance": "critical",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "B",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      },
+      {
+        "start": 26,
+        "end": 27,
+        "quote": "C",
+        "kind": "show",
+        "stance": "positive",
+        "context_ids": [],
+        "hypotheses": [
+          {
+            "name": "C",
+            "confidence": 0.95,
+            "method": "name",
+            "reason": "Title appears in the post"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 7,
+    "status": "ok",
+    "mentions": [
+      {
+        "start": 8,
+        "end": 22,
+        "quote": "that interview",
+        "kind": "episode",
+        "stance": "positive",
+        "context_ids": [
+          6
+        ],
+        "hypotheses": [
+          {
+            "name": "Interview part one",
+            "confidence": 0.55,
+            "method": "context",
+            "reason": "Both interviews fit the parent",
+            "show_hint": "B"
+          },
+          {
+            "name": "Interview part two",
+            "confidence": 0.45,
+            "method": "context",
+            "reason": "Both interviews fit the parent",
+            "show_hint": "B"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "hn_id": 8,
+    "status": "unavailable",
+    "mentions": []
+  },
+  {
+    "hn_id": 9,
+    "status": "ok",
+    "mentions": []
+  }
+]

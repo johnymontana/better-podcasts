@@ -1,0 +1,158 @@
+{
+  "targets": [
+    {
+      "id": "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+      "kind": "show",
+      "name": "A",
+      "checks": [
+        {
+          "url": "https://publisher.example/A",
+          "retrieved_at": "2026-01-01T00:00:00Z",
+          "digest": "798640599597df7a8daa32b1132f07850a68b5e71bd295650399a38074f52804",
+          "outcome": "verified",
+          "reason": "Explicit publisher listing"
+        }
+      ]
+    },
+    {
+      "id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "kind": "show",
+      "name": "B",
+      "checks": [
+        {
+          "url": "https://publisher.example/B",
+          "retrieved_at": "2026-01-01T00:00:00Z",
+          "digest": "955cca1ceba45052d85984d3a2565f4ce25b7488602c60a165598bf80b26e472",
+          "outcome": "verified",
+          "reason": "Explicit publisher listing"
+        }
+      ]
+    },
+    {
+      "id": "show:df2509885cc36ed63bec8e2b90e8c4659d1a4ba06695d0de792a39cb2027bbcb",
+      "kind": "show",
+      "name": "C",
+      "checks": [
+        {
+          "url": "https://publisher.example/C",
+          "retrieved_at": "2026-01-01T00:00:00Z",
+          "digest": "c2e8c0cc2e73b9bd1ba9ef1979e73169b471e25b0e9909efe98fde462c0bf55f",
+          "outcome": "verified",
+          "reason": "Explicit publisher listing"
+        }
+      ]
+    },
+    {
+      "id": "episode:461d55d73c50e4412c691224dbbaa3cb2729c568849f96eaa221aa909026674d",
+      "kind": "episode",
+      "name": "Interview part one",
+      "show_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "checks": [
+        {
+          "url": "https://publisher.example/Interview-part-one",
+          "retrieved_at": "2026-01-01T00:00:00Z",
+          "digest": "7bdbe7984d54561e1fb7fd71bc9c3bbcdadc604b22a1fd75887bc956cba48971",
+          "outcome": "verified",
+          "reason": "Explicit publisher listing"
+        }
+      ]
+    },
+    {
+      "id": "episode:2c6bb96a95839b40e7d0d2704091974a728391ab8e051f7449ffd228fb0ec02e",
+      "kind": "episode",
+      "name": "Interview part two",
+      "show_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "checks": [
+        {
+          "url": "https://publisher.example/Interview-part-two",
+          "retrieved_at": "2026-01-01T00:00:00Z",
+          "digest": "b3aeda7d0771928b063d3ff117a366bcb38ae1aa645f4436dc10bc591aabdc0a",
+          "outcome": "verified",
+          "reason": "Explicit publisher listing"
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "mention_id": "mention:b36a05d250c3227b5404a94539b2116ad44adeb89d181d7495814bd6f2273598",
+      "hypothesis_index": 0,
+      "target_id": "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:05cafe2080902a8943d3c254c687d110617cefc9bfc49aa230619da5b22495aa",
+      "hypothesis_index": 0,
+      "target_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:298fa30fa25812985bbdc71ff1b8debffe4452bf1a4c9421a8ac6e2040f873fa",
+      "hypothesis_index": 0,
+      "target_id": "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:132f2507d55cad4e5c66627f7dcf7a84347d4e35ce68256196e1adbfe5028a7c",
+      "hypothesis_index": 0,
+      "target_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:b790e34c74487dfc86b04b9ffbe0727047bfcc958c5cf47747215ebd55602fb1",
+      "hypothesis_index": 0,
+      "target_id": "show:83aa4675182d6b46751dbe68384be920f248f4472f21668751a2619d33040e95",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:dca9b8b7de1ae0e63dbf5d1602e25459bd032d3d867708118bd10efcbff7b929",
+      "hypothesis_index": 0,
+      "target_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:2b24063023fd9cc48d878d82badb8b5444b7f91902ab13e8f870f3348bb9cfec",
+      "hypothesis_index": 0,
+      "target_id": "show:acde71b5740aaba01ff30353ed2d6b8f57abcace3e11f969ed1ee17667575e83",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:2eb48a28629d7f2de2c1ca81f9cc063c786045a2dac600a8d29a3ec3e3c78691",
+      "hypothesis_index": 0,
+      "target_id": "show:df2509885cc36ed63bec8e2b90e8c4659d1a4ba06695d0de792a39cb2027bbcb",
+      "status": "resolved",
+      "headline": true,
+      "broader": true
+    },
+    {
+      "mention_id": "mention:1177bd21fb6cf1429a9279072b5fbaa098e9b02b3a9e02130c2d67b56976203b",
+      "hypothesis_index": 0,
+      "target_id": "episode:461d55d73c50e4412c691224dbbaa3cb2729c568849f96eaa221aa909026674d",
+      "status": "ambiguous",
+      "headline": false,
+      "broader": false
+    },
+    {
+      "mention_id": "mention:1177bd21fb6cf1429a9279072b5fbaa098e9b02b3a9e02130c2d67b56976203b",
+      "hypothesis_index": 1,
+      "target_id": "episode:2c6bb96a95839b40e7d0d2704091974a728391ab8e051f7449ffd228fb0ec02e",
+      "status": "ambiguous",
+      "headline": false,
+      "broader": false
+    }
+  ]
+}
