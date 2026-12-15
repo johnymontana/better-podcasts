@@ -13,6 +13,59 @@ extension XCTestCase {
 }
 
 final class LibraryStoreTests: XCTestCase {
+    @MainActor
+    func testStartupFailureRedactionAndRetryPreserveLibrary() async throws {
+        let services = AppServices(environment: [
+            "BP_TEST_LIBRARY": UUID().uuidString,
+            "BP_TEST_OPEN": "mismatch,mismatch,unknown,full,newer"
+        ])
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let url = try XCTUnwrap(services.databaseURL)
+        let root = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let trip = Playlist(id: "trip", name: "SecretTrip", episodeIDs: [])
+        do {
+            let store = try await LibraryStore.open(at: url)
+            var library = Library()
+            library.playlists = [trip]
+            try await store.save(library, replacing: Library())
+            try await store.checkpoint()
+        }
+
+        let app = AppModel(services: services)
+        await app.load()
+        XCTAssertEqual(app.startupError?.category.rawValue, "STORE")
+        XCTAssertEqual(app.startupError?.repeated, false)
+        XCTAssertTrue(app.catalog.isEmpty)
+
+        async let retry: Void = app.load()
+        async let overlappingLoad: Void = app.load()
+        _ = await (retry, overlappingLoad)
+        XCTAssertEqual(fixtures.openAttempts, 2)
+        XCTAssertEqual(app.startupError?.category.rawValue, "STORE")
+        XCTAssertEqual(app.startupError?.repeated, true)
+
+        for code in ["OPEN", "SPACE", "UPDATE"] {
+            await app.load()
+            XCTAssertEqual(app.startupError?.category.rawValue, code)
+            XCTAssertEqual(app.startupError?.repeated, true)
+            XCTAssertNil(app.error)
+        }
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertEqual(app.library.playlists, [trip])
+        XCTAssertFalse(app.catalog.isEmpty)
+        await app.load()
+        XCTAssertEqual(fixtures.openAttempts, 6)
+    }
+
+    func testStartupSpaceAdviceNeedsConfirmedExhaustion() {
+        XCTAssertEqual(LibraryStore.OpenFailure(POSIXError(.ENOSPC)), .lowSpace)
+        XCTAssertEqual(LibraryStore.OpenFailure(URLError(.cannotWriteToFile)), .unavailable)
+        XCTAssertEqual(LibraryStore.OpenFailure(RelateError.decoding("No space at /private/SecretTrip.rl")), .unavailable)
+    }
+
     func testLegacyLibrarySurvivesRepeatedUpgrade() async throws {
         let url = try temporaryStore()
         let fixture = try await LegacyLibraryFixture.write(to: url)

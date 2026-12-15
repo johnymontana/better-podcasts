@@ -164,6 +164,86 @@ final class NavigationTests: XCTestCase {
 
 @MainActor
 final class PostcardShellTests: XCTestCase {
+    private let unavailable = "Saved episodes and playlists are unavailable. Better Podcasts hasn’t reset your library."
+
+    private func startWithOpenFailures(_ failures: String, largestText: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_MODE": "fixtures",
+            "BP_TEST_LIBRARY": UUID().uuidString,
+            "BP_TEST_OPEN": failures
+        ]
+        if largestText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Can’t open your library"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[unavailable].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Try again").count, 1)
+        XCTAssertFalse(app.buttons["Copy code"].exists)
+        return app
+    }
+
+    func testLibraryOpenRetryAndSafeSupportCodes() {
+        let app = startWithOpenFailures("mismatch,mismatch,unknown,full,newer")
+        let retry = app.buttons["Try again"]
+        let space = app.staticTexts["Free some space on this device, then try again."]
+        let update = app.staticTexts["Update Better Podcasts to open this newer library."]
+        XCTAssertFalse(space.exists)
+        XCTAssertFalse(app.debugDescription.contains("SecretTrip"))
+        capture("Library unavailable")
+        for code in ["STORE", "OPEN", "SPACE", "UPDATE"] {
+            retry.tap()
+            if code == "STORE" {
+                let opening = app.descendants(matching: .any)["Opening library…"].firstMatch
+                XCTAssertTrue(opening.waitForExistence(timeout: 3))
+                XCTAssertFalse(retry.exists)
+            }
+            let support = app.staticTexts["For help, open a Better Podcasts issue on GitHub. Share only the code \(code)."]
+            XCTAssertTrue(support.waitForExistence(timeout: 8))
+            XCTAssertEqual(app.buttons["Copy code"].value as? String, code)
+            XCTAssertEqual(space.exists, code == "SPACE")
+            XCTAssertEqual(update.exists, code == "UPDATE")
+            let screen = app.debugDescription
+            for privateText in ["/private/SecretTrip.rl", "SecretTrip", "Relate mismatch", "delete schema"] {
+                XCTAssertFalse(screen.contains(privateText))
+            }
+            if code == "STORE" { capture("Support after retry") }
+        }
+        retry.tap()
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(retry.exists)
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["New Playlist"].exists)
+        capture("Library after retry")
+        app.buttons["Offline"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))
+        capture("Offline after retry")
+    }
+
+    func testLibraryOpenRetryAtLargestText() {
+        let app = startWithOpenFailures("mismatch,mismatch", largestText: true)
+        XCTAssertGreaterThan(app.staticTexts[unavailable].frame.height, 150)
+        capture("Library error · largest text · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        let retry = app.buttons["Try again"]
+        tap(retry, in: app)
+        let copy = app.buttons["Copy code"]
+        // A sliver above the iPad home indicator can already be hittable.
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        if copy.frame.maxY > app.frame.maxY { app.swipeUp() }
+        tap(copy, in: app)
+        XCTAssertLessThanOrEqual(copy.frame.maxY, app.frame.maxY)
+        let copied = app.buttons.matching(NSPredicate(format: "label == 'Copy code' AND value == 'Copied STORE'"))
+        XCTAssertTrue(copied.firstMatch.waitForExistence(timeout: 5))
+        capture("Support code · largest text")
+        if !retry.isHittable { app.swipeDown() }
+        tap(retry, in: app)
+        XCTAssertTrue(app.buttons["Offline"].firstMatch.waitForExistence(timeout: 15))
+        app.buttons["Offline"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Ready to play"].waitForExistence(timeout: 5))
+    }
+
     func testFirstLaunchAndSettings() {
         let app = start()
         for tab in ["Discover", "Library", "Offline", "Search"] {
