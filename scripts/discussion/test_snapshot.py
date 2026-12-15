@@ -11,12 +11,13 @@ import unittest
 
 from build import build, encode, parse
 from capture import changes
-from starter.catalog import public_url
+from starter.catalog import generate, public_url
 from starter.episodes import publisher_url
 
 FIXTURE = Path(__file__).with_name("fixture")
 ROOT = Path(__file__).resolve().parents[2]
 AUDIT = ROOT / "Data/Discussion/2026-12-14"
+RELEASE = ROOT / "Data/Discussion/2026-12-15"
 CATALOG = ROOT / "BetterPodcasts/Resources/Catalog.json"
 STARTER = ROOT / "StarterCatalog"
 
@@ -267,6 +268,7 @@ class AuditTests(unittest.TestCase):
     def setUp(self):
         self.catalog = json.loads(CATALOG.read_bytes())
         self.seed = json.loads((AUDIT / "seed.json").read_bytes())
+        self.ordinary = generate((STARTER / "Frozen.jsonl").read_bytes(), CATALOG.read_bytes())
         with (AUDIT / "review.csv").open(encoding="utf-8", newline="") as file:
             self.rows = list(csv.DictReader(file))
 
@@ -318,14 +320,81 @@ class AuditTests(unittest.TestCase):
         self.assertTrue({(show["commentID"], show["id"]) for show in self.catalog}
                         <= {(m["post"], m["show"]) for m in mentions})
 
+    def test_december_14_release_pins_match_original_inputs(self):
+        pins = (AUDIT / "CatalogRelease.sha256").read_text().splitlines()
+        files = [CATALOG, STARTER / "StarterCatalog.json", STARTER / "StarterManifest.json",
+                 AUDIT / "seed.json", AUDIT / "manifest.json"]
+        original = [self.ordinary[f.name] if f.parent == STARTER else f.read_bytes() for f in files]
+        self.assertEqual([f"{sha256(data).hexdigest()}  {f.relative_to(ROOT)}" for f, data in zip(files, original)], pins)
+        manifest = json.loads(self.ordinary["StarterManifest.json"])
+        self.assertTrue(manifest["distribution"].startswith("Approved 2026-12-15."))
+        self.assertEqual(sha256((STARTER / "Frozen.jsonl").read_bytes()).hexdigest(), manifest["frozenSHA256"])
+
     def test_release_pins_match_both_manifests_and_bundled_bytes(self):
         pins = (ROOT / "Data/CatalogRelease.sha256").read_text().splitlines()
         files = [CATALOG, STARTER / "StarterCatalog.json", STARTER / "StarterManifest.json",
-                 AUDIT / "seed.json", AUDIT / "manifest.json"]
+                 RELEASE / "seed.json", RELEASE / "manifest.json"]
         self.assertEqual([f"{sha256(f.read_bytes()).hexdigest()}  {f.relative_to(ROOT)}" for f in files], pins)
-        manifest = json.loads((STARTER / "StarterManifest.json").read_bytes())
-        self.assertTrue(manifest["distribution"].startswith("Approved 2026-12-15."))
-        self.assertEqual(sha256((STARTER / "Frozen.jsonl").read_bytes()).hexdigest(), manifest["frozenSHA256"])
+        # The approved packet binds both seeds, both manifests, the catalog and the audit exclusions.
+        data = (RELEASE / "manifest.json").read_bytes()
+        self.assertEqual("d6887135d817f1af6125a03c59996b06aa18459105fde5e152fe297dd0a280ef", sha256(data).hexdigest())
+        manifest = json.loads(data)
+        self.assertNotIn("preview", manifest)
+        self.assertEqual(0, manifest["rawTextsReleased"])
+        for file, digest in manifest["outputs"].items():
+            directory = STARTER if file.startswith("Starter") else RELEASE
+            self.assertEqual(digest, sha256((directory / file).read_bytes()).hexdigest())
+        revision = json.loads((RELEASE / "revision.json").read_bytes())
+        self.assertEqual("756522f014028330a24463b91d510e9f9651fc2d809f3aa2c325350750884a05", revision["sourceSHA256"])
+        for key, value in revision.items():
+            self.assertEqual(value, manifest[key])
+        for key, file in [("review", RELEASE / "review.csv"), ("episodeReview", RELEASE / "episode-review.csv"),
+                          ("episodeFacts", RELEASE / "episode-facts.jsonl"), ("frozen", STARTER / "Frozen.jsonl"),
+                          ("catalog", CATALOG)]:
+            self.assertEqual(revision[key + "SHA256"], sha256(file.read_bytes()).hexdigest())
+
+    def test_approved_pair_keeps_the_ordinary_selection_and_all_exclusions(self):
+        seed = json.loads((RELEASE / "seed.json").read_bytes())
+        manifest = json.loads((RELEASE / "manifest.json").read_bytes())
+        self.assertEqual(manifest["revision"], seed["revision"])
+        self.assertEqual((518, 401), (len(seed["posts"]), seed["authorCount"]))
+        self.assertTrue(all(set(post) == {"id", "parent", "ordinal", "created", "author", "state"}
+                            for post in seed["posts"]))
+        self.assertEqual(551, len(seed["mentions"]))
+        self.assertEqual({"positive": 273, "neutral": 98, "critical": 34, "unclear": 146},
+                         Counter(m["stance"] for m in seed["mentions"]))
+        self.assertTrue(all(set(m) == {"post", "show", "method", "start", "end", "stance"}
+                            for m in seed["mentions"]))
+        self.assertTrue({(m["post"], m["show"], m["stance"]) for m in self.seed["mentions"]}
+                        <= {(m["post"], m["show"], m["stance"]) for m in seed["mentions"]})
+        self.assertEqual({"approved": 580, "quarantine": 97}, manifest["reviewSpans"])
+        with (RELEASE / "episode-review.csv").open(encoding="utf-8", newline="") as file:
+            rows = list(csv.DictReader(file))
+        self.assertEqual({"approved": 105, "quarantine": 75}, Counter(r["status"] for r in rows))
+        links = seed["episodeMentions"]
+        self.assertEqual(101, len(links))
+        self.assertEqual({(int(r["post"]), r["show"], r["publisher"], r["certainty"], r["listing"])
+                          for r in rows if r["status"] == "approved"},
+                         {(m["post"], m["show"], m["publisher"], m["certainty"], m["listing"]) for m in links})
+        self.assertEqual({("confirmed", "listed"): 53, ("possible", "listed"): 42,
+                          ("confirmed", "unavailable"): 3, ("possible", "unavailable"): 3},
+                         Counter((m["certainty"], m["listing"]) for m in links))
+        for link in links:
+            self.assertEqual(link["listing"] == "listed", "episodeID" in link)
+            self.assertEqual(link["certainty"] == "possible", bool(link.get("explanation")))
+            self.assertTrue(set(link) <= {"post", "show", "start", "end", "publisher", "certainty", "label",
+                                          "listing", "episodeID", "published", "parent", "explanation"})
+        ids = {m["episodeID"] for m in links if "episodeID" in m}
+        original = json.loads(self.ordinary["StarterCatalog.json"])["episodes"]
+        starter = json.loads((STARTER / "StarterCatalog.json").read_bytes())["episodes"]
+        before = {e["id"] for e in original}
+        self.assertEqual((92, 12, 80), (len(ids), len(ids & before), len(ids - before)))
+        self.assertEqual(977, len(starter))
+        self.assertEqual([e["id"] for e in original] + sorted(ids - before), [e["id"] for e in starter])
+        self.assertEqual(12, sum(a["title"] != b["title"] for a, b in zip(original, starter)))
+        for a, b in zip(original, starter):
+            self.assertEqual(dict(a, title=b["title"]) if a["id"] in ids else a, b)
+        self.assertTrue(all(public_url(e["audioURL"]) and e["summary"] == "" for e in starter))
 
     def test_stance_and_quarantine(self):
         rows = self.rows
@@ -378,8 +447,8 @@ class AuditTests(unittest.TestCase):
             self.assertIn((r["show"], r["activePost"], r["method"], r["stance"]), approved)
 
     def test_starter_omits_withdrawn_shows_and_disputed_recordings(self):
-        manifest = json.loads((STARTER / "StarterManifest.json").read_bytes())
-        data = (STARTER / "StarterCatalog.json").read_bytes()
+        manifest = json.loads(self.ordinary["StarterManifest.json"])
+        data = self.ordinary["StarterCatalog.json"]
         self.assertEqual(sha256(CATALOG.read_bytes()).hexdigest(), manifest["catalogSHA256"])
         self.assertEqual(sha256(data).hexdigest(), manifest["outputSHA256"])
         self.assertEqual([(s["id"], s["feed"], s["commentID"]) for s in self.catalog],

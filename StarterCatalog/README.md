@@ -9,11 +9,12 @@ publication time when known and a duration. It makes no claim about local audio.
 [Episode pages](../BetterPodcasts/Model/EpisodeRepository.swift) import the
 listings locally. A separate test seed keeps simulator fixtures isolated.
 
-**Approved December 15, 2026.** The [maintainer review](../Data/Discussion/2026-12-14/Review.md)
+**Approved December 15, 2026.** The [maintainer review](../Data/Discussion/2026-12-15/Review.md)
 covers the exact starter catalog and manifest in both Debug and Release.
 [Release builds](../project.yml) check the [approved digests](../Data/CatalogRelease.sha256)
 and exclude test resources.
-See [the starter catalog decision](../Docs/adr/0005-starter-catalog.md) and
+The manifest requires separate approval. The linked decision records it.
+See [the reviewed listings decision](../Docs/adr/0032-mentioned-episode-listings.md) and
 [the catalog rule](../Docs/adr/0002-discussion-catalog.md).
 
 ## Review inventory
@@ -24,18 +25,23 @@ removed six ambiguous shows and their 15 listings, improved eight source
 links and corrected 15 BBC HTTPS routes without changing IDs. The generator
 also withholds three unrelated season listings and a repeated clip. These
 four holds apply to exact dates, XML hashes, shows and episode IDs.
-The approved catalog has 897 listings for 300 of 318 active shows and uses
-309,786 bytes, below the 512 KiB seed budget.
+The December 14 selection supplies 897 listings for 300 of 318 active shows.
+
+The [December 15 review](../Data/Discussion/2026-12-15/Review.md) connects
+92 listed episodes to discussion items, including 12 overlaps. It adds
+80 listings in episode ID order. All 977 listings fit in 335,348 bytes of
+the 512 KiB seed budget. Coverage remains 300 shows. Six source-only
+references have no starter entry.
 
 | Review material | Contents and disposition |
 |---|---|
 | [Catalog.json](../BetterPodcasts/Resources/Catalog.json) | Existing membership, feed URL and HN source. No new shows or endorsement claims. |
 | [Frozen.jsonl](Frozen.jsonl) | One reduced factual extract per show in catalog order. Each records the feed URL, UTC capture date and SHA-256 of the raw response. Keep this build input outside the bundle. |
-| [StarterCatalog.json](StarterCatalog.json) | Episode IDs, public HTTPS enclosure references, dates, durations, generated UTC labels and blank summaries. Review public URLs and distribution scope again on refresh. |
+| [StarterCatalog.json](StarterCatalog.json) | Episode IDs, public HTTPS enclosure references, dates, durations, generated date labels or reviewed topic labels and blank summaries. Review public URLs and distribution scope again on refresh. |
 | [StarterManifest.json](StarterManifest.json) | SHA-256 of the catalog, frozen extract and exact seed bytes, size, coverage and per-show inventory. Check each feed and its `commentID` against the [discussion](https://news.ycombinator.com/item?id=50876124). |
 | [Sample](Sample/) | Project-authored parser and importer fixture for tests only. Its two catalog IDs and example.org URLs exercise the same format independently of the release. |
 
-For the December files use only the generated labels. No permission is assumed for publisher titles,
+Use the approved labels. No permission is assumed for publisher episode titles,
 summaries, transcripts, thumbnails or audio. None are included. Use the app's
 existing cover placeholders. Retain neither raw feed XML nor private links in a
 distribution. The public URLs may redirect through publisher analytics services.
@@ -56,8 +62,8 @@ later repeats of the same show-scoped identity.
 For each refresh, review the captured hashes, source mappings, exclusions,
 URL parameters and distribution scope. Withhold disputed entries, regenerate
 and record the reviewer, date, approved digests and exceptions. Only after
-approval, pin the reviewed pending manifest in [the legacy generator](../scripts/starter/catalog.py),
-regenerate and update the Release checksums. Keep the fixture exclusions.
+approval, stage the [reviewed pair](../Data/Discussion/README.md#detached-rebuild-and-approval)
+and update the Release checksums. Keep the fixture exclusions.
 Compare the packaged files to the approved bytes. A changed capture does
 not inherit approval.
 
@@ -66,7 +72,8 @@ not inherit approval.
 The bundle-relative names are `StarterCatalog.json` and
 `StarterManifest.json`. The seed contains integer `format`, the most recent
 UTC capture day `captured` (YYYY-MM-DD), and `episodes` in catalog order and
-then [FeedClient](../BetterPodcasts/Services/FeedClient.swift) order. Decode
+then [FeedClient](../BetterPodcasts/Services/FeedClient.swift) order for the
+ordinary selection. Additional listings follow in episode ID order. Decode
 [Episode](../BetterPodcasts/Model/Models.swift) with
 `JSONDecoder.dateDecodingStrategy = .secondsSince1970`. Unknown dates are absent.
 Duration is in seconds, with zero for unknown. Verify `outputSHA256` against the
@@ -74,9 +81,10 @@ exact bytes including the final newline. There is no user state in this format.
 
 ## Offline verification
 
-Run from the repository root with Xcode 26 and Python 3.9 or later.
+Run from the repository root with Xcode 26 and Python 3.10 or later.
 The verifier compiles the production parser locally, processes only the two
-sample XML files and rebuilds the full catalog from the frozen extract. It
+sample XML files plus the synthetic episode fixture and rebuilds the full
+catalog from the frozen extracts and active discussion review. It
 checks the committed bytes, approval scope, identity and enclosure cases, invalid
 dates, duplicate IDs, unknown shows, unsafe URLs and unwanted fields. CI needs only the first
 command. To compare two independent builds, run the remaining commands too.
@@ -101,10 +109,10 @@ python3 scripts/starter/capture.py
 scripts/starter-catalog freeze .build/starter/refreshed
 ```
 
-Inspect the three generated files and exceptions before copying
-`Frozen.jsonl`, `StarterCatalog.json` and `StarterManifest.json` into this
-review directory. Repeat offline verification and independent review for every
-refresh. Never promote the test fixture or the private capture.
+This produces the ordinary selection only. Review the new frozen input
+and exclusions before building a new pair. Repeat offline verification
+and independent review for every refresh. Never promote the test fixture
+or the private capture.
 
 ## Reviewed episode targets
 

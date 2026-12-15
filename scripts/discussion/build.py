@@ -161,7 +161,7 @@ def episode_evidence(rows, facts, posts, texts, mentions):
             edge["published"] = listing["published"]
         if row["listing"] == "listed":
             edge["episodeID"] = listing["id"]
-            listings[listing["id"]] = dict(listing, showID=show, title=row["label"], summary=""), day
+            listings[listing["id"]] = listing, day
         old = sources.get((post, target))
         if not old or (start, end) < (old["start"], old["end"]):
             sources[post, target] = edge

@@ -30,7 +30,9 @@ Open **Acquired** in Discover, scroll to **Also recommended** and tap **See who 
   <a href="Docs/Screenshots/Search.png"><img src="Docs/Screenshots/Search.png" width="31%" alt="Local results for Nvidia in Acquired episodes, marked Listing only"></a>
 </p>
 
-**Shared recommendations · Source thread · Local search.** The [December 14 snapshot](Data/Discussion/2026-12-14/Review.md) preserves 455 thread positions, 357 contributor IDs and 518 reviewed show links. Only the 261 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
+**Shared recommendations · Source thread · Local search.** The [December 15 snapshot](Data/Discussion/2026-12-15/Review.md) preserves 518 thread positions, 401 contributor IDs and 551 reviewed show links. Only the 273 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
+
+The review connects 59 posts to 98 episodes. It records 56 confirmed and 45 possible associations. Three episodes have two sources each. The starter includes 92 of the episodes. For example, item 50877348 identifies Acquired’s **How Visa built its payment network**, which you can save before refreshing. For six others you can inspect the source even though a listing is unavailable.
 
 To try the search above, refresh Acquired while connected. Switch to Offline mode and search for **Nvidia**. Cached titles and notes remain searchable. **Listing only** means the episode still needs audio.
 
@@ -50,7 +52,7 @@ To try the search above, refresh Acquired while connected. Switch to Offline mod
 
 | Available on the device | When a connection helps |
 | --- | --- |
-| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 897 dated listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
+| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 977 listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
 | Follow shows, edit playlists, inspect recommendations and search indexed text. | Fetch artwork and publisher transcripts. Read the original posts on Hacker News. |
 | Play verified downloads, resume a queue and read saved transcripts. | Stream or download audio. The app ships without recordings. |
 
@@ -71,7 +73,7 @@ See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcr
 
 [![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credited people and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
 
-**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. The dashed relationships require episode-specific evidence. The December snapshot has no verified episode links, so episode details point to the show’s source. The three circles below the divider are records the app reads by property.
+**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. Each `EPISODE_MENTION` records certainty and availability. Only 53 confirmed associations with exact listings create `VERIFIED_FOR` and `REFERS_TO` links. Episodes without an association fall back to the show’s source. The three circles below the divider are records the app reads by property.
 
 ### Which other shows did the same people recommend?
 
@@ -89,7 +91,7 @@ ORDER BY supporters DESC, id
 LIMIT 10
 ```
 
-The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts a contributor once even if they repeat a recommendation. The active catalog and discussion revisions keep withdrawn sources out of the result. With the bundled data, **Dan Carlin’s Hardcore History** has two supporters. **Syntax**, **Lex Fridman Podcast** and **Tatort Kunst** each have one.
+The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts a contributor once even if they repeat a recommendation. The active catalog and discussion revisions keep withdrawn sources out of the result. With the bundled data, **Dan Carlin’s Hardcore History** has two supporters. **Syntax**, **Lex Fridman Podcast**, **My First Million** and **Tatort Kunst** each have one.
 
 ### Library, discovery and search
 

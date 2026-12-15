@@ -432,11 +432,74 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(edges["REFERS_TO"], 1)
     }
 
-    func testAuditedReleaseSeedHasPositionsWithoutUnapprovedTextOrLinks() async throws {
+    func testAuditedReleaseSeedLinksOnlyConfirmedListedReferences() async throws {
+        let services = AppServices(environment: [:])
         let store = try await LibraryStore.open(at: temporaryStore())
         let (shows, _) = try await store.load(catalog: catalog("Catalog"))
         let repo = DiscussionRepository(store: store)
-        let seed = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
+        let seed = try await DiscussionRepository.Seed.bundled(services: services)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        try await repo.importSeed(seed, starter: starter)
+
+        let edges = try await counts(store)
+        XCTAssertEqual(edges, ["PART_OF": 518, "REPLY_TO": 517, "WROTE": 518, "MENTIONS": 551,
+                               "PUBLISHED": 977, "EPISODE_MENTION": 101, "VERIFIED_FOR": 53, "REFERS_TO": 53])
+        XCTAssertTrue(seed.posts.allSatisfy { $0.context == nil })
+        XCTAssertTrue(seed.mentions.allSatisfy { $0.context == nil })
+        let authors = try await store.db.read("MATCH (u:HNUser) RETURN count(u) AS total")
+        XCTAssertEqual(try authors.first?.get("total", as: Int.self), 401)
+
+        // Every verified edge must agree with the approved post, show and recording.
+        let verified = try await store.db.read("""
+            MATCH (n:Post)-[v:VERIFIED_FOR]->(p:Podcast)-[:PUBLISHED]->(e:Episode)<-[:REFERS_TO]-(n)
+            WHERE v.episodeID = e.id
+            RETURN n.id AS post, p.id AS show, e.id AS episode
+            """)
+        let expected = try XCTUnwrap(seed.episodeMentions).filter { $0.certainty == .confirmed && $0.listing == .listed }
+        let actualLinks = try verified.map { row in
+            try [String(row.get("post", as: Int.self)), row.get("show"), row.get("episode")]
+        }
+        let approvedLinks = try expected.map { [String($0.post), $0.show, try XCTUnwrap($0.episodeID)] }
+        XCTAssertEqual(Set(actualLinks).count, 53)
+        XCTAssertEqual(Set(actualLinks), Set(approvedLinks))
+
+        let page = try await repo.mentionedEpisodes(limit: 100)
+        XCTAssertEqual(page.revision.discussion, seed.revision)
+        XCTAssertEqual(page.revision.starter, starter?.revision)
+        XCTAssertNil(page.next)
+        XCTAssertEqual(Set(page.items.map(\.id)).count, 98)
+        let confirmed = page.items.filter { $0.certainty == .confirmed }
+        let possible = page.items.filter { $0.certainty == .possible }
+        XCTAssertEqual(confirmed.count, 53)
+        XCTAssertEqual(possible.count, 45)
+        XCTAssertEqual(confirmed.compactMap(\.episode).count, 50)
+        XCTAssertEqual(possible.compactMap(\.episode).count, 42)
+        XCTAssertEqual(confirmed.flatMap(\.sources).count, 56)
+        XCTAssertEqual(possible.flatMap(\.sources).count, 45)
+        XCTAssertEqual(Set(page.items.flatMap(\.sources).map(\.id)).count, 59)
+        XCTAssertTrue(possible.allSatisfy { $0.primary.explanation?.isEmpty == false })
+
+        let acquired = try XCTUnwrap(shows.first { $0.id == show })
+        let visa = "38dfc25e9a08dccf6566c807276580c9519a7a11d9422b5855cb189ce27ff3f3"
+        let listing = try XCTUnwrap(confirmed.first { $0.episode?.id == visa })
+        XCTAssertEqual(listing.id.show, show)
+        XCTAssertEqual(listing.title, "How Visa built its payment network")
+        XCTAssertEqual(listing.primary.id, 50877348)
+        let sources = try await repo.sources(show: acquired, episodeID: visa)
+        XCTAssertEqual(sources.map(\.id), [50877348])
+        XCTAssertEqual(sources.map(\.certainty), [.confirmed])
+        let reply = try await repo.thread(id: 50877348)
+        XCTAssertEqual(reply?.post.parent, 50876509)
+        XCTAssertEqual(reply?.associations.map(\.id), [listing.id])
+        XCTAssertEqual(reply?.episodes.map(\.id), [visa])
+    }
+
+    func testDecember14SeedHasPositionsWithoutUnapprovedTextOrLinks() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, _) = try await store.load(catalog: catalog("Catalog"))
+        let repo = DiscussionRepository(store: store)
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "December14", withExtension: "json"))
+        let seed = try JSONDecoder().decode(DiscussionRepository.Seed.self, from: Data(contentsOf: file))
         try await repo.importSeed(seed)
         let edges = try await counts(store)
         XCTAssertEqual(edges, ["PART_OF": 455, "REPLY_TO": 454, "WROTE": 455, "MENTIONS": 518])

@@ -17,9 +17,31 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
         let seed = try await DiscussionRepository.Seed.bundled(services: live)
         let release = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
         XCTAssertEqual(seed.revision, release.revision)
-        XCTAssertEqual(seed.mentions.count, 518)
+        XCTAssertEqual(seed.mentions.count, 551)
+        XCTAssertEqual(seed.mentions.filter { $0.stance == "positive" }.count, 273)
         XCTAssertEqual(seed.mentions.map(\.post), release.mentions.map(\.post))
         XCTAssertFalse(seed.mentions.contains { $0.post == 11 || $0.post == 12 })
+    }
+
+    func testBundledSupportersUseOnlyIndependentPositiveShowEvidence() async throws {
+        let services = AppServices(environment: [:])
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog("Catalog"))
+        let repo = DiscussionRepository(store: store)
+        let seed = try await DiscussionRepository.Seed.bundled(services: services)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        try await repo.importSeed(seed, starter: starter)
+        let ranked = try await repo.recommendations(for: show)
+        XCTAssertEqual(ranked, [
+            .init(id: history, supporters: [
+                .init(id: 2, seedPosts: [50876509], candidatePosts: [50876509]),
+                .init(id: 7, seedPosts: [50877348], candidatePosts: [50877348])
+            ]),
+            .init(id: "1253186678", supporters: [.init(id: 6, seedPosts: [50876718], candidatePosts: [50876698])]),
+            .init(id: "1434243584", supporters: [.init(id: 331, seedPosts: [50885967], candidatePosts: [50885967])]),
+            .init(id: "1469759170", supporters: [.init(id: 385, seedPosts: [50890663], candidatePosts: [50890663])]),
+            .init(id: "1704972975", supporters: [.init(id: 6, seedPosts: [50876718], candidatePosts: [50876698])])
+        ])
     }
 
     func testSingleCommentAndRepeatBySameContributor() async throws {

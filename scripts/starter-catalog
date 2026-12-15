@@ -164,10 +164,31 @@ def verify_editorial_holds():
         raise ValueError("Accepted invalid or missing reviewed fact")
 
 
+def released_starter(frozen):
+    """Rebuild the exact active subset from the public review, without the private tree."""
+    review = Path("Data/Discussion/2026-12-15")
+    revision = json.loads((review / "revision.json").read_bytes())
+    ledger = (review / "episode-review.csv").read_bytes()
+    data = (review / "episode-facts.jsonl").read_bytes()
+    hashes = dict(episodeReviewSHA256=sha256(ledger).hexdigest(), episodeFactsSHA256=sha256(data).hexdigest())
+    require(hashes.items() <= revision.items(), "Changed episode review or facts")
+    rows = read_review(ledger, revision["sourceSHA256"], BY_ID)
+    facts = read_facts(data, rows, BY_ID)
+    seed = json.loads((review / "seed.json").read_bytes())
+    listings = {}
+    for edge in seed["episodeMentions"]:
+        if edge["listing"] == "listed":
+            listing, day = facts[edge["show"], edge["publisher"]]
+            require(edge["episodeID"] == listing["id"] and edge["label"] == listing["title"],
+                    "Mismatched released episode")
+            listings[listing["id"]] = listing, day
+    return generate(frozen, CATALOG, reviewed=listings, hashes=hashes)
+
+
 def verify(frozen, files):
     for name, data in files.items():
         require(data == (SOURCE / name).read_bytes(), f"Regenerate or investigate {name}")
-    for name, data in generate(frozen, CATALOG).items():
+    for name, data in released_starter(frozen).items():
         require(files[name] == data, f"Non-deterministic output in {name}")
     # Independent identity oracle for the RSS, Media RSS and Atom sample.
     sample = json.loads(files["Sample/StarterCatalog.json"])["episodes"]
@@ -194,7 +215,8 @@ def verify(frozen, files):
     require(facts == (fixture / "episode-facts.jsonl").read_bytes(), "Changed targeted FeedClient extract")
     # Even if the listings are unchanged, a different frozen input needs fresh review.
     changed = generate(b" " + frozen, CATALOG)
-    require(changed["StarterCatalog.json"] == files["StarterCatalog.json"], "Unexpected listing change")
+    ordinary = generate(frozen, CATALOG)
+    require(changed["StarterCatalog.json"] == ordinary["StarterCatalog.json"], "Unexpected listing change")
     for manifest in (changed["StarterManifest.json"], files["Sample/StarterManifest.json"]):
         require(json.loads(manifest)["distribution"].startswith("Review pending."), "Approval leaked to other inputs")
     print("Verified fixture parity, exclusions, approval scope and byte-identical starter catalog.")
@@ -220,7 +242,7 @@ def main():
         write(options.output, {"Frozen.jsonl": frozen, **generate(frozen, CATALOG)})
         return
     frozen = (SOURCE / "Frozen.jsonl").read_bytes()
-    files = {**generate(frozen, CATALOG), **sample_files()}
+    files = {**released_starter(frozen), **sample_files()}
     if options.command == "verify":
         verify(frozen, files)
     else:

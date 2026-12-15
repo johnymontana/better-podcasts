@@ -24,7 +24,7 @@ targets:
         excludes: [Info.plist]
       - path: StarterCatalog/StarterCatalog.json
       - path: StarterCatalog/StarterManifest.json
-      - path: Data/Discussion/2026-12-14/seed.json
+      - path: Data/Discussion/2026-12-15/seed.json
     dependencies:
       - sdk: Speech.framework
       - sdk: FoundationModels.framework
@@ -69,8 +69,8 @@ targets:
           - $(SRCROOT)/BetterPodcasts/Resources/Catalog.json
           - $(SRCROOT)/StarterCatalog/StarterCatalog.json
           - $(SRCROOT)/StarterCatalog/StarterManifest.json
-          - $(SRCROOT)/Data/Discussion/2026-12-14/seed.json
-          - $(SRCROOT)/Data/Discussion/2026-12-14/manifest.json
+          - $(SRCROOT)/Data/Discussion/2026-12-15/seed.json
+          - $(SRCROOT)/Data/Discussion/2026-12-15/manifest.json
   BetterPodcastsTests:
     type: bundle.unit-test
     platform: iOS
