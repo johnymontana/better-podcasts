@@ -28,6 +28,114 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         return services
     }
 
+    func testThreadPagesFollowSiblingOrderWithoutDuplicatesAndExpireOnPublication() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog())
+        let repo = DiscussionRepository(store: store)
+        var seed = try await DiscussionRepository.Seed.bundled()
+        let parent = 50876509
+        for ordinal in (2...40).reversed() {
+            seed.posts.append(.init(id: 100 + ordinal, parent: parent, ordinal: ordinal, created: nil, state: .present))
+        }
+        try await repo.importSeed(seed)
+        let first = try await repo.threadPage(id: parent)
+        XCTAssertEqual(first.replies.count, 20)
+        XCTAssertEqual(first.replies.first?.context, "A reply mentions the ferry episode.")
+        XCTAssertEqual(first.replies[1].state, .unavailable)
+        let cursor = try XCTUnwrap(first.next)
+        let second = try await repo.threadPage(id: parent, after: cursor)
+        XCTAssertEqual(second.replies.count, 20)
+        let third = try await repo.threadPage(id: parent, after: XCTUnwrap(second.next))
+        XCTAssertNil(third.next)
+        let replies = first.replies + second.replies + third.replies
+        XCTAssertEqual(replies.map(\.ordinal), Array(0...40))
+        XCTAssertEqual(Set(replies.map(\.id)).count, 41)
+        do {
+            _ = try await repo.threadPage(id: seed.story, after: cursor)
+            XCTFail("A continuation belongs to one parent")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        seed.revision = "replacement"
+        try await repo.importSeed(seed)
+        do {
+            _ = try await repo.threadPage(id: parent, after: cursor)
+            XCTFail("A replacement invalidates the previous continuation")
+        } catch is EpisodeRepository.ExpiredCursor {}
+    }
+
+    @MainActor
+    func testThreadPageRejectsCommittedFeedWhilePublicationLags() async throws {
+        let app = AppModel(services: episodeFixture("episodes"))
+        await app.load()
+        let repo = try XCTUnwrap(app.discussion)
+        let root = DiscussionRepository.story
+        let first = try await repo.threadPage(id: root, limit: 1)
+        try await repo.store.db.write("MATCH (s:Player) SET s.feedRevision = 'committed'")
+        XCTAssertEqual(first.revision, app.discussionVersion)
+        do {
+            _ = try await app.readThread(id: root, after: nil)
+            XCTFail("The returned page must match the requested publication")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        do {
+            _ = try await app.readThread(id: root, after: XCTUnwrap(first.next))
+            XCTFail("A feed change must also invalidate reply continuations")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        try await repo.store.discussionPublication.reload(from: repo.store.db)
+        let current = try await app.readThread(id: root, after: nil)
+        XCTAssertEqual(current.revision.feed, "committed")
+    }
+
+    @MainActor
+    func testThreadReadDuringWithdrawalIsConsistentAndDiscardedBeforeDisplay() async throws {
+        let app = AppModel(services: episodeFixture("episodes"))
+        await app.load()
+        let repo = try XCTUnwrap(app.discussion)
+        let original = try XCTUnwrap(app.discussionVersion)
+        let services = episodeFixture("withdrawal")
+        let replacement = try await DiscussionRepository.Seed.bundled(services: services)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        let started = AsyncStream.makeStream(of: Void.self)
+        let committed = DispatchSemaphore(value: 0)
+        let writer = Task {
+            defer { committed.signal() }
+            for await _ in started.stream {
+                while try await !repo.importBatch(replacement, starter: starter, limit: 64) {}
+                break
+            }
+        }
+        defer { started.continuation.finish() }
+        do {
+            _ = try await app.readDiscussion { reader in
+                let old = try await reader.store.db.read { tx in
+                    // Pause Relate's reader queue after pinning the revision, then
+                    // read the entire page while the new publication is already live.
+                    let revision = try DiscussionRepository.Revision(in: tx)
+                    started.continuation.yield()
+                    XCTAssertEqual(committed.wait(timeout: .now() + 10), .success)
+                    return try DiscussionRepository.threadPage(id: 2, after: nil, limit: 20, revision: revision, in: tx)
+                }
+                XCTAssertEqual(old.revision, original)
+                XCTAssertEqual(old.thread?.post.state, .present)
+                XCTAssertEqual(old.thread?.mentions.map(\.show), ["atlas"])
+                XCTAssertEqual(old.thread?.associations.map(\.primary.id), [2, 2])
+                XCTAssertEqual(old.replies.map(\.id), [3])
+                XCTAssertEqual(old.replies.first?.author, 3)
+                return old
+            }
+            XCTFail("A page from the old snapshot cannot reach the new thread")
+        } catch is CancellationError {}
+        try await writer.value
+        let current = try await app.readThread(id: 2, after: nil)
+        XCTAssertEqual(current.revision.discussion, replacement.revision)
+        XCTAssertEqual(current.thread?.post.state, .deleted)
+        XCTAssertEqual(current.thread?.mentions.count, 0)
+        XCTAssertEqual(current.thread?.associations.count, 0)
+        XCTAssertEqual(current.replies.map(\.id), [3])
+        XCTAssertEqual(current.replies.first?.author, 2)
+        let reply = try await app.readThread(id: 3, after: nil)
+        XCTAssertEqual(reply.thread?.post.parent, 2)
+        XCTAssertEqual(reply.thread?.associations.count, 0)
+    }
+
     func testGeneratedCollectionBothDirectionsAndWithdrawalOnReopen() async throws {
         let url = try temporaryStore()
         let services = episodeFixture("episodes")
@@ -316,14 +424,14 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         do {
             let store = try await LibraryStore.open(at: url)
             let repo = DiscussionRepository(store: store)
-            let current = try await repo.thread(id: 50876509)
+            let first = try await repo.threadPage(id: 50876509, limit: 1)
+            let current = first.thread
             XCTAssertEqual(current?.post.context, "A listener suggests a pair of shows.")
             XCTAssertEqual(current?.mentions.map(\.stance), ["positive", "neutral"])
             XCTAssertEqual(current?.mentions.first?.method, "title")
             XCTAssertEqual(current?.mentions.first?.end, 8)
-            let first = try await repo.replies(to: 50876509, limit: 1)
-            XCTAssertEqual(first.map(\.id), [50877348])
-            let next = try await repo.replies(to: 50876509, after: 0, limit: 1)
+            XCTAssertEqual(first.replies.map(\.id), [50877348])
+            let next = try await repo.threadPage(id: 50876509, after: XCTUnwrap(first.next), limit: 1).replies
             XCTAssertEqual(next.map(\.id), [15])
             try await repo.importSeed(replacement, batchSize: 2)
         }
@@ -506,12 +614,12 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let acquired = try XCTUnwrap(shows.first { $0.id == show })
         let source = try await repo.source(show: acquired)
         XCTAssertEqual(source.id, 50876509)
-        let current = try await repo.thread(id: source.id)
+        let page = try await repo.threadPage(id: source.id)
+        let current = page.thread
         XCTAssertEqual(current?.post.parent, seed.story)
         XCTAssertNil(current?.post.context)
-        let replies = try await repo.replies(to: source.id)
-        XCTAssertTrue(replies.contains { $0.id == 50877348 })
-        let root = try await repo.replies(to: seed.story, limit: 1000)
+        XCTAssertTrue(page.replies.contains { $0.id == 50877348 })
+        let root = try await repo.threadPage(id: seed.story, limit: 1000).replies
         XCTAssertEqual(root.count, 100)
     }
 }
