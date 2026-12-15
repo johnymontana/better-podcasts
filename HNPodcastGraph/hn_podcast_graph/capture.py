@@ -109,7 +109,7 @@ class _Response(Record):
     body: str
 
 
-def _save(path: Path, data: bytes):
+def save_checkpoint(path: Path, data: bytes):
     temp = path.with_suffix(".tmp")
     temp.write_bytes(data)
     temp.replace(path)
@@ -172,7 +172,7 @@ def _observe(path: Path, hn_id: int, client: httpx.Client | None) -> tuple[_Resp
     if data is not None and data.id != hn_id:
         raise ValueError("wrong HN item ID")
     if not cached:
-        _save(path, record.model_dump_json().encode())
+        save_checkpoint(path, record.model_dump_json().encode())
     return record, data
 
 
@@ -299,7 +299,7 @@ def capture(
     (directory / "items").mkdir(parents=True, exist_ok=True)
     with httpx.Client(transport=transport, timeout=10) as client:
         result, manifest = _crawl(directory, client)
-    _save(path, json.dumps(manifest, indent=2).encode())
+    save_checkpoint(path, json.dumps(manifest, indent=2).encode())
     if not manifest["complete"]:
         raise ValueError(f"incomplete capture, see {path}: {manifest['errors'][0]}")
     for discrepancy in manifest["discrepancies"]:

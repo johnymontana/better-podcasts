@@ -83,6 +83,31 @@ def _stream(session: Session, ids: list[str], algorithm: str, column: str, confi
     return values
 
 
+def settings_for(projection: Projection) -> dict:
+    """Expected GDS provenance for the given headline graph."""
+    relationship = {"orientation": "UNDIRECTED"}
+    leiden = {"concurrency": 1, "randomSeed": 19}
+    if projection.pairs:
+        relationship["properties"] = "weight"
+        leiden["relationshipWeightProperty"] = "weight"
+    else:
+        # A fresh edgeless DB has no relationship type or weight property.
+        relationship["type"] = "*"
+    return {
+        "image": IMAGE,
+        "relationships": {"CO_RECOMMENDED": relationship},
+        "projection": {"readConcurrency": 1},
+        "wcc": {"concurrency": 1},
+        "leiden": leiden,
+        "betweenness": {"concurrency": 1, "samplingSize": len(projection.show_ids), "samplingSeed": 19},
+        "comparison": {
+            "projection": "Exact show IDs, pairs and weights",
+            "partitions": "Equal sets of show ID sets, ignoring numeric labels",
+            "betweenness": {"rel_tol": 1e-9, "abs_tol": 1e-12},
+        },
+    }
+
+
 def analyze(projection: Projection) -> GDSRun:
     """Compute WCC, weighted Leiden and exact unweighted betweenness by stable ID."""
     # Snapshot and revalidate the mutable lists before exporting any data.
@@ -91,27 +116,7 @@ def analyze(projection: Projection) -> GDSRun:
     if not ids:
         raise ValueError("GDS requires at least one show")
     pairs = sorted([p.left, p.right, p.weight] for p in projection.pairs)
-    relationship = {"orientation": "UNDIRECTED"}
-    leiden = {"concurrency": 1, "randomSeed": 19}
-    if pairs:
-        relationship["properties"] = "weight"
-        leiden["relationshipWeightProperty"] = "weight"
-    else:
-        # A fresh edgeless DB has no relationship type or weight property.
-        relationship["type"] = "*"
-    settings = {
-        "image": IMAGE,
-        "relationships": {"CO_RECOMMENDED": relationship},
-        "projection": {"readConcurrency": 1},
-        "wcc": {"concurrency": 1},
-        "leiden": leiden,
-        "betweenness": {"concurrency": 1, "samplingSize": len(ids), "samplingSeed": 19},
-        "comparison": {
-            "projection": "Exact show IDs, pairs and weights",
-            "partitions": "Equal sets of show ID sets, ignoring numeric labels",
-            "betweenness": {"rel_tol": 1e-9, "abs_tol": 1e-12},
-        },
-    }
+    settings = settings_for(projection)
 
     with _database() as session:
         versions = session.run(

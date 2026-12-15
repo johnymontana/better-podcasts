@@ -321,6 +321,16 @@ class GDSRun(Record):
             raise ValueError("missing, duplicate or foreign GDS result")
 
 
+class Cost(Record):
+    """Known token charges and separate outstanding reservations across attempts."""
+    attempts: PositiveInt
+    unknown_usage: NonNegativeInt
+    input_tokens: NonNegativeInt
+    output_tokens: NonNegativeInt
+    measured_usd: Annotated[Decimal, Field(ge=0)]
+    reserved_usd: Annotated[Decimal, Field(ge=0)]
+
+
 class RunProvenance(Record):
     run_id: Text
     capture_digest: Digest
@@ -329,6 +339,9 @@ class RunProvenance(Record):
     schema_digest: Digest
     dependencies: dict[Text, Text]
     budget: Budget | None = None
+    cost: Cost | None = None
+    counts: dict[Text, NonNegativeInt] = Field(default_factory=dict)
+    correction_digest: Digest | None = None
 
 
 # GraphRAG property types. Each node also has a reserved STRING id (Neo4jNode.id).
@@ -339,6 +352,8 @@ NODE_PROPERTIES = {
         "normalization": "STRING", "start_descendants": "INTEGER", "end_descendants": "INTEGER",
         "end_kids_json": "STRING", "run_id": "STRING", "model": "STRING", "prompt_digest": "STRING",
         "schema_digest": "STRING", "budget_json": "STRING",
+        "cost_json": "STRING", "counts_json": "STRING", "correction_digest": "STRING",
+        "evidence_digest": "STRING",
         "dependencies_json": "STRING", "projection_digest": "STRING",
         "neo4j_version": "STRING", "gds_version": "STRING", "settings_json": "STRING",
     },

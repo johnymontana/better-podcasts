@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from decimal import Decimal
 from importlib.metadata import version
 from pathlib import Path
@@ -16,7 +17,7 @@ from openai import OpenAIError
 from pydantic import Field, NonNegativeInt, ValidationError
 
 from .contracts import (
-    Budget, Capture, Extraction, Hypothesis, Item, Kind, Mention, Record, Stance, Text,
+    Budget, Capture, Cost, Extraction, Hypothesis, Item, Kind, Mention, Record, Stance, Text,
     validate_extractions,
 )
 
@@ -140,6 +141,33 @@ def _ground(content: str, window: dict, offset: int) -> list[Mention]:
 def _cost(budget: Budget, inputs: int, outputs: int) -> Decimal:
     return (budget.input_usd_per_million * inputs
             + budget.output_usd_per_million * outputs) / 1_000_000
+
+
+def read_cost(run_dir: Path, budget: Budget) -> Cost:
+    """Reconcile the whole ledger, including unsuccessful and interrupted attempts."""
+    path = run_dir / "extract" / "attempts.sqlite"
+    inputs = outputs = unknown = attempts = 0
+    reserved = Decimal(0)
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        for usage, usd, bound in db.execute("SELECT usage, usd, input_bound FROM attempts"):
+            attempts += 1
+            tokens = json.loads(usage) if usage else {}
+            i, o = tokens.get("request_tokens") or 0, tokens.get("response_tokens") or 0
+            if i > 0 and o > 0 and tokens.get("total_tokens") == i + o:
+                inputs += i
+                outputs += o
+                expected = _cost(budget, i, o)
+            else:
+                unknown += 1
+                expected = _cost(budget, bound, MAX_OUTPUT)
+                reserved += expected
+            if expected != Decimal(usd):
+                raise ValueError("Inconsistent attempt ledger")
+    measured = _cost(budget, inputs, outputs)
+    if measured + reserved > budget.max_usd:
+        raise ValueError("Run budget exceeded")
+    return Cost(attempts=attempts, unknown_usage=unknown, input_tokens=inputs, output_tokens=outputs,
+                measured_usd=measured, reserved_usd=reserved)
 
 
 class _Result(DataModel):
