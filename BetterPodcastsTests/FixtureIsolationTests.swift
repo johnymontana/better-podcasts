@@ -136,6 +136,72 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(fixtures.blocked, [:])
     }
 
+    func testListingRecoveryRequiresCurrentConfirmationAtDispatch() async throws {
+        let services = testServices()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let app = AppModel(services: services)
+        await app.load()
+        let seed = try await EpisodeRepository.Seed.bundled(services: services)
+        let episode = try XCTUnwrap(seed?.episodes.first)
+        app.setOffline(true)
+        app.download(episode)
+        app.confirmDownload(episode) // Still stopping.
+        try await waitUntilOffline(app)
+        app.dismissPlaybackFailure()
+        app.confirmDownload(episode) // Dismissed.
+        await app.downloads.waitForIdle()
+        XCTAssertEqual(app.policy.state, .offline)
+        XCTAssertTrue(app.downloads.manifest.isEmpty)
+        XCTAssertEqual(fixtures.dispatched, [:])
+
+        app.download(episode)
+        app.confirmDownload(episode)
+        app.setOffline(true) // Permission withdrawn before the transfer can run.
+        try await waitUntilOffline(app)
+        XCTAssertEqual(fixtures.dispatched, [:])
+        XCTAssertNil(app.downloads.localURL(for: episode))
+        XCTAssertTrue(app.library.history.isEmpty)
+        XCTAssertTrue(app.library.queue.episodeIDs.isEmpty)
+    }
+
+    func testQueuedRecoveryVerifiesOnlyRequestedFileBeforeExplicitPlay() async throws {
+        let services = testServices()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let app = AppModel(services: services)
+        await app.load()
+        let items = try await preparePlayback(app)
+        let episode = items[1]
+        app.downloads.remove(episode)
+        await app.downloads.waitForIdle()
+        let prior = app.library
+        let transfers = fixtures.dispatched[.backgroundTransfer, default: 0]
+        app.download(episode)
+        app.confirmDownload(items[2])
+        XCTAssertEqual(app.policy.state, .offline)
+        XCTAssertEqual(app.missingDownload, episode)
+        app.confirmDownload(episode)
+        app.confirmDownload(episode)
+        await app.checkpoint()
+        XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
+        XCTAssertEqual(fixtures.dispatched[.backgroundTransfer], transfers + 1)
+        XCTAssertNil(fixtures.dispatched[.playerItem])
+        XCTAssertNil(app.pendingStart)
+        XCTAssertFalse(app.player.isPlaying)
+        XCTAssertEqual(app.player.position, 9)
+        XCTAssertEqual(app.player.episode, items[0])
+        XCTAssertEqual(app.library.queue, prior.queue)
+        XCTAssertEqual(app.library.history, prior.history)
+
+        app.toggle(episode, localOnly: true)
+        XCTAssertEqual(app.library.queue, prior.queue)
+        XCTAssertEqual(app.library.history, prior.history)
+        try await waitForPlayback(app.player)
+        app.player.pause()
+        XCTAssertEqual(app.library.queue.episodeIDs, [items[2].id])
+        XCTAssertEqual(app.library.history, [episode, items[0]])
+        XCTAssertNil(fixtures.dispatched[.playerItem])
+    }
+
     func testFlightGuardRejectsFixtureRequest() throws {
         // Let this one denial return instead of terminating the app under test.
         let spy = FixtureServices(forbidRequests: true) { _ in }

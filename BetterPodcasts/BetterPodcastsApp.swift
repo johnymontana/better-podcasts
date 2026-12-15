@@ -211,11 +211,8 @@ extension View {
                 }
             }
             if app.missingDownload != nil {
-                Button("Turn off and download") {
-                    app.dismissPlaybackFailure()
-                    app.setOffline(false)
-                    app.download(episode)
-                }.disabled(app.policy.state == .stopping)
+                Button("Turn off and download") { app.confirmDownload(episode) }
+                    .disabled(app.policy.state != .offline)
             }
             Button(app.missingDownload == nil ? "Cancel" : "Stay offline", role: .cancel) {
                 app.dismissPlaybackFailure()
@@ -224,7 +221,7 @@ extension View {
             if let error = app.playbackError {
                 Text("“\(episode.title)” couldn’t play. Your place is saved. \(error)")
             } else {
-                Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it.")
+                Text("Turn off Offline mode to reconnect and download “\(episode.title)”. Other pending downloads may resume. Your place is saved.")
             }
         }
         .alert("Changes weren’t saved", isPresented: Binding(

@@ -701,6 +701,13 @@ final class AppModel {
         }
     }
 
+    func confirmDownload(_ episode: Episode) {
+        guard policy.state == .offline, missingDownload == episode else { return }
+        dismissPlaybackFailure()
+        setOffline(false)
+        download(episode)
+    }
+
     func download(_ episode: Episode) {
         guard policy.allowsNetwork else {
             missingDownload = episode

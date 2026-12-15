@@ -416,6 +416,9 @@ struct EpisodeView: View {
     var body: some View {
         let show = app.shows[episode.showID]
         let saved = app.library.records[episode.id]?.saved == true
+        let downloaded = app.downloads.localURL(for: episode) != nil
+        let progress = app.downloads.progress(for: episode)
+        let playable = downloaded || app.policy.allowsNetwork
         ScrollView {
             VStack(spacing: 20) {
                 if let show {
@@ -434,27 +437,38 @@ struct EpisodeView: View {
                 }
                 VStack(spacing: 4) {
                     EpisodeFacts(episode: episode)
-                    if app.downloads.localURL(for: episode) != nil {
+                    if downloaded {
                         Text("Downloaded").foregroundStyle(Color.lagoon)
-                    } else if let progress = app.downloads.progress(for: episode) {
+                    } else if let progress {
                         Text(app.policy.allowsNetwork ? "Downloading · \(progress.formatted(.percent))" : "Download paused")
                     } else {
                         Text("Not downloaded")
                     }
+                    if !playable { Text("Offline mode · Audio unavailable") }
                 }.font(.subheadline).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
-                    let playable = app.policy.allowsNetwork || app.downloads.localURL(for: episode) != nil
                     if playable || app.player.episode?.id == episode.id && app.player.isPlaying {
-                        PlayButton(episode: episode, prominent: true)
+                        PlayButton(episode: episode, prominent: true, localOnly: downloaded)
                     } else {
-                        Text("Offline mode · Audio unavailable").font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Button {
+                            guard app.policy.state == .offline else { return }
+                            app.download(episode)
+                        } label: {
+                            Label("Download options", systemImage: "arrow.down.circle")
+                                .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                        .disabled(app.policy.state == .stopping)
                     }
                     HStack(spacing: 10) {
                         Button { app.bookmark(episode) } label: {
                             CircleIcon(name: saved ? "bookmark.fill" : "bookmark")
                         }.accessibilityLabel(saved ? "Remove from Saved" : "Save Episode")
-                        if playable || app.downloads.progress(for: episode) != nil {
+                        if playable && app.downloads.manifest[episode.id]?.state == .failed {
+                            Button("Retry download") { app.download(episode) }
+                                .font(.headline).frame(minHeight: 44)
+                        } else if playable || progress != nil {
                             DownloadButton(episode: episode).background(Color.seaGlass, in: Circle())
                         }
                     }.foregroundStyle(Color.lagoon)

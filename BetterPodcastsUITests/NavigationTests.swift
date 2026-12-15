@@ -899,11 +899,12 @@ final class TopicFilterTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func queueLocalEpisodes(_ count: Int) -> XCUIApplication {
+    func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
         app.launchEnvironment["BP_TEST_MODE"] = "baseline"
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = download
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -924,6 +925,23 @@ private extension XCTestCase {
             app.buttons["Play Last"].tap()
         }
         return app
+    }
+
+    func openListingOptions(_ app: XCUIApplication, query: String, hit: XCUIElement) {
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        tap(field, in: app)
+        field.typeText(query + "\n")
+        tap(hit, in: app)
+        XCTAssertTrue(app.staticTexts["Offline mode · Audio unavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Download episode"].exists)
+        capture("Missing recording · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        tap(app.buttons["Download options"], in: app)
+        let alert = app.alerts["Not downloaded"]
+        XCTAssertTrue(alert.buttons["Stay offline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.buttons["Turn off and download"].isEnabled)
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'pending downloads'")).firstMatch.exists)
+        capture("Download options")
     }
 
     func localQueue(downloadAll: Bool = false) -> XCUIApplication {
@@ -1260,6 +1278,59 @@ final class PlayerJourneyTests: XCTestCase {
 
 @MainActor
 final class QueueRecoveryTests: XCTestCase {
+    func testQueuedListingRetriesWithoutChangingPlayback() throws {
+        let app = queueLocalEpisodes(3, download: "partial")
+        app.buttons["Download episode"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
+        app.buttons["Play Local episode 1"].tap()
+        let mini = waitForMiniPlayer(app)
+        let tick = expectation(for: NSPredicate(format: "value != '0:00'"), evaluatedWith: mini)
+        wait(for: [tick], timeout: 8)
+        let toggle = app.buttons["Mini player play or pause"]
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+        let time = try XCTUnwrap(mini.value as? String)
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+
+        let hit = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Local episode 2' AND label CONTAINS 'Acquired'"
+        )).firstMatch
+        openListingOptions(app, query: "Acquired", hit: hit)
+        app.buttons["Turn off and download"].tap()
+        XCTAssertTrue(app.alerts["Better Podcasts"].waitForExistence(timeout: 8))
+        app.buttons["OK"].tap()
+        XCTAssertFalse(app.buttons["Remove download"].exists)
+        XCTAssertEqual(mini.value as? String, time)
+        tap(app.buttons["Retry download"], in: app)
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Play Local episode 2"].exists)
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        XCTAssertEqual(mini.value as? String, time)
+        XCTAssertEqual(toggle.label, "Play")
+        capture("Verified download awaiting Play")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, "Acquired")
+        XCTAssertTrue(hit.label.contains("Audio on this device"))
+
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
+        let second = app.buttons["Play Local episode 2"]
+        let third = app.buttons["Play Local episode 3"]
+        XCTAssertTrue(third.waitForExistence(timeout: 5))
+        XCTAssertLessThan(second.frame.minY, third.frame.minY)
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch, in: app)
+        XCTAssertTrue(app.buttons["Play Local episode 1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(second.exists)
+        app.buttons["Search"].firstMatch.tap()
+        tap(hit, in: app)
+        tap(second, in: app)
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
+        XCTAssertTrue(mini.label.contains("Local episode 2"))
+        toggle.tap()
+    }
+
     func testLocalQueueWithMissingMiddleItem() {
         let app = localQueue()
         app.buttons["Library"].firstMatch.tap()
@@ -1288,6 +1359,49 @@ final class QueueRecoveryTests: XCTestCase {
 
 @MainActor
 final class OfflineSwitchTests: XCTestCase {
+    func testListingOptionsStayOfflineThenCancelTransfer() {
+        let app = openDiscover(download: "hanging")
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        let hit = app.buttons[ferry]
+        openListingOptions(app, query: "ferry", hit: hit)
+        app.buttons["Stay offline"].tap()
+        XCTAssertTrue(app.buttons["Download options"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(hit.label.contains("Listing only"))
+        XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, "ferry")
+        app.swipeDown()
+        tap(app.buttons["Filters"], in: app)
+        XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        checkOfflineMode(app, on: true)
+
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = nil
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        openListingOptions(app, query: "ferry", hit: hit)
+        app.buttons["Turn off and download"].tap()
+        let cancel = app.buttons["Cancel download"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(cancel.value as? String, "0%")
+        capture("Transfer on episode details")
+        tap(cancel, in: app)
+        XCTAssertTrue(app.buttons["Download episode"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(hit.label.contains("Listing only"))
+        XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, "ferry")
+    }
+
     func testBothControlsAndRelaunchAtLargeText() {
         let app = openDiscover(largeText: true)
         app.buttons["Settings"].tap()
