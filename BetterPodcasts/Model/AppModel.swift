@@ -133,20 +133,9 @@ final class AppModel {
         do {
             guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
-            if let path = services.databaseURL {
-                #if DEBUG
-                if let start = ProcessInfo.processInfo.environment["BP_TEST_RETURNING_LISTENER"],
-                   services.fixtures?.isBaseline == true, !FileManager.default.fileExists(atPath: path.path) {
-                    _ = try await LegacyLibraryFixture.returningListener(in: services, legacy: start == "legacy")
-                    policy.setOffline(true)
-                }
-                #endif
-                try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                #if DEBUG
-                try await services.fixtures?.checkLibraryOpen()
-                #endif
-            }
+            #if DEBUG
+            try await services.prepareTestLibrary()
+            #endif
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
@@ -164,7 +153,9 @@ final class AppModel {
             await finishTransition()
             install(state, catalog: podcasts, store: database)
             #if DEBUG
-            services.fixtures?.seedTripQueue(in: self)
+            if library.queue.episodeIDs.isEmpty {
+                for episode in services.tripQueue { enqueue(episode, next: false) }
+            }
             #endif
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {

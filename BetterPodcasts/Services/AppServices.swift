@@ -20,6 +20,9 @@ struct AppServices: Sendable {
 
     #if DEBUG
     var fixtures: FixtureServices?
+    enum ReturningListener: String { case current, legacy }
+    private(set) var returningListener: ReturningListener?
+    private(set) var tripQueue: [Episode] = []
     var artworkResponse: (@Sendable () async throws -> Data)?
     var retractPair = false
     var reviewedDiscussion = false
@@ -49,6 +52,13 @@ struct AppServices: Sendable {
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
+            if fixtures?.isBaseline == true {
+                returningListener = environment["BP_TEST_RETURNING_LISTENER"].flatMap(ReturningListener.init)
+                if let count = environment["BP_TEST_TRIP_QUEUE"].flatMap(Int.init), Trip.windows.contains(count) {
+                    // Use a show outside Discover’s featured shelf for a cold artwork cache.
+                    tripQueue = FixtureServices.tripEpisodes(count: count, showID: "baseline-only-6")
+                }
+            }
             let discussion = environment["BP_TEST_DISCUSSION"]
             reviewedDiscussion = !live && discussion == "reviewed"
             if !live, discussion == "pair" || discussion == "retracted" {

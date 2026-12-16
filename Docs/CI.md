@@ -199,8 +199,10 @@ For show search and ordering, run `-only-testing:BetterPodcastsUITests/CachedBro
 Use a fresh fixture UUID with `BP_TEST_FEED=pages`. In Acquired, enter
 **beacon** in **Search episodes** before loading another page. Expect Voyage 1
 Beacon. Search **voyage**, switch **Newest first** to **Oldest first**, then
-tap **More episodes** twice. Check that the phrase and order survive paging.
-After pulling to refresh, expect Voyage 1 Beacon revised first.
+tap **More episodes** twice. Save Voyage 62. Repeat in **Newest first** order
+and choose **Play Last** for Voyage 63. After each edit check that page three
+stays visible and the phrase and order are unchanged. Return to **Oldest first**
+and pull to refresh. Expect Voyage 1 Beacon revised first.
 
 ## Offline discussion
 

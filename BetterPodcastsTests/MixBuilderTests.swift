@@ -11,6 +11,22 @@ final class MixBuilderTests: XCTestCase {
         return .init(episode: episode, duration: seconds)
     }
 
+    func testDurationBatchKeepsMissingAudioInRankOrderAndHonorsCancellation() async throws {
+        let clip = try XCTUnwrap(Bundle.main.url(forResource: "FixtureClip", withExtension: "m4a"))
+        let missing = URL.temporaryDirectory.appending(component: UUID().uuidString + ".m4a")
+        let files = [clip, missing, clip, clip, missing, clip, missing]
+        let durations = try await AudioFiles.durations(of: files)
+        let seconds = try XCTUnwrap(durations.first ?? nil)
+        XCTAssertGreaterThan(seconds, 0)
+        XCTAssertEqual(durations, [seconds, nil, seconds, seconds, nil, seconds, nil])
+        let cancelled = Task { try await AudioFiles.durations(of: files) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            XCTFail("Cancelled measurements should not produce a preview")
+        } catch is CancellationError {}
+    }
+
     func testExactFitAfterFractionalResumeRejectsOneSecondAndFractionalOverflow() {
         var library = Library()
         let partial = candidate("partial", 60.625)

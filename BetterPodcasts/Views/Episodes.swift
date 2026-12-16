@@ -15,48 +15,39 @@ struct FollowButton: View {
 struct ShowView: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
-    @State private var episodes: [Episode] = []
+    @State private var listing = ShowListing()
     @State private var query = ""
     @State private var oldestFirst = false
     @State private var unplayed = false
     @State private var localOnly = false
     @State private var loading = false
     @State private var failure: String?
-    @State private var source: String?
-    @State private var next: EpisodeRepository.Cursor?
     @State private var request = UUID()
-    @State private var loaded: Lookup?
-    @State private var pageRequest: UUID?
-    @State private var readFailed = false
+    @State private var lastCheck: Date?
     @State private var manualRefresh: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private struct Lookup: Equatable {
-        let showID: String
-        let filter: EpisodeRepository.ShowFilter
-        let snapshot: String?
-        let feed: String?
-    }
-
-    private var lookup: Lookup {
-        let records = app.library.records.values.filter { $0.episode.showID == show.id }
-        let filter = EpisodeRepository.ShowFilter(
-            title: query, oldestFirst: oldestFirst,
-            finished: unplayed ? Set(records.filter(\.finished).map(\.episode.id)) : nil,
-            verified: localOnly ? Set(records.compactMap {
-                app.downloads.localURL(for: $0.episode) == nil ? nil : $0.episode.id
-            }) : nil,
-            retained: Set(records.map(\.episode.id)))
-        return Lookup(showID: show.id, filter: filter, snapshot: app.snapshot?.id, feed: app.feedRevision)
+    private func source(for page: ShowListing.Page) -> String? {
+        guard !page.empty else { return nil }
+        switch page.source {
+        case .library: return "From your library"
+        case .downloads: return "On this device"
+        case .listings:
+            if let checked = page.revision?.checked {
+                let date = max(checked, lastCheck ?? checked)
+                return "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
+            }
+            return page.revision.map { "Snapshot · \($0.captured)" }
+        }
     }
 
     var body: some View {
-        let input = lookup
-        let current = loaded == input
-        let filtered = localOnly || !query.isEmpty || unplayed
+        let input = app.showLookup(show.id, title: query, oldestFirst: oldestFirst,
+                                   unplayed: unplayed, localOnly: localOnly)
+        let page = listing.result(for: input)
         let preparing = app.preparingSnapshot && app.snapshot == nil
-        let checkPublisher = phase == .active && !preparing && loaded?.showID == show.id
+        let checkPublisher = phase == .active && !preparing && listing.opened(show.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 let header = typeSize >= .xxLarge
@@ -81,7 +72,7 @@ struct ShowView: View {
                     : AnyLayout(HStackLayout())
                 controls {
                     Text("Episodes").font(.beach(.title2)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                    if loading || pageRequest != nil { ProgressView().controlSize(.small).accessibilityLabel("Refreshing episodes") }
+                    if loading || listing.reading { ProgressView().controlSize(.small).accessibilityLabel("Refreshing episodes") }
                     if !typeSize.isAccessibilitySize { Spacer() }
                     Menu {
                         Picker("Sort", selection: $oldestFirst) {
@@ -95,12 +86,12 @@ struct ShowView: View {
                     }
                     .accessibilityHint("Choose the episode order or show unplayed episodes only")
                 }
-                if let source {
+                if let page, let source = source(for: page) {
                     Text(source).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if preparing {
                     ProgressView("Preparing episode listings…")
-                } else if current && !filtered && episodes.isEmpty && source == nil {
+                } else if page?.empty == true {
                     ContentUnavailableView("No cached episodes", systemImage: "tray",
                         description: Text("Connect to the internet to check this publisher’s feed."))
                 }
@@ -109,7 +100,7 @@ struct ShowView: View {
                         .font(.subheadline).foregroundStyle(Color.mutedInk)
                 } else if let failure {
                     VStack(alignment: .leading, spacing: 8) {
-                        if !episodes.isEmpty {
+                        if page?.episodes.isEmpty == false {
                             Text("Episodes may be out of date.").font(.subheadline.bold())
                         }
                         Text(failure).font(.subheadline).foregroundStyle(.secondary)
@@ -117,30 +108,30 @@ struct ShowView: View {
                     }
                 }
                 AvailabilityPicker(localOnly: $localOnly)
-                if readFailed {
+                if listing.failed {
                     Text("Couldn’t read the local episode list.")
-                    Button("Retry local search") { Task { await readLocal(input) } }
+                    Button("Retry local search") { Task { await listing.load(input, in: app) } }
                 }
-                if source != nil || filtered {
+                if input.filtered || page?.empty == false {
                     SearchField(text: $query, prompt: "Search episodes")
-                    if current && filtered && episodes.isEmpty && !readFailed && pageRequest == nil && !preparing {
+                }
+                if let page {
+                    if input.filtered && page.episodes.isEmpty && !listing.failed && !preparing {
                         ContentUnavailableView {
                             Label(localOnly ? "No matching downloads" : "No matching episodes", systemImage: "magnifyingglass")
                         } actions: {
                             Button("Show all episodes") { query = ""; unplayed = false; localOnly = false }
                         }
                     }
-                    if current || (readFailed && loaded?.filter == input.filter) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(episodes) { episode in
-                                EpisodeRow(episode: episode)
-                                Divider().padding(.vertical, 16)
-                            }
+                    LazyVStack(spacing: 0) {
+                        ForEach(page.episodes) { episode in
+                            EpisodeRow(episode: episode)
+                            Divider().padding(.vertical, 16)
                         }
                     }
-                    if current, let next {
-                        Button("More episodes") { Task { await readLocal(input, after: next) } }
-                            .frame(minHeight: 44).disabled(pageRequest != nil)
+                    if page.next != nil {
+                        Button("More episodes") { Task { await listing.append(page, in: app) } }
+                            .frame(minHeight: 44).disabled(listing.reading)
                     }
                 }
                 RecommendedShows(show: show)
@@ -154,7 +145,10 @@ struct ShowView: View {
             if app.policy.allowsNetwork { ShareLink(item: show.feed, subject: Text(show.title)) }
         }
         .refreshable { await startManualRefresh().value }
-        .task(id: input) { await readLocal(input) }
+        .task(id: phase == .active ? input : nil) {
+            guard phase == .active else { return }
+            if localOnly || page == nil { await listing.load(input, in: app) }
+        }
         // Only opening the show or returning to the foreground starts an automatic check.
         .task(id: checkPublisher) {
             if checkPublisher {
@@ -163,7 +157,7 @@ struct ShowView: View {
                 cancelRefresh()
             }
         }
-        .onDisappear { pageRequest = nil; cancelRefresh() }
+        .onDisappear { listing.cancel(); cancelRefresh() }
     }
 
     private func startManualRefresh() -> Task<Void, Never> {
@@ -176,35 +170,6 @@ struct ShowView: View {
         request = UUID()
         loading = false
         manualRefresh?.cancel()
-    }
-
-    private func readLocal(_ input: Lookup, after cursor: EpisodeRepository.Cursor? = nil) async {
-        guard let repository = app.episodes, !Task.isCancelled, input == lookup,
-              cursor == nil || cursor == next else { return }
-        let token = UUID()
-        pageRequest = token
-        readFailed = false
-        defer { if pageRequest == token { pageRequest = nil } }
-        do {
-            let page = try await repository.page(showID: input.showID, filter: input.filter, after: cursor)
-            guard pageRequest == token, !Task.isCancelled, input == lookup else { return }
-            if cursor == nil { episodes = page.episodes } else { episodes += page.episodes }
-            next = page.next
-            loaded = input
-            if page.fromLibrary {
-                source = "From your library"
-            } else if let checked = page.revision?.checked {
-                source = "Publisher · \(checked.formatted(date: .abbreviated, time: .shortened))"
-            } else if let revision = page.revision, !episodes.isEmpty || !query.isEmpty || unplayed || localOnly {
-                source = "Snapshot · \(revision.captured)"
-            } else {
-                source = nil
-            }
-        } catch is EpisodeRepository.ExpiredCursor {
-            if pageRequest == token { await readLocal(input) }
-        } catch {
-            if pageRequest == token, !Task.isCancelled, input == lookup { readFailed = true }
-        }
     }
 
     private func refresh(manual: Bool) async {
@@ -225,7 +190,7 @@ struct ShowView: View {
                     failure = message
                 }
             } else if let date = update.status.checked {
-                source = "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
+                lastCheck = date
             }
         } catch {
             guard request == token, !Task.isCancelled else { return }

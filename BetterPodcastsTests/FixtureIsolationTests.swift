@@ -21,6 +21,22 @@ final class FixtureIsolationTests: XCTestCase {
         return try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
     }
 
+    func testLaunchFixturesAreRestrictedToIsolatedBaselines() {
+        var environment = ["BP_TEST_RETURNING_LISTENER": "legacy", "BP_TEST_TRIP_QUEUE": "3"]
+        for mode in ["fixtures", "live"] {
+            environment["BP_TEST_MODE"] = mode
+            let services = AppServices(environment: environment)
+            XCTAssertNil(services.returningListener)
+            XCTAssertTrue(services.tripQueue.isEmpty)
+        }
+        environment["BP_TEST_MODE"] = "baseline"
+        let baseline = AppServices(environment: environment)
+        XCTAssertEqual(baseline.returningListener, .legacy)
+        XCTAssertEqual(baseline.tripQueue.count, 3)
+        environment["BP_TEST_TRIP_QUEUE"] = "21"
+        XCTAssertTrue(AppServices(environment: environment).tripQueue.isEmpty)
+    }
+
     func testUnitHostAndLibraryIdentities() throws {
         let host = AppServices.current
         XCTAssertNotNil(host.databaseURL)

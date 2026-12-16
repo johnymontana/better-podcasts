@@ -389,17 +389,8 @@ private struct MissingAudio: View {
     @State private var expanded: Bool?
 
     var body: some View {
-        let showing = expanded ?? (episodes.count == 1)
-        Button { expanded = !showing } label: {
-            HStack {
-                Text("Missing audio · \(episodes.count)").font(.headline)
-                Spacer()
-                Image(systemName: showing ? "chevron.up" : "chevron.down").accessibilityHidden(true)
-            }
-            .foregroundStyle(Color.lagoon).frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .accessibilityValue(showing ? "Expanded" : "Collapsed")
-        if showing {
+        let showing = Binding(get: { expanded ?? (episodes.count == 1) }, set: { expanded = $0 })
+        DisclosureGroup(isExpanded: showing) {
             ForEach(episodes) { episode in
                 let show = app.shows[episode.showID]?.title ?? "Unknown show"
                 NavigationLink {
@@ -419,7 +410,12 @@ private struct MissingAudio: View {
                 }
                 .accessibilityLabel("\(episode.title), \(show)")
             }
+        } label: {
+            Text("Missing audio · \(episodes.count)").font(.headline)
+                .foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
+        .tint(.lagoon)
+        .accessibilityValue(showing.wrappedValue ? "Expanded" : "Collapsed")
     }
 }
 

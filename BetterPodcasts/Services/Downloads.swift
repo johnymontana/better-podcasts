@@ -155,6 +155,33 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    func readyAudio(for showID: String) -> [String: VerifiedAudio] {
+        readyAudio(for: manifest.keys.filter { records[$0]?.episode.showID == showID })
+    }
+
+    func readyAudio(for ids: some Sequence<String>) -> [String: VerifiedAudio] {
+        var result: [String: VerifiedAudio] = [:]
+        for id in ids where manifest[id]?.state == .ready { result[id] = manifest[id]?.audio }
+        return result
+    }
+
+    func verifiedIDs(in snapshot: [String: VerifiedAudio]) async throws -> Set<String> {
+        let ids = try await files.verifiedIDs(in: snapshot)
+        try Task.checkCancellation()
+        for (id, audio) in snapshot where !ids.contains(id) {
+            guard let episode = records[id]?.episode, let item = manifest[id], item.audio == audio else { continue }
+            recheck(episode, item: item, url: files.final(episode, ext: audio.ext))
+        }
+        return ids
+    }
+
+    private func recheck(_ episode: Episode, item: DownloadManifest, url: URL) {
+        enqueue { [self] in
+            guard manifest[episode.id] == item else { return }
+            try await verify([url], for: episode, item: item)
+        }
+    }
+
     func localURL(for episode: Episode) -> URL? {
         verifiedMedia(for: episode)?.url
     }
@@ -164,10 +191,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let url = files.final(episode, ext: audio.ext)
         // Cheap metadata probe at use. Only the file actor reads or decodes the bytes.
         guard (try? VerifiedAudio.Stamp(url)) == audio.stamp else {
-            enqueue { [self] in
-                guard manifest[episode.id] == item else { return }
-                try await verify([url], for: episode, item: item)
-            }
+            recheck(episode, item: item, url: url)
             return nil
         }
         return (url, audio.revision)

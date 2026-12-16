@@ -100,6 +100,14 @@ final class PassageSearchTests: XCTestCase {
         XCTAssertEqual(local?.parent.sharedTopic?.origin.inherited, true)
         XCTAssertEqual(local?.parent.sharedTopic?.inherited, false)
         XCTAssertEqual(local?.parent.supporters, [])
+        let cached = [try XCTUnwrap(related), try XCTUnwrap(local)]
+        let episodes = cached.map(\.parent)
+        let rows = VisibleSearchRows(episodes: episodes, passages: cached, localOnly: true, localIDs: [eligible.id])
+        XCTAssertEqual(rows.episodes.map(\.id), [eligible.id])
+        XCTAssertEqual(rows.passages.map(\.episode.id), [eligible.id])
+        let empty = VisibleSearchRows(episodes: episodes, passages: cached, localOnly: true, localIDs: [])
+        XCTAssertTrue(empty.episodes.isEmpty)
+        XCTAssertTrue(empty.passages.isEmpty)
         query.requireShared = true
         let neutral = try await first()
         XCTAssertNil(neutral)

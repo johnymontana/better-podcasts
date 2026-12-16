@@ -52,7 +52,7 @@ Require both classes to execute with zero failures. Use the same UUID on
 relaunch. The [policy tests](../BetterPodcastsTests/OfflinePolicyTests.swift)
 count dispatches to the fixture feed, artwork, remote player item, link handler
 and transfer service. The task spy also counts resumes. The
-[switch tests](../BetterPodcastsUITests/NavigationTests.swift) use
+[switch tests](../BetterPodcastsUITests/OfflineSwitchTests.swift) use
 `BP_TEST_FEED=hanging` and `BP_TEST_DOWNLOAD=hanging` to exercise the controls
 while work is active. Fixture audio is silent. These checks cannot measure
 traffic from AVFoundation or the iOS background session.
@@ -156,7 +156,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 Repeat on iPad. Require both selectors to run at least one test and pass.
 The [unit tests](../BetterPodcastsTests/TripPreparationTests.swift) inject
 capacity, time and transfers. They stop after a final unpin commits and
-reopen twice to check recovery. The [UI tests](../BetterPodcastsUITests/NavigationTests.swift)
+reopen twice to check recovery. The [UI tests](../BetterPodcastsUITests/TripJourneyTests.swift)
 use a new `BP_TEST_LIBRARY` UUID per journey. With `BP_TEST_MODE=fixtures`, use
 `BP_TEST_DOWNLOAD=partial` to fail the second transfer. Prepare a playlist
 of Morning ferry and Crossing the bay. Relaunch with the same UUID and
@@ -224,7 +224,7 @@ The [fixture tests](../BetterPodcastsTests/PlaybackStartTests.swift) wake
 canceled and active timers with a fake clock. They interrupt and restart a
 local clip during a drag, seek repeatedly, inject remote Next and duplicate
 finish events, and reopen the library after a checkpoint. The
-[UI tests](../BetterPodcastsUITests/NavigationTests.swift) compare the queue
+[UI tests](../BetterPodcastsUITests/PlayerJourneyTests.swift) compare the queue
 before and after relaunch and confirm a prepared playlist. Enable Reduce
 Motion on both simulators and check the scrubber attachment for the setting.
 
@@ -300,7 +300,7 @@ Require nonzero counts and zero failures per selector. Repeat on iPad. The
 [unit tests](../BetterPodcastsTests/OfflineArtworkTests.swift) hold back the
 first image during a track change, inspect system metadata and count fixture
 requests. They also remove disposable files before reopening a prepared library.
-The [UI test](../BetterPodcastsUITests/NavigationTests.swift) uses the plain
+The [UI test](../BetterPodcastsUITests/OfflineSwitchTests.swift) uses the plain
 fixture cover with larger text. Compare Discover → [show](../DesignSpike/Previews/show.png),
 [Offline](../DesignSpike/Previews/offline.png) → On this device and the mini
 player → [Now Playing](../DesignSpike/Previews/player.png) with

@@ -26,7 +26,7 @@ xcrun xcresulttool get test-results tests --path "$out/flight.xcresult" |
 ```
 
 Require a nonzero count per selector, zero failures and zero skips.
-[FlightTests](../BetterPodcastsUITests/NavigationTests.swift) uses a fresh
+[FlightTests](../BetterPodcastsUITests/FlightTests.swift) uses a fresh
 `BP_TEST_LIBRARY` UUID, [baseline catalog](../BetterPodcasts/Fixtures/BaselineFixture.swift),
 [pair-1 discussion](../BetterPodcasts/Fixtures/FixturePairDiscussion.json),
 three 30-second silent clips and disabled model readiness.
@@ -115,7 +115,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
   event at 2,786 ms. Acquired was open by 4,600 ms. Following released the
   listings and artwork. One local episode appeared, Search found it and
   Discover returned to the followed show.
-- **#60 · D1, L1, L2.** [LibraryReopenTests](../BetterPodcastsUITests/NavigationTests.swift)
+- **#60 · D1, L1, L2.** [LibraryReopenTests](../BetterPodcastsUITests/LibraryJourneyTests.swift)
   terminated the app after opening each new current-schema or revision-zero
   fixture, before import. Across three cold and three warm launches per library
   the dated snapshot and paused bookmark returned. Each pair retained the

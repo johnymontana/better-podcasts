@@ -279,6 +279,17 @@ private struct EpisodeFilters: View {
     }
 }
 
+struct VisibleSearchRows {
+    let episodes: [SearchRepository.EpisodeHit]
+    let passages: [SearchRepository.PassageHit]
+
+    init(episodes: [SearchRepository.EpisodeHit], passages: [SearchRepository.PassageHit],
+         localOnly: Bool, localIDs: Set<String>) {
+        self.episodes = localOnly ? episodes.filter { localIDs.contains($0.id) } : episodes
+        self.passages = localOnly ? passages.filter { localIDs.contains($0.episode.id) } : passages
+    }
+}
+
 private struct SearchResults: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
@@ -299,9 +310,8 @@ private struct SearchResults: View {
     @State private var loading = true
     @State private var failed = false
 
-    private var noRelatedPassages: Bool {
-        query.seedEpisodeID != nil && !term.isEmpty && passages.isEmpty && !loading && !failed && app.search != nil
-    }
+    @State private var checked: [String: VerifiedAudio] = [:]
+    @State private var localIDs: Set<String> = []
 
     private var wholeLibrary: some View {
         NavigationLink(value: LibrarySearchRoute(phrase: term)) {
@@ -331,6 +341,12 @@ private struct SearchResults: View {
 
     var body: some View {
         let matches = shows
+        let ready = app.downloads.readyAudio(for: page.episodes.map(\.id) + passages.map(\.episode.id))
+        let checking = ready != checked
+        let local = checking ? localIDs.filter { ready[$0] == checked[$0] } : localIDs
+        let rows = VisibleSearchRows(episodes: page.episodes, passages: passages, localOnly: query.localOnly, localIDs: local)
+        let noRelatedPassages = query.seedEpisodeID != nil && !term.isEmpty && rows.passages.isEmpty
+            && !loading && !checking && !failed && app.search != nil
         LazyVStack(alignment: .leading, spacing: 16) {
             if let question, !loading, !failed, !sources.isEmpty {
                 AnswerPrompt(question: question, query: query, sources: $sources)
@@ -346,48 +362,25 @@ private struct SearchResults: View {
                     }
                 }
             }
-            if !page.episodes.isEmpty {
+            if !rows.episodes.isEmpty {
                 heading("Episodes")
-                ForEach(page.episodes) { hit in
-                    let local = app.downloads.localURL(for: hit.episode) != nil
-                    if !query.localOnly || local {
-                        result(for: hit) {
-                            HStack {
-                                episode(hit, local: local)
-                                if query.seedEpisodeID != nil && local {
-                                    PlayButton(episode: hit.episode, localOnly: true)
-                                }
+                ForEach(rows.episodes) { hit in
+                    let available = local.contains(hit.id)
+                    result(for: hit) {
+                        HStack {
+                            episode(hit, local: available)
+                            if query.seedEpisodeID != nil && available {
+                                PlayButton(episode: hit.episode, localOnly: true)
                             }
                         }
                     }
                 }
             }
-            if !passages.isEmpty {
+            if !rows.passages.isEmpty {
                 heading("Transcripts")
-                ForEach(passages) { hit in
-                    let local = app.downloads.verifiedMedia(for: hit.episode) != nil
-                    if local || !query.localOnly {
-                        result(for: hit.parent) {
-                            NavigationLink(value: TranscriptRoute(episode: hit.episode, match: hit.match)) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Label(hit.episode.title, systemImage: "text.alignleft")
-                                        .font(.headline).foregroundStyle(Color.lagoon)
-                                    Text(verbatim: hit.snippet).font(.body).lineSpacing(3)
-                                    if let reason = hit.parent.recommendationReason {
-                                        Text(reason).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
-                                    }
-                                    if hit.transcribedOnDevice {
-                                        Text("Transcribed on this device").font(.footnote).foregroundStyle(Color.mutedInk)
-                                    }
-                                    Text(local ? "Audio on this device" : "Text only")
-                                        .font(.footnote).foregroundStyle(Color.mutedInk)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(16).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 17))
-                            }
-                            .multilineTextAlignment(.leading).buttonStyle(.plain)
-                            .accessibilityIdentifier("passage." + hit.id)
-                        }
+                ForEach(rows.passages) { hit in
+                    result(for: hit.parent) {
+                        passage(hit, local: local.contains(hit.episode.id))
                     }
                 }
             }
@@ -412,14 +405,14 @@ private struct SearchResults: View {
                     if app.searchFailed { Task { await app.prepareSearch() } }
                     else { reload() }
                 }
-            } else if (episodeOnly || !term.isEmpty) && (loading || app.search == nil) {
+            } else if (episodeOnly || !term.isEmpty) && (loading || checking || app.search == nil) {
                 ProgressView(app.search == nil ? "Preparing search…" : "Searching…")
             } else if page.next != nil || hasMore {
                 Button("More results") {
                     size += 20
                     reload()
                 }.frame(minHeight: 44)
-            } else if !hasGuests && matches.isEmpty && page.episodes.isEmpty && passages.isEmpty && page.comments.isEmpty {
+            } else if !hasGuests && matches.isEmpty && rows.episodes.isEmpty && rows.passages.isEmpty && page.comments.isEmpty {
                 ContentUnavailableView {
                     Label("No matches", systemImage: "magnifyingglass")
                 } description: {
@@ -437,6 +430,12 @@ private struct SearchResults: View {
                 }
             }
         }
+        .task(id: phase == .active ? ready : nil) {
+            guard phase == .active else { return }
+            guard let ids = try? await app.downloads.verifiedIDs(in: ready), !Task.isCancelled else { return }
+            localIDs = ids
+            checked = ready
+        }
         .onChange(of: phase) {
             if phase == .active && (query.localOnly || question != nil) {
                 page = .init()
@@ -445,57 +444,59 @@ private struct SearchResults: View {
             }
         }
         .onChange(of: app.library) { if episodeOnly { reload() } }
-        .task(id: request) {
-            guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
-            var lookup = query
-            lookup.term = term
-            do {
-                if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
-                let found = try await repository.passages(lookup, library: app.library, downloads: app.downloads,
-                                                          using: app.embeddings, limit: size + 1)
-                try Task.checkCancellation()
-                passages = Array(found.prefix(size))
-                hasMore = found.count > size
-                if episodeOnly {
-                    let hits = try await ranking.run(lookup) { bounded in
-                        try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
-                    }
-                    try Task.checkCancellation()
-                    page.episodes = Array(hits.prefix(size))
-                    hasMore = hasMore || hits.count > size
-                } else if page.next != nil || size == 20 {
-                    let result = try await repository.search(term, topicID: topicID, after: page.next)
-                    try Task.checkCancellation()
-                    if page.next == nil { page = result }
-                    else {
-                        page.shows += result.shows
-                        page.episodes += result.episodes
-                        page.comments += result.comments
-                        page.next = result.next
-                    }
-                }
-                if question != nil {
-                    let evidence = await app.answerSources(page: page, passages: passages, term: term)
-                    try Task.checkCancellation()
-                    sources = evidence
-                }
-                loading = false
-            } catch is EpisodeRepository.ExpiredCursor {
-                page = SearchRepository.Page()
-                failed = true
-                loading = false
-            } catch {
-                guard !Task.isCancelled else { return }
-                failed = true
-                loading = false
-            }
-        }
+        .task(id: request) { await loadResults() }
         // Keep this destination outside the lazy rows. Expanding evidence or
         // opening the mini player can move the footer across the visible edge.
-        if noRelatedPassages && !page.episodes.isEmpty {
+        if noRelatedPassages && !rows.episodes.isEmpty {
             heading("Transcripts")
             Text("No related transcripts match this phrase and your filters.")
             wholeLibrary
+        }
+    }
+
+    private func loadResults() async {
+        guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
+        var lookup = query
+        lookup.term = term
+        do {
+            if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+            let found = try await repository.passages(lookup, library: app.library, downloads: app.downloads,
+                                                      using: app.embeddings, limit: size + 1)
+            try Task.checkCancellation()
+            passages = Array(found.prefix(size))
+            hasMore = found.count > size
+            if episodeOnly {
+                let hits = try await ranking.run(lookup) { bounded in
+                    try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
+                }
+                try Task.checkCancellation()
+                page.episodes = Array(hits.prefix(size))
+                hasMore = hasMore || hits.count > size
+            } else if page.next != nil || size == 20 {
+                let result = try await repository.search(term, topicID: topicID, after: page.next)
+                try Task.checkCancellation()
+                if page.next == nil { page = result }
+                else {
+                    page.shows += result.shows
+                    page.episodes += result.episodes
+                    page.comments += result.comments
+                    page.next = result.next
+                }
+            }
+            if question != nil {
+                let evidence = await app.answerSources(page: page, passages: passages, term: term)
+                try Task.checkCancellation()
+                sources = evidence
+            }
+            loading = false
+        } catch is EpisodeRepository.ExpiredCursor {
+            page = SearchRepository.Page()
+            failed = true
+            loading = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            failed = true
+            loading = false
         }
     }
 
@@ -524,6 +525,28 @@ private struct SearchResults: View {
                 .fontWeight(.semibold).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
         .font(.subheadline)
+    }
+
+    private func passage(_ hit: SearchRepository.PassageHit, local: Bool) -> some View {
+        NavigationLink(value: TranscriptRoute(episode: hit.episode, match: hit.match)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(hit.episode.title, systemImage: "text.alignleft")
+                    .font(.headline).foregroundStyle(Color.lagoon)
+                Text(verbatim: hit.snippet).font(.body).lineSpacing(3)
+                if let reason = hit.parent.recommendationReason {
+                    Text(reason).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                }
+                if hit.transcribedOnDevice {
+                    Text("Transcribed on this device").font(.footnote).foregroundStyle(Color.mutedInk)
+                }
+                Text(local ? "Audio on this device" : "Text only")
+                    .font(.footnote).foregroundStyle(Color.mutedInk)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 17))
+        }
+        .multilineTextAlignment(.leading).buttonStyle(.plain)
+        .accessibilityIdentifier("passage." + hit.id)
     }
 
     private func episode(_ hit: SearchRepository.EpisodeHit, local: Bool) -> some View {

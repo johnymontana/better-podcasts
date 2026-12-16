@@ -61,7 +61,7 @@ against the following independent expectations before updating any golden file.
 Compare [Search](../DesignSpike/Previews/search.png) and the
 [thread](../DesignSpike/Previews/thread.png) in [Postcard](../DesignSpike/README.md).
 With answers off, follow **Why do people like Acquired? → Read the post and reply**.
-The [production test](../BetterPodcastsUITests/NavigationTests.swift) uses the
+The [production test](../BetterPodcastsUITests/DiscoveryJourneyTests.swift) uses the
 keyword **Acquired**. This build has no answer model or question suggestions.
 
 Launch with a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures`,

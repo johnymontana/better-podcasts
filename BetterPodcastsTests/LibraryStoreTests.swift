@@ -61,44 +61,115 @@ final class LibraryStoreTests: XCTestCase {
 
     @MainActor
     func testUninterruptedOfflineUpgrade() async throws {
-        try await exerciseReopen(.control)
+        let fixture = try await ReopenFixture(offlineServices())
+        do {
+            let app = try await fixture.open()
+            await app.prepareSnapshot()
+            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed])
+            try await fixture.checkPreparedSnapshot(app)
+            await fixture.checkSearch(app)
+        }
+        try await fixture.verifyReopens()
     }
 
     @MainActor
     func testDiscoverRetriesFailedCheckpointWithoutRepublishing() async throws {
-        try await exerciseReopen(.checkpointFailure)
+        let fixture = try await ReopenFixture(offlineServices())
+        do {
+            let app = try await fixture.open { _, step in
+                if step == .checkpoint, fixture.steps.count <= 2 { throw CocoaError(.fileWriteOutOfSpace) }
+            }
+            for attempt in 1...2 {
+                await app.prepareSnapshot()
+                XCTAssertEqual(fixture.steps, Array(repeating: .checkpoint, count: attempt))
+                XCTAssertNotNil(app.snapshotError)
+                XCTAssertEqual(app.snapshot?.id, fixture.seed.revision)
+                try await fixture.checkPublication(app)
+            }
+            await app.prepareSnapshot()
+            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpoint, .checkpoint, .checkpointed])
+            try await fixture.checkPreparedSnapshot(app)
+            await fixture.checkSearch(app)
+        }
+        try await fixture.verifyReopens()
     }
 
     @MainActor
     func testBackgroundCheckpointBeforeInterruptedIndexCreation() async throws {
-        try await exerciseReopen(.interrupt)
+        let fixture = try await ReopenFixture(offlineServices())
+        do {
+            let app = try await fixture.open()
+            let repository = try XCTUnwrap(app.episodes)
+            let published = try await repository.importBatch(fixture.seed, limit: 64)
+            XCTAssertFalse(published)
+            let page = try await repository.discover()
+            XCTAssertNil(page.revision)
+            XCTAssertTrue(page.episodes.isEmpty)
+        }
+        do {
+            let app = try await fixture.open { app, step in
+                guard !fixture.steps.dropLast().contains(.createdIndexes) else { return }
+                if step == .creatingIndexes { await app.checkpoint() }
+                if step == .createdIndexes { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+            await app.prepareSnapshot()
+            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed])
+            try await fixture.checkPreparedSnapshot(app)
+            await Task { await app.prepareSearch() }.value
+            XCTAssertTrue(app.searchFailed)
+            XCTAssertNil(app.search)
+            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed, .creatingIndexes, .checkpoint, .checkpointed,
+                                           .createdIndexes, .checkpoint, .checkpointed])
+            await fixture.checkSearch(app)
+        }
+        try await fixture.verifyReopens()
     }
 
     @MainActor
     func testOpenAfterPublicationWithoutSuccessfulCheckpoint() async throws {
-        try await exerciseReopen(.stopAtCheckpoint)
+        let fixture = try await ReopenFixture(offlineServices())
+        do {
+            let app = try await fixture.open { _, step in
+                if step == .checkpoint { throw CancellationError() }
+            }
+            await app.prepareSnapshot()
+            XCTAssertEqual(fixture.steps, [.checkpoint])
+            XCTAssertNotNil(app.snapshotError)
+            try await fixture.checkPublication(app)
+        }
+        try await fixture.verifyReopens()
     }
 
-    private enum Scenario { case control, checkpointFailure, stopAtCheckpoint, interrupt }
-
     @MainActor
-    private func exerciseReopen(_ scenario: Scenario) async throws {
-        var services = offlineServices()
-        services.fixtures = FixtureServices(isBaseline: true, forbidRequests: true)
-        services.policy.setOffline(true)
-        await services.policy.confirmOffline()
-        let fixture = try await LegacyLibraryFixture.returningListener(in: services, legacy: true)
-        var expected = fixture.library
-        expected.retainedShows = [fixture.show]
-        let id = try XCTUnwrap(expected.currentID)
-        let episode = try XCTUnwrap(expected.records[id]?.episode)
-        let catalog = try BaselineFixture.catalog()
-        let seed = try BaselineFixture.seed()
-        let url = try XCTUnwrap(services.databaseURL)
+    private final class ReopenFixture {
+        let services: AppServices
+        let expected: Library
+        let id: String
+        let episode: Episode
+        let catalog: Data
+        let seed: EpisodeRepository.Seed
+        let url: URL
+        private(set) var steps: [LibraryStore.LaunchStep] = []
 
-        var steps: [LibraryStore.LaunchStep] = []
-        var interruptSearch = scenario == .interrupt
-        func open() async throws -> AppModel {
+        init(_ isolated: AppServices) async throws {
+            var services = isolated
+            services.fixtures = FixtureServices(isBaseline: true, forbidRequests: true)
+            services.policy.setOffline(true)
+            await services.policy.confirmOffline()
+            self.services = services
+            let fixture = try await LegacyLibraryFixture.returningListener(in: services, legacy: true)
+            var expected = fixture.library
+            expected.retainedShows = [fixture.show]
+            self.expected = expected
+            id = try XCTUnwrap(expected.currentID)
+            episode = try XCTUnwrap(expected.records[id]?.episode)
+            catalog = try BaselineFixture.catalog()
+            seed = try BaselineFixture.seed()
+            url = try XCTUnwrap(services.databaseURL)
+        }
+
+        func open(onStep: @escaping @MainActor @Sendable (AppModel, LibraryStore.LaunchStep) async throws -> Void
+                  = { _, _ in }) async throws -> AppModel {
             let app = AppModel(services: services)
             var store = try await LibraryStore.open(at: url)
             let (shows, loaded) = try await store.load(catalog: catalog)
@@ -109,19 +180,10 @@ final class LibraryStoreTests: XCTestCase {
             XCTAssertTrue(state == expected)
             XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
-            store.onLaunchStep = { [weak app] step in
-                steps.append(step)
-                if step == .checkpoint {
-                    if scenario == .checkpointFailure, steps.count <= 2 { throw CocoaError(.fileWriteOutOfSpace) }
-                    if scenario == .stopAtCheckpoint { throw CancellationError() }
-                }
-                if interruptSearch {
-                    if step == .creatingIndexes { await app?.checkpoint() }
-                    if step == .createdIndexes {
-                        interruptSearch = false
-                        withUnsafeCurrentTask { $0?.cancel() }
-                    }
-                }
+            store.onLaunchStep = { [weak self, weak app] step in
+                guard let self, let app else { return }
+                self.steps.append(step)
+                try await onStep(app, step)
             }
             app.install(state, catalog: shows, store: store)
             return app
@@ -147,66 +209,35 @@ final class LibraryStoreTests: XCTestCase {
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
         }
 
-        if scenario == .interrupt {
-            let app = try await open()
-            let repository = try XCTUnwrap(app.episodes)
-            let published = try await repository.importBatch(seed, limit: 64)
-            XCTAssertFalse(published)
-            let page = try await repository.discover()
-            XCTAssertNil(page.revision)
-            XCTAssertTrue(page.episodes.isEmpty)
-        }
-        func prepare() async throws {
-            let app = try await open()
-            await app.prepareSnapshot()
-            if scenario == .stopAtCheckpoint {
-                XCTAssertEqual(steps, [.checkpoint])
-                XCTAssertNotNil(app.snapshotError)
-                try await checkPublication(app)
-                return
-            }
-            if scenario == .checkpointFailure {
-                for attempt in 1...2 {
-                    XCTAssertEqual(steps, Array(repeating: .checkpoint, count: attempt))
-                    XCTAssertNotNil(app.snapshotError)
-                    XCTAssertEqual(app.snapshot?.id, seed.revision)
-                    try await checkPublication(app)
-                    await app.prepareSnapshot()
-                }
-                XCTAssertEqual(steps, [.checkpoint, .checkpoint, .checkpoint, .checkpointed])
-            } else {
-                XCTAssertEqual(steps, [.checkpoint, .checkpointed])
-            }
+        func checkPreparedSnapshot(_ app: AppModel) async throws {
             XCTAssertNil(app.snapshotError)
             XCTAssertEqual(app.snapshot?.id, seed.revision)
             try await checkPublication(app)
-            await Task { await app.prepareSearch() }.value
-            if scenario == .interrupt {
-                XCTAssertTrue(app.searchFailed)
-                XCTAssertNil(app.search)
-                XCTAssertEqual(steps, [.checkpoint, .checkpointed, .creatingIndexes, .checkpoint, .checkpointed,
-                                       .createdIndexes, .checkpoint, .checkpointed])
-                await app.prepareSearch()
-            }
+        }
+
+        func checkSearch(_ app: AppModel) async {
+            await app.prepareSearch()
             XCTAssertNotNil(app.search)
             XCTAssertFalse(app.searchFailed)
             XCTAssertNil(app.error)
         }
-        try await prepare()
-        for _ in 0..<2 {
-            steps.removeAll()
-            let app = try await open()
-            try await checkPublication(app)
-            await app.prepareSnapshot()
-            XCTAssertTrue(steps.isEmpty)
-            XCTAssertEqual(app.snapshot?.id, seed.revision)
-            await app.prepareSearch()
-            let results = try await app.search?.search("Local episode")
-            XCTAssertFalse(try XCTUnwrap(results).episodes.isEmpty)
-            XCTAssertNil(app.snapshotError)
-            XCTAssertNil(app.error)
+
+        func verifyReopens() async throws {
+            for _ in 0..<2 {
+                steps.removeAll()
+                let app = try await open()
+                try await checkPublication(app)
+                await app.prepareSnapshot()
+                XCTAssertTrue(steps.isEmpty)
+                XCTAssertEqual(app.snapshot?.id, seed.revision)
+                await app.prepareSearch()
+                let results = try await app.search?.search("Local episode")
+                XCTAssertFalse(try XCTUnwrap(results).episodes.isEmpty)
+                XCTAssertNil(app.snapshotError)
+                XCTAssertNil(app.error)
+            }
+            XCTAssertEqual(services.fixtures?.dispatched, [:])
         }
-        XCTAssertEqual(services.fixtures?.dispatched, [:])
     }
 
     func testStartupSpaceAdviceNeedsConfirmedExhaustion() {

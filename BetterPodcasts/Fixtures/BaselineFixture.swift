@@ -3,6 +3,19 @@ import CryptoKit
 import Foundation
 import Relate
 
+extension AppServices {
+    @concurrent
+    func prepareTestLibrary() async throws {
+        guard let url = databaseURL else { return }
+        if let returningListener, !FileManager.default.fileExists(atPath: url.path) {
+            _ = try await LegacyLibraryFixture.returningListener(in: self, legacy: returningListener == .legacy)
+            await policy.setOffline(true)
+        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await fixtures?.checkLibraryOpen()
+    }
+}
+
 /// The same local workload for hosted tests and measured launches. No publisher URLs.
 enum BaselineFixture {
     static func shows() throws -> [Podcast] {

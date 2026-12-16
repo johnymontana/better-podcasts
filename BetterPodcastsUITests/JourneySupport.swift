@@ -1,0 +1,297 @@
+import XCTest
+
+@MainActor
+extension XCTestCase {
+    func revealFirstEpisode(_ control: XCUIElement, in app: XCUIApplication) {
+        // Compact screens can leave the first lazy row below the show controls.
+        if !control.waitForExistence(timeout: 2) || !control.isHittable {
+            app.swipeUp()
+        }
+    }
+
+    func waitForMiniPlayer(_ app: XCUIApplication, timeout: TimeInterval = 10) -> XCUIElement {
+        let mini = app.buttons["Open player"]
+        XCTAssertTrue(mini.waitForExistence(timeout: timeout))
+        XCTAssertTrue(mini.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        return mini
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    var ferry: String { "episode.7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11" }
+
+    func start(live: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["BP_TEST_MODE"] = live ? "live" : "fixtures"
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    // Hold before lifting so screenshots capture a stopped offset, without a fling.
+    func dragContent(in app: XCUIApplication, by distance: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8))
+        let end = start.withOffset(CGVector(dx: 0, dy: -distance))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+    }
+
+    func capture(_ title: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = title
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func openDiscover(
+        largeText: Bool = false, feed: String = "offline", download: String = "normal",
+        discussion: String? = nil, model: String? = nil, transcript: String? = nil, speech: String? = nil
+    ) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_MODE": "fixtures",
+            "BP_TEST_LIBRARY": UUID().uuidString,
+            "BP_TEST_FEED": feed,
+            "BP_TEST_DOWNLOAD": download
+        ]
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
+        app.launchEnvironment["BP_TEST_MODEL"] = model
+        app.launchEnvironment["BP_TEST_TRANSCRIPT"] = transcript
+        app.launchEnvironment["BP_TEST_SPEECH"] = speech
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    func checkOfflineMode(_ app: XCUIApplication, on: Bool) {
+        let status = on ? "Only downloads can play. Network activity is paused."
+                        : "Turn on to prevent streaming and pause downloads."
+        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
+    }
+
+    func waitForOfflineProgress(_ app: XCUIApplication, ready: Int, total: Int) {
+        // Match the value on each redraw. A hosted accessibility snapshot can take seven seconds.
+        let expected = "\(ready) of \(total) ready"
+        let progress = app.progressIndicators.matching(identifier: "Available offline")
+            .matching(NSPredicate(format: "value == %@", expected)).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 30), "Expected Available offline to show \(expected)")
+    }
+
+    func checkMixDuration(_ app: XCUIApplication, minutes: Int) {
+        let time = app.progressIndicators["Listening time"].firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue((time.value as? String)?.hasSuffix("of \(minutes) minutes") == true)
+    }
+
+    func createPlaylist(_ app: XCUIApplication, named name: String) {
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Playlists"], in: app)
+        app.buttons["New Playlist"].tap()
+        let alert = app.alerts.firstMatch
+        alert.textFields.firstMatch.typeText(name)
+        alert.buttons["Create"].tap()
+    }
+
+    func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
+        createPlaylist(app, named: name)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+        app.buttons["Add episodes"].tap()
+    }
+
+    func openPreparedPlaylist(_ app: XCUIApplication, named name: String) {
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Prepare Up Next"], in: app)
+        app.buttons[name].firstMatch.tap()
+    }
+
+    func openAcquiredEndorsement(_ app: XCUIApplication) {
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        field.tap()
+        field.typeText("Acquired\n")
+        let show = app.buttons["show.1050462261"]
+        XCTAssertTrue(show.waitForExistence(timeout: 8))
+        let snippet = app.buttons["comment.11.1050462261"]
+        // A full catalog can put the discussion below several episode rows.
+        if !snippet.exists { app.swipeUp() }
+        XCTAssertTrue(snippet.waitForExistence(timeout: 5))
+        XCTAssertTrue(snippet.label.contains("A listener recommends Acquired."))
+        capture("Acquired keyword and source")
+        tap(snippet, in: app)
+        let post = app.staticTexts["A listener recommends Acquired."]
+        XCTAssertTrue(post.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mention.1050462261"].label.contains("Positive mention"))
+        capture("Endorsement and reply")
+    }
+
+    func scrub(_ position: XCUIElement, to fraction: CGFloat) {
+        let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let to = position.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: to)
+    }
+
+    func tapSwitch(_ control: XCUIElement) {
+        XCTAssertTrue(control.waitForExistence(timeout: 6))
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+    }
+
+    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
+        tapSwitch(app.switches["Offline mode"].firstMatch)
+        checkOfflineMode(app, on: on)
+    }
+
+    func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        // At accessibility sizes a lazy row may not exist until its page scrolls.
+        for _ in 0..<3 {
+            if element.waitForExistence(timeout: 2), element.isHittable {
+                element.tap()
+                return
+            }
+            app.swipeUp()
+        }
+        XCTFail("Could not reach \(element)")
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func openBaselineCatalog(largeText: Bool, download: String = "normal") -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["BP_TEST_MODE"] = "baseline"
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = download
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        return app
+    }
+
+    func openOfflineCatalog() -> XCUIApplication {
+        let app = openBaselineCatalog(largeText: false)
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    func stageShow(_ title: String, by phrase: String, in app: XCUIApplication) {
+        let field = app.textFields["Title or creator"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(phrase + "\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let row = app.buttons[title]
+        tap(row, in: app)
+        XCTAssertTrue(row.isSelected)
+        XCTAssertFalse((row.value as? String ?? "").isEmpty)
+        capture("\(title) selected · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+    }
+
+    func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
+        let app = openBaselineCatalog(largeText: UIDevice.current.userInterfaceIdiom == .pad, download: download)
+        let show = app.buttons["show.1050462261"]
+        show.tap()
+        let options = app.buttons.matching(identifier: "Episode options")
+        if !app.navigationBars["Show"].waitForExistence(timeout: 3), show.isHittable { show.tap() }
+        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 8))
+        // A lazy show list can expose just one row at a time at larger sizes.
+        for index in 0..<count {
+            let label = "More actions for Local episode \(index + 1)"
+            tap(options.matching(NSPredicate(format: "label == %@", label)).firstMatch, in: app)
+            app.buttons["Play Last"].tap()
+        }
+        return app
+    }
+
+    func openListingOptions(_ app: XCUIApplication, query: String, hit: XCUIElement) {
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.textFields["Shows, episodes, comments"]
+        tap(field, in: app)
+        field.typeText(query + "\n")
+        tap(hit, in: app)
+        XCTAssertTrue(app.staticTexts["Offline mode · Audio unavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Download episode"].exists)
+        capture("Missing recording · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        tap(app.buttons["Download options"], in: app)
+        let alert = app.alerts["Not downloaded"]
+        XCTAssertTrue(alert.buttons["Stay offline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.buttons["Turn off and download"].isEnabled)
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'pending downloads'")).firstMatch.exists)
+        capture("Download options")
+    }
+
+    func localQueue(downloadAll: Bool = false) -> XCUIApplication {
+        let app = queueLocalEpisodes(3)
+        // Up Next keeps these three download controls together, independent of the lazy show list.
+        app.buttons["Library"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
+        let download = app.buttons.matching(identifier: "Download episode")
+        download.firstMatch.tap()
+        let downloaded = app.buttons.matching(identifier: "Remove download")
+        XCTAssertTrue(downloaded.firstMatch.waitForExistence(timeout: 5))
+        download.element(boundBy: 1).tap()
+        XCTAssertTrue(downloaded.element(boundBy: 1).waitForExistence(timeout: 5))
+        if downloadAll {
+            download.firstMatch.tap()
+            XCTAssertTrue(downloaded.element(boundBy: 2).waitForExistence(timeout: 5))
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        return app
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func openSignalEpisode(_ app: XCUIApplication) {
+        tap(app.buttons["show.394775318"], in: app)
+        let item = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Who Owns the Ocean?'"
+        )).firstMatch
+        tap(item, in: app)
+        XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
+    }
+
+    func saveSignalAndRelaunchOffline(_ app: XCUIApplication, download: Bool = true,
+                                      forbidRequests: Bool = false, largeText: Bool) {
+        if download {
+            tap(app.buttons["Download episode"], in: app)
+            XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+        }
+        tap(app.buttons["Save text for offline reading"], in: app)
+        XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
+        app.terminate()
+        if forbidRequests { app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1" }
+        app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+    }
+}

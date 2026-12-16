@@ -133,7 +133,15 @@ final class CachedBrowseTests: XCTestCase {
             }
             XCTAssertTrue(more.waitForNonExistence(timeout: 6))
             app.swipeUp()
-            XCTAssertTrue(app.buttons["Play Voyage 62"].waitForExistence(timeout: 6))
+            let lastPage = app.buttons["Play Voyage 62"]
+            XCTAssertTrue(lastPage.waitForExistence(timeout: 6))
+            let title = ascending ? "Voyage 62" : "Voyage 63"
+            let menu = app.buttons.matching(NSPredicate(format: "label == %@", "More actions for " + title)).firstMatch
+            menu.tap()
+            app.buttons[ascending ? "Save Episode" : "Play Last"].tap()
+            XCTAssertTrue(lastPage.isHittable)
+            XCTAssertFalse(more.exists)
+            XCTAssertEqual(field.value as? String, "voyage")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.01)).tap()
             XCTAssertTrue(first.waitForExistence(timeout: 6))
         }

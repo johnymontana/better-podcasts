@@ -29,6 +29,40 @@ class EpisodeFixtureTests: XCTestCase {
 }
 
 final class EpisodeRepositoryTests: EpisodeFixtureTests {
+    @MainActor
+    func testLibraryEditsKeepLoadedShowPagesAndCursor() async throws {
+        let app = AppModel(services: offlineServices())
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, library) = try await store.load(catalog: catalog())
+        app.install(library, catalog: shows, store: store)
+        let repository = try XCTUnwrap(app.episodes)
+        let items = (1...65).map { episode("day-\($0)", time: Double($0)) }
+        try await repository.importSeed(seed(items))
+        let listing = ShowListing()
+        func lookup() -> ShowListing.Lookup {
+            app.showLookup(show, title: "day", oldestFirst: true, unplayed: true, localOnly: false)
+        }
+        let initial = lookup()
+        await listing.load(initial, in: app)
+        let first = try XCTUnwrap(listing.result(for: initial))
+        XCTAssertEqual(first.episodes.count, 30)
+        await listing.append(first, in: app)
+        let second = try XCTUnwrap(listing.result(for: initial))
+        XCTAssertEqual(second.episodes.count, 60)
+        app.bookmark(items[40])
+        XCTAssertEqual(lookup(), initial)
+        app.enqueue(items[47], next: false)
+        await app.checkpoint()
+        let afterEdits = try XCTUnwrap(listing.result(for: lookup()))
+        XCTAssertEqual(afterEdits.next, second.next)
+        await listing.append(afterEdits, in: app)
+        let final = try XCTUnwrap(listing.result(for: lookup()))
+        XCTAssertEqual(final.episodes.map(\.id), items.map(\.id))
+        XCTAssertNil(final.next)
+        let changed = app.showLookup(show, title: "day", oldestFirst: false, unplayed: true, localOnly: false)
+        XCTAssertNil(listing.result(for: changed))
+    }
+
     func testShowFiltersAndBothDirectionsCoverThreeStablePages() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())
@@ -102,18 +136,44 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         library.remember(episode("saved", title: "Retained title"))
         try await store.save(library, replacing: empty)
         let repo = EpisodeRepository(store: store)
-        let filter = EpisodeRepository.ShowFilter(title: "retained", retained: ["saved"])
+        let filter = EpisodeRepository.ShowFilter(title: "retained", includeLibraryFallback: true)
         let fallback = try await repo.page(showID: show, filter: filter)
-        XCTAssertTrue(fallback.fromLibrary)
+        XCTAssertEqual(fallback.source, .library)
         XCTAssertEqual(fallback.episodes.map(\.id), ["saved"])
         try await repo.importSeed(seed([episode("listed")]))
         let miss = try await repo.page(showID: show, filter: filter)
-        XCTAssertFalse(miss.fromLibrary)
+        XCTAssertEqual(miss.source, .listings)
         XCTAssertTrue(miss.episodes.isEmpty)
         var local = filter
         local.verified = ["saved"]
         let downloaded = try await repo.page(showID: show, filter: local)
         XCTAssertEqual(downloaded.episodes.map(\.id), ["saved"])
+        XCTAssertEqual(downloaded.source, .downloads)
+    }
+
+    func testLocalizedMatchesAcrossWindowsSurviveSavingAnEpisode() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (_, empty) = try await store.load(catalog: catalog())
+        let repo = EpisodeRepository(store: store)
+        let entries = (0..<233).map { i in
+            episode(String(i), title: i % 113 == 0 ? "Café" : "Other", time: Double(i))
+        }
+        try await repo.importSeed(seed(entries))
+        for oldest in [true, false] {
+            let filter = EpisodeRepository.ShowFilter(title: "cafe", oldestFirst: oldest, includeLibraryFallback: true)
+            let first = try await repo.page(showID: show, filter: filter, limit: 2)
+            XCTAssertEqual(first.episodes.map(\.id), oldest ? ["0", "113"] : ["226", "113"])
+            if oldest {
+                var edited = empty
+                edited.remember(entries[113])
+                edited.records["113"]?.saved = true
+                try await store.save(edited, replacing: empty)
+            }
+            let cursor = try XCTUnwrap(first.next)
+            let last = try await repo.page(showID: show, filter: filter, after: cursor, limit: 2)
+            XCTAssertEqual(last.episodes.map(\.id), oldest ? ["226"] : ["0"])
+            XCTAssertNil(last.next)
+        }
     }
 
     func testInitialImportAndEqualDatesUseOneStableCursor() async throws {

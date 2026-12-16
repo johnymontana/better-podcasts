@@ -39,16 +39,6 @@ final class FixtureServices: Sendable {
         self.onBlocked = onBlocked
     }
 
-    @MainActor func seedTripQueue(in app: AppModel) {
-        guard isBaseline, app.library.queue.episodeIDs.isEmpty,
-              let count = Int(ProcessInfo.processInfo.environment["BP_TEST_TRIP_QUEUE"] ?? ""),
-              Trip.windows.contains(count) else { return }
-        // Pick a show outside Discover’s featured shelf to exercise a cold artwork cache.
-        for episode in Self.tripEpisodes(count: count, showID: "baseline-only-6") {
-            app.enqueue(episode, next: false)
-        }
-    }
-
     static func tripEpisodes(count: Int, showID: String) -> [Episode] {
         (1...count).map { index in
             Episode(id: Data("\(showID)-trip-\(index)".utf8).sha256Hex, showID: showID,
