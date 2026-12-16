@@ -1,13 +1,22 @@
-"""Synthetic SDK and publisher response builders."""
+"""Synthetic study fixtures and response builders."""
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+from pydantic import TypeAdapter
 
-from hn_podcast_graph.contracts import Hypothesis, validate_extractions
+from hn_podcast_graph.contracts import Capture, Extraction, Hypothesis, validate_extractions
 from hn_podcast_graph.extract import _windows
+
+
+def load_extraction_fixture() -> tuple[Capture, list[Extraction]]:
+    fixtures = Path(__file__).parent / "fixtures"
+    capture = Capture.model_validate_json((fixtures / "capture.json").read_bytes())
+    extractions = TypeAdapter(list[Extraction]).validate_json((fixtures / "extractions.json").read_bytes())
+    return capture, extractions
 
 
 def response(*mentions, raw=None, report_usage=True):
@@ -20,11 +29,15 @@ def response(*mentions, raw=None, report_usage=True):
 def responses(capture, results):
     validate_extractions(capture, results)
     items = {item.hn_id: item for item in capture.items}
+    expected = {result.hn_id: result for result in results}
     replies = []
-    for result in results:
-        if result.status != "ok":
+    for item in capture.items:
+        if item.state != "available":
             continue
-        for offset, window in _windows(items[result.hn_id], items):
+        result = expected[item.hn_id]
+        if result.status == "failed":
+            raise ValueError(f"Failed extraction expectation for HN item {item.hn_id}: {result.error}")
+        for offset, window in _windows(item, items):
             text = window["text"] + window["continuation"]
             references = []
             for mention in result.mentions:

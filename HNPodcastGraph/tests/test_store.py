@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 import relate
 from neo4j_graphrag.experimental.pipeline import Pipeline
-from pydantic import TypeAdapter
 
 from hn_podcast_graph.contracts import (
-    Budget, CandidateOutcome, Capture, Correction, Cost, Extraction, GDSResult, GDSRun,
+    Budget, CandidateOutcome, Correction, Cost, GDSResult, GDSRun,
     Resolution, RunProvenance, stable_id,
 )
 from hn_podcast_graph.measures import measure
 from hn_podcast_graph.store import (
     RelateWriter, build_graph, evidence, evidence_manifest, query, read_graph, read_metrics,
 )
+from .support import load_extraction_fixture
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -24,8 +24,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture
 def inputs():
-    capture = Capture.model_validate_json((FIXTURES / "capture.json").read_bytes())
-    extractions = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
+    capture, extractions = load_extraction_fixture()
     resolution = Resolution.model_validate_json((FIXTURES / "resolution.json").read_bytes())
     prompt_digest = "b" * 64
     provenance = RunProvenance(
@@ -251,12 +250,16 @@ async def test_reject_weight_exceeding_show_support(tmp_path, inputs):
         writer.write_analysis(headline, run)
 
 
-@pytest.mark.parametrize("reviewed", [False, True])
-async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
-    if reviewed:
-        inputs[3].baseline_digest = "d" * 64
-        inputs[3].revision_digest = "e" * 64
-    writer, headline, run, original = await stage_analysis(tmp_path, inputs)
+@pytest.mark.parametrize("provenance_updates", [
+    pytest.param({}, id="original"),
+    pytest.param({"baseline_digest": "d" * 64, "revision_digest": "e" * 64}, id="reviewed"),
+])
+async def test_analysis_by_id_with_isolate(tmp_path, inputs, provenance_updates):
+    capture, extractions, resolution, provenance = inputs
+    provenance = provenance.model_copy(update=provenance_updates)
+    writer, headline, run, original = await stage_analysis(
+        tmp_path, (capture, extractions, resolution, provenance)
+    )
     projection = headline.projection
     a, b, c = projection.show_ids
     supporters = {a: 2, b: 2, c: 1}
