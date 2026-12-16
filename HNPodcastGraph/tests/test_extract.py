@@ -51,6 +51,18 @@ def attempts(path):
         return db.execute("SELECT * FROM attempts ORDER BY id").fetchall()
 
 
+def forbid_live_requests(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Replay entered the paid request path")
+
+    monkeypatch.setattr(stage._Stage, "messages", forbidden)
+    monkeypatch.setattr(stage, "_Request", forbidden)
+    monkeypatch.setattr(stage, "OpenAILLM", forbidden)
+    monkeypatch.setattr(stage._AttemptLedger, "reserve", forbidden)
+    monkeypatch.setattr(stage._AttemptLedger, "settle", forbidden)
+    monkeypatch.setattr(stage._Live, "dispatch", forbidden)
+
+
 async def test_worked_example_through_graphrag(capture, provider, tmp_path):
     expected = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
     provider.side_effect = responses(capture, expected)
@@ -182,12 +194,16 @@ async def test_retry_grounding_on_resume_keeps_original_evidence(single, provide
     assert provider.await_count == 4
 
 
-async def test_last_stage_retries_until_grounded_then_reuses_cache(single, provider, tmp_path):
+async def test_last_stage_retries_until_grounded_then_reuses_cache(
+    single, provider, tmp_path, monkeypatch,
+):
     provider.return_value = response(reference("ECHO"))
     for count in range(1, 5):
         failed, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
         assert failed.error == "unsupported_span" and provider.await_count == count
-    miss, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True)
+    with monkeypatch.context() as context:
+        forbid_live_requests(context)
+        miss, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True)
     assert miss.error == "cache_miss" and provider.await_count == 4
 
     provider.return_value = response(reference())
@@ -283,20 +299,14 @@ async def test_partial_replay_only_reads_cache(capture, provider, tmp_path, monk
     assert cost.attempts == 2 and cost.measured_usd == Decimal("0.00052")
     capture.items[1].text += " Changed."
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Replay entered the paid request path")
-
-    monkeypatch.setattr(stage, "OpenAILLM", forbidden)
-    monkeypatch.setattr(stage._AttemptLedger, "reserve", forbidden)
-    monkeypatch.setattr(stage._AttemptLedger, "settle", forbidden)
-    monkeypatch.setattr(stage._Live, "dispatch", forbidden)
+    forbid_live_requests(monkeypatch)
     hit, miss = await stage.extract(capture, tmp_path, model=MODEL, budget=BUDGET, replay=True)
     assert hit == first and miss.error == "cache_miss"
     assert provider.await_count == 2 and stage.read_cost(tmp_path, BUDGET) == cost
 
 
 async def test_absent_and_empty_replay_ledgers_agree(capture, tmp_path, monkeypatch):
-    monkeypatch.setattr(stage, "OpenAILLM", lambda **kw: pytest.fail("provider created"))
+    forbid_live_requests(monkeypatch)
     absent = tmp_path / "absent"
     empty = tmp_path / "empty"
     with stage._AttemptLedger.open(empty, BUDGET, replay=False):
