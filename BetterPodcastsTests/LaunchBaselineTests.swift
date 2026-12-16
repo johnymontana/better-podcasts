@@ -71,11 +71,18 @@ final class LaunchBaselineTests: XCTestCase {
             defer { playback.pause() }
             playback.start(clip, show: show, localURL: nil, from: 0)
             try await waitForPlayback(playback)
+            // Warm up the same media clock we measure below. The UI position
+            // updates on a separate periodic callback that can arrive late.
+            let item = try XCTUnwrap(player.currentItem)
             let deadline = ContinuousClock.now + .seconds(10)
-            while playback.position < 0.4, playback.isPlaying, ContinuousClock.now < deadline {
+            while playback.isPlaying, ContinuousClock.now < deadline {
+                if player.timeControlStatus == .playing, item.currentTime().seconds >= 0.4 { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            XCTAssertGreaterThan(playback.position, 0)
+            guard playback.isPlaying, player.timeControlStatus == .playing,
+                  item.currentTime().seconds >= 0.4 else {
+                return XCTFail("The fixture playback clock did not advance before import")
+            }
             let sample = try await measurePlayback(player) { start in
                 try await repository.importSeed(seed)
                 recordBaseline("full_import", since: start)

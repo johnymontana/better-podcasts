@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var buildingMix = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 98
+    @ScaledMetric private var symbolWidth = 26
 
     var body: some View {
         let library = app.library
@@ -106,14 +107,24 @@ struct LibraryView: View {
     private func collection(_ title: String, _ symbol: String, _ count: Int?, _ route: LibraryRoute) -> some View {
         NavigationLink(value: route) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).frame(width: 26).foregroundStyle(Color.lagoon)
-                Text(title).fontWeight(.medium)
-                Spacer()
-                if let count { Text(count.formatted()).foregroundStyle(Color.mutedInk) }
+                Image(systemName: symbol).fixedSize().frame(minWidth: symbolWidth).foregroundStyle(Color.lagoon)
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    Text(title).fontWeight(.medium)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let count { Text(count.formatted()).foregroundStyle(Color.mutedInk) }
+                }
+                .multilineTextAlignment(.leading)
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
             }
+            .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(count?.formatted() ?? "")
     }
 }
 

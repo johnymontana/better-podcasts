@@ -8,6 +8,7 @@ struct DiscussionSource: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     var episodeID: String?
+    var explainMissingText = false
     @State private var source: DiscussionRepository.Source?
     @State private var revision: String?
     @State private var failed = false
@@ -32,6 +33,9 @@ struct DiscussionSource: View {
                         }.foregroundStyle(Color.lagoon)
                         if let context = source.context {
                             Text(context).foregroundStyle(Color.ink).lineSpacing(2)
+                        } else if explainMissingText && source.positionsOnly {
+                            Text("The local discussion includes recommendation links and contributor counts. There’s no comment text to quote.")
+                                .foregroundStyle(Color.ink).lineSpacing(2)
                         }
                         let scope = episodeID == nil ? "" : source.isEpisode ? "This episode · " : "Show only · "
                         Text(scope + "Read discussion").font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
@@ -161,10 +165,12 @@ struct DiscussionView: View {
                 if failed {
                     Button("Couldn’t read the discussion. Try again") { Task { await load() } }
                 }
-                Link(destination: Podcast.discussionURL(id)) {
-                    Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
-                        .font(.subheadline).frame(minHeight: 44)
-                }.accessibilityHint("Opens a website. Requires a connection.")
+                if app.policy.allowsNetwork {
+                    Link(destination: Podcast.discussionURL(id)) {
+                        Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.accessibilityHint("Opens a website. Requires a connection.")
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660, alignment: .leading).frame(maxWidth: .infinity)

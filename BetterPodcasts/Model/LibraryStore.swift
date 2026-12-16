@@ -12,8 +12,25 @@ struct LibraryStore: Sendable {
         self.taxonomy = taxonomy
     }
 
-    struct NewerLibrary: LocalizedError {
-        var errorDescription: String? { "Update Better Podcasts to open this newer library." }
+    struct NewerLibrary: Error {}
+
+    // Relate groups checkpoint mismatches with other storage failures. Never
+    // infer a cause from the diagnostic, which can contain private data.
+    enum OpenFailure: String {
+        case unavailable = "OPEN"
+        case storage = "STORE"
+        case lowSpace = "SPACE"
+        case newer = "UPDATE"
+
+        init(_ error: Error) {
+            switch error {
+            case is NewerLibrary: self = .newer
+            case POSIXError.ENOSPC, CocoaError.fileWriteOutOfSpace: self = .lowSpace
+            case RelateError.engine(let detail) where detail.kind == "StorageError": self = .storage
+            case RelateError.unexpectedResult, CocoaError.fileReadCorruptFile: self = .storage
+            default: self = .unavailable
+            }
+        }
     }
 
     static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed) async throws -> LibraryStore {
@@ -193,7 +210,18 @@ struct LibraryStore: Sendable {
         }
     }
 
+    #if DEBUG
+    enum LaunchStep { case checkpoint, checkpointed, creatingIndexes, createdIndexes }
+    var onLaunchStep: (@MainActor @Sendable (LaunchStep) async throws -> Void)?
+    #endif
+
     func checkpoint() async throws {
+        #if DEBUG
+        try await onLaunchStep?(.checkpoint)
+        #endif
         try await db.checkpointInBackground()
+        #if DEBUG
+        try await onLaunchStep?(.checkpointed)
+        #endif
     }
 }

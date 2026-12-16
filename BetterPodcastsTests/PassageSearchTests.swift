@@ -52,6 +52,68 @@ final class PassageSearchTests: XCTestCase {
                                          downloads: app.downloads, using: provider)
     }
 
+    func testRelatedPhraseExcludesOriginAndUnrelatedBeforeDeduplicationAndRefillsStaleAudio() async throws {
+        let (app, ocean) = try await openPassageLibrary(offlineServices())
+        let feeds = try XCTUnwrap(app.episodes)
+        let search = try XCTUnwrap(app.search)
+        let show = try XCTUnwrap(app.shows[ocean.showID])
+        let ferry = try await feeds.latest(showID: "1050462261")
+        let origin = try XCTUnwrap(ferry)
+        let phrase = "high harbor tone"
+        try await app.saveTranscript(ocean, language: "en")
+        var query = SearchRepository.Query(term: phrase, seedShowID: origin.showID, seedEpisodeID: origin.id)
+        func first() async throws -> SearchRepository.PassageHit? {
+            try await search.passages(query, library: app.library, downloads: app.downloads, limit: 1).first
+        }
+        let unrelated = try await first()
+        XCTAssertNil(unrelated)
+        query.seedEpisodeID = ocean.id
+        let ownText = try await first()
+        XCTAssertNil(ownText)
+
+        // Identical lines in unqualified and stale hits must not hide the next match.
+        func tagged(_ id: String) -> Episode {
+            Episode(id: id, showID: show.id, title: id, summary: "", audioURL: ocean.audioURL,
+                    published: nil, duration: 90, publisherTags: ["Business", "Science"], publisherFiles: ocean.publisherFiles)
+        }
+        let stale = tagged("y-stale")
+        let eligible = tagged("z-match")
+        let status = try await feeds.feedStatus(show)
+        _ = try await feeds.publish([ocean, stale, eligible], for: show, status: status)
+        for episode in [stale, eligible] {
+            try await app.saveTranscript(episode, language: "en")
+            app.download(episode)
+        }
+        await app.downloads.waitForIdle()
+        let global = try await hits(phrase, in: app)
+        XCTAssertEqual(global.map(\.episode.id), [ocean.id])
+        query.seedEpisodeID = origin.id
+        let related = try await first()
+        XCTAssertEqual(related?.episode.id, stale.id)
+        try FileManager.default.removeItem(at: XCTUnwrap(app.downloads.localURL(for: stale)))
+        query.localOnly = true
+        query.topicIDs = ["science"]
+        let local = try await first()
+        XCTAssertEqual(local?.episode.id, eligible.id)
+        XCTAssertEqual(local?.match.cue, 1)
+        XCTAssertEqual(local?.parent.sharedTopic?.origin.topic.label, "Business")
+        XCTAssertEqual(local?.parent.sharedTopic?.origin.inherited, true)
+        XCTAssertEqual(local?.parent.sharedTopic?.inherited, false)
+        XCTAssertEqual(local?.parent.supporters, [])
+        let cached = [try XCTUnwrap(related), try XCTUnwrap(local)]
+        let episodes = cached.map(\.parent)
+        let rows = VisibleSearchRows(episodes: episodes, passages: cached, localOnly: true, localIDs: [eligible.id])
+        XCTAssertEqual(rows.episodes.map(\.id), [eligible.id])
+        XCTAssertEqual(rows.passages.map(\.episode.id), [eligible.id])
+        let empty = VisibleSearchRows(episodes: episodes, passages: cached, localOnly: true, localIDs: [])
+        XCTAssertTrue(empty.episodes.isEmpty)
+        XCTAssertTrue(empty.passages.isEmpty)
+        query.requireShared = true
+        let neutral = try await first()
+        XCTAssertNil(neutral)
+        await app.checkpoint()
+    }
+
     func testOverlappingSubtitlesKeepUnicodeOffsetsAndCollapseAds() async throws {
         let (app, episode) = try await openPassageLibrary(offlineServices())
         let repo = try XCTUnwrap(app.transcripts)
@@ -190,6 +252,11 @@ final class PassageSearchTests: XCTestCase {
         XCTAssertTrue(stage.complete)
         let related = try await hits("fog horn", in: app, using: provider)
         XCTAssertEqual(related.map(\.episode.id), [episode.id])
+        let ferry = try await app.episodes?.latest(showID: "1050462261")
+        let origin = try XCTUnwrap(ferry)
+        let query = SearchRepository.Query(term: "fog horn", seedShowID: origin.showID, seedEpisodeID: origin.id)
+        let unrelated = try await search.passages(query, library: app.library, downloads: app.downloads, using: provider)
+        XCTAssertTrue(unrelated.isEmpty)
         let mismatch = try await hits("fog horn", in: app, using: KnownEmbeddings(revision: 5))
         XCTAssertTrue(mismatch.isEmpty)
         let exact = try await hits("high harbor", in: app, using: KnownEmbeddings(revision: 5))

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct AnswerSource: Identifiable, Hashable, Sendable {
     struct Post: Hashable, Sendable {
@@ -116,10 +117,85 @@ extension AnswerSource {
 }
 
 extension AppModel {
+    /// One per presented search. Retry reads the same result snapshot without
+    /// reaching back into the live search or its pagination cursor.
+    @MainActor @Observable final class AnswerEvidence {
+        typealias Read = @MainActor () async throws -> [AnswerSource]
+
+        struct Snapshot {
+            let id: UUID
+            let sources: [AnswerSource]
+        }
+
+        private enum State {
+            case idle, loading(UUID, Read), failed(Read), ready(Snapshot)
+        }
+
+        private var state = State.idle
+
+        var requestID: UUID? {
+            if case .loading(let id, _) = state { return id }
+            return nil
+        }
+
+        var snapshot: Snapshot? {
+            if case .ready(let snapshot) = state { return snapshot }
+            return nil
+        }
+
+        var failed: Bool {
+            if case .failed = state { return true }
+            return false
+        }
+
+        func reset() { state = .idle }
+
+        func prepare(_ question: AnswerQuestion?, page: SearchRepository.Page,
+                     passages: [SearchRepository.PassageHit], term: String, using app: AppModel) {
+            guard let question, question.allowsEvidence else { reset(); return }
+            begin { try await app.answerSources(page: page, passages: passages, term: term, question: question) }
+        }
+
+        func begin(_ read: @escaping Read) {
+            state = .loading(UUID(), read)
+        }
+
+        func retry() {
+            guard case .failed(let read) = state else { return }
+            begin(read)
+        }
+
+        func load() async {
+            guard case .loading(let id, let read) = state else { return }
+            let result: State
+            do {
+                result = .ready(Snapshot(id: id, sources: try await read()))
+            } catch {
+                result = .failed(read)
+            }
+            guard !Task.isCancelled, requestID == id else { return }
+            state = result
+        }
+
+        func invalidate(_ source: AnswerSource, from id: UUID) {
+            guard let snapshot, snapshot.id == id else { return }
+            state = .ready(Snapshot(id: id, sources: snapshot.sources.filter { $0 != source }))
+        }
+    }
+
     func answerSources(page: SearchRepository.Page, passages: [SearchRepository.PassageHit],
-                       term: String) async -> [AnswerSource] {
-        await AnswerSource.retrieve(page: page, passages: passages, term: term,
-                                    discussion: discussion, transcripts: transcripts)
+                       term: String, question: AnswerQuestion? = nil) async throws -> [AnswerSource] {
+        // A recommendation question is about the matched show's discussion.
+        // Episode and transcript hits stay in Search, outside its evidence set.
+        if let question, let show = question.show {
+            guard question.allowsEvidence, page.shows.contains(where: { $0.id == show.id }),
+                  let discussion else { return [] }
+            // A read error should offer an excerpt retry without paging Search.
+            let posts = try await discussion.answerSources(show: show.id, post: show.commentID, term: term)
+            return posts.filter { $0.post?.revision == discussionRevision }
+        }
+        return await AnswerSource.retrieve(page: page, passages: passages, term: term,
+                                           discussion: discussion, transcripts: transcripts)
     }
 
     func isCurrent(_ source: AnswerSource, query: SearchRepository.Query) async -> Bool {

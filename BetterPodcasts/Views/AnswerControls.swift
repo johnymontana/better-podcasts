@@ -3,21 +3,31 @@ import SwiftUI
 struct AnswerPreference: View {
     @Environment(AppModel.self) private var app
 
+    var searchTerm: String?
+    @State private var checking = false
+
     var body: some View {
         let answers = app.answers
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { answers.enabled }, set: { answers.setEnabled($0) })) {
-                Label("On-device answers", systemImage: "sparkles").font(.headline)
+            Toggle(isOn: Binding(get: { answers.enabled }, set: {
+                answers.setEnabled($0)
+                checking = $0
+            })) {
+                Label("On-device answers", systemImage: "sparkles")
+                    .font(searchTerm == nil ? .headline : .subheadline.bold())
             }
             .tint(Color.lagoon)
-            Text(message)
-                .font(.subheadline).foregroundStyle(Color.mutedInk)
-                .fixedSize(horizontal: false, vertical: true)
-            if answers.enabled, answers.readiness != .ready {
-                Button("Check again") { answers.refresh() }
-                    .buttonStyle(.borderless).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+            if searchTerm == nil || searchTerm?.hasSuffix("?") == true || checking {
+                Text(message)
+                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                if answers.enabled, answers.readiness != .ready {
+                    Button("Check again") { answers.refresh() }
+                        .buttonStyle(.borderless).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                }
             }
         }
+        .onChange(of: searchTerm) { checking = false }
         .onAppear { answers.refresh() }
         .onChange(of: answers.readiness) { AccessibilityNotification.Announcement(message).post() }
     }
@@ -38,18 +48,16 @@ struct AnswerPreference: View {
 
 struct AnswerPrompt: View {
     @Environment(AppModel.self) private var app
-    let question: String
+    let question: AnswerQuestion
     let query: SearchRepository.Query
-    @Binding var sources: [AnswerSource]
+    let sources: [AnswerSource]
+    let invalidate: @MainActor (AnswerSource) -> Void
 
     var body: some View {
         let answers = app.answers
         if answers.readiness == .ready {
-            if !SearchIntent.fits(question) {
+            if !SearchIntent.fits(question.text) {
                 Text("Shorten the question to ask on this device.")
-            } else if sources.isEmpty {
-                Text("No matching excerpts for an answer. Try a shorter phrase or change the filters.")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Button {
@@ -57,11 +65,9 @@ struct AnswerPrompt: View {
                             answers.cancel()
                             AccessibilityNotification.Announcement("Answer canceled.").post()
                         } else {
-                            let show = sources.first?.post.flatMap { app.shows[$0.show] }
-                            let unfiltered = query == .init(term: query.term)
-                            answers.ask(question, sources: sources, summaryFor: unfiltered ? show : nil) { source in
+                            answers.ask(question, sources: sources) { source in
                                 let valid = await app.isCurrent(source, query: query)
-                                if !valid && !Task.isCancelled { sources.removeAll { $0 == source } }
+                                if !valid && !Task.isCancelled { invalidate(source) }
                                 return valid
                             }
                         }

@@ -133,7 +133,7 @@ extension EpisodeFixtureTests {
         await services.policy.confirmOffline()
         let (_, original) = try await store.load(catalog: catalog)
         var library = original
-        XCTAssertEqual(Set(library.records.filter(\.value.downloaded).keys), corpus.downloaded)
+        XCTAssertEqual(Set(library.records.values.filter(\.downloaded).map(\.episode.id)), corpus.downloaded)
         for id in corpus.finished { library.records[id]?.finished = true }
         for (id, position) in corpus.positions { library.records[id]?.position = position }
         try await store.save(library, replacing: original)

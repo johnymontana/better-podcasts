@@ -10,11 +10,19 @@ final class FixtureServices: Sendable {
         var errorDescription: String? { "Unexpected outbound request from \(rawValue)" }
     }
 
+    enum TranscriptFixture: String, Sendable {
+        case acquired
+        case failOnce = "fail-once"
+    }
+
     enum Response: Sendable {
-        case normal, topics, guests, transcripts, malformed, slow(Duration), offline
+        case normal, pages, keyword, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
+    private let openFailures: [Substring]
+    private let transcriptFixture: TranscriptFixture?
+    @MainActor private(set) var openAttempts = 0
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
     private let forbidRequests: Bool
@@ -25,14 +33,56 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, holdTransfers: Bool = false, failSecondTransfer: Bool = false,
+    init(isBaseline: Bool = false, openFailures: String? = nil, transcript: TranscriptFixture? = nil,
+         holdTransfers: Bool = false, failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
+        transcriptFixture = transcript
+        self.openFailures = openFailures?.split(separator: ",") ?? []
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
+    }
+
+    static func tripEpisodes(count: Int, showID: String) -> [Episode] {
+        (1...count).map { index in
+            Episode(id: Data("\(showID)-trip-\(index)".utf8).sha256Hex, showID: showID,
+                    title: "The long way around the Pacific by overnight ferry, part \(index)",
+                    summary: "Local trip fixture", audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
+                    published: nil, duration: 30)
+        }
+    }
+
+    @MainActor func checkLibraryOpen() async throws {
+        guard !openFailures.isEmpty else { return }
+        let index = openAttempts
+        openAttempts += 1
+        guard openFailures.indices.contains(index) else { return }
+        // Keep progress visible during the first retry for the UI test.
+        if index == 1 { try await Task.sleep(for: .seconds(2)) }
+        let details = [NSLocalizedDescriptionKey: "Relate mismatch in /private/SecretTrip.rl, delete schema"]
+        switch openFailures[index] {
+        case "mismatch": throw CocoaError(.fileReadCorruptFile, userInfo: details)
+        case "full": throw CocoaError(.fileWriteOutOfSpace, userInfo: details)
+        case "newer": throw LibraryStore.NewerLibrary()
+        default: throw NSError(domain: "Fixture", code: 1, userInfo: details)
+        }
+    }
+
+    // The early-tap test releases both the seed and the covers with a real edit.
+    @MainActor private var waitingForFollow: [CheckedContinuation<Void, Never>]? =
+        ProcessInfo.processInfo.environment["BP_TEST_HOLD_UNTIL_FOLLOW"] == "1" ? [] : nil
+
+    @MainActor func waitForFollow() async {
+        guard waitingForFollow != nil else { return }
+        await withCheckedContinuation { waitingForFollow?.append($0) }
+    }
+
+    @MainActor func releasePreparation() {
+        waitingForFollow?.forEach { $0.resume() }
+        waitingForFollow = nil
     }
 
     private func record(_ service: Service) throws {
@@ -65,6 +115,29 @@ final class FixtureServices: Sendable {
         }
         try Task.checkCancellation()
         switch response {
+        case .keyword:
+            let items = (1...2).map { index in
+                """
+                <item><guid>chips-\(index)</guid><title>Nvidia and the rise of parallel computing, part \(index)</title>
+                <description>How did Nvidia take graphics chips beyond games? We trace a decade of decisions, from the first experiments to today's data centers, in part \(index).</description>
+                <pubDate>Sun, 13 Dec 2026 12:00:00 GMT</pubDate>
+                <enclosure url="https://fixtures.invalid/clip.m4a" type="audio/mp4" duration="30"/></item>
+                """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
+        case .pages:
+            let corrected = dispatched[.feed] == 2
+            let items = (1...63).map { index in
+                let day = index == 31 ? 30 : index
+                let date = Date(timeIntervalSince1970: 1_760_000_000 + Double(day * 86_400))
+                let published = index > 61 ? "" : "<pubDate>\(date.ISO8601Format())</pubDate>"
+                let suffix = index == 1 ? (corrected ? " Beacon revised" : " Beacon") : ""
+                return """
+                    <item><guid>voyage-\(index)</guid><title>Voyage \(index)\(suffix)</title>\(published)
+                    <enclosure url="https://fixtures.invalid/clip.m4a"/></item>
+                    """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)
@@ -78,7 +151,7 @@ final class FixtureServices: Sendable {
 
     func transcript(from url: URL) throws -> Data {
         try record(.transcript)
-        if ProcessInfo.processInfo.environment["BP_TEST_TRANSCRIPT"] == "fail-once", dispatched[.transcript] == 1 {
+        if transcriptFixture == .failOnce, dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }
         switch url.absoluteString {
@@ -86,6 +159,9 @@ final class FixtureServices: Sendable {
         case "https://fixtures.invalid/oversize": return Data(repeating: 65, count: Transcript.byteLimit + 1)
         case "https://fixtures.invalid/interrupted": throw URLError(.networkConnectionLost)
         case "https://fixtures.invalid/signals.vtt":
+            if transcriptFixture == .acquired {
+                return Data("WEBVTT\n\n00:04.000 --> 00:06.000\nAcquired is on the ferry playlist.".utf8)
+            }
             return Data("""
                 WEBVTT
 
@@ -112,6 +188,7 @@ final class FixtureServices: Sendable {
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         try record(.artwork)
         guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
+        await waitForFollow()
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }

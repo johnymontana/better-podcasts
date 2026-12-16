@@ -20,8 +20,12 @@ struct AppServices: Sendable {
 
     #if DEBUG
     var fixtures: FixtureServices?
+    enum ReturningListener: String { case current, legacy }
+    private(set) var returningListener: ReturningListener?
+    private(set) var tripQueue: [Episode] = []
     var artworkResponse: (@Sendable () async throws -> Data)?
     var retractPair = false
+    var reviewedDiscussion = false
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -33,7 +37,8 @@ struct AppServices: Sendable {
             let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()
             let root = URL.temporaryDirectory.appending(component: id.uuidString, directoryHint: .isDirectory)
             databaseURL = root.appending(component: "BetterPodcasts.rl")
-            downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
+            let downloads = environment["BP_TEST_DOWNLOAD"] == "vanished" ? "EmptyDownloads" : "Downloads"
+            downloadsDirectory = root.appending(component: downloads, directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             policy = NetworkPolicy(suite: sessionID)
@@ -42,11 +47,21 @@ struct AppServices: Sendable {
             if !live, environment["BP_TEST_SPEECH"] == "missing" { speech = FixtureSpeech(missing: true) }
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
+                openFailures: environment["BP_TEST_OPEN"],
+                transcript: environment["BP_TEST_TRANSCRIPT"].flatMap(FixtureServices.TranscriptFixture.init(rawValue:)),
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
+            if fixtures?.isBaseline == true {
+                returningListener = environment["BP_TEST_RETURNING_LISTENER"].flatMap(ReturningListener.init)
+                if let count = environment["BP_TEST_TRIP_QUEUE"].flatMap(Int.init), Trip.windows.contains(count) {
+                    // Use a show outside Discover’s featured shelf for a cold artwork cache.
+                    tripQueue = FixtureServices.tripEpisodes(count: count, showID: "baseline-only-6")
+                }
+            }
             let discussion = environment["BP_TEST_DISCUSSION"]
+            reviewedDiscussion = !live && discussion == "reviewed"
             if !live, discussion == "pair" || discussion == "retracted" {
                 catalogName = "FixturePairCatalog"
                 retractPair = discussion == "retracted"

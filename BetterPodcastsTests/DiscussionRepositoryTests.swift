@@ -172,6 +172,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let acquired = try XCTUnwrap(shows.first { $0.id == show })
         let source = try await repo.source(show: acquired)
         XCTAssertEqual(source.id, 50876509)
+        XCTAssertTrue(source.positionsOnly)
         let current = try await repo.thread(id: source.id)
         XCTAssertEqual(current?.post.parent, seed.story)
         XCTAssertNil(current?.post.context)

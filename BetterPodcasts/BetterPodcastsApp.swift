@@ -55,16 +55,12 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var app = app
-        if let message = app.startupError {
-            ContentUnavailableView {
-                Label("Can’t open your library", systemImage: "externaldrive.badge.exclamationmark")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Try again") { Task { await app.load() } }
-            }
+        if let failure = app.startupError {
+            LibraryUnavailable(category: failure.category, repeated: failure.repeated)
         } else if app.catalog.isEmpty {
-            ProgressView("Opening library…")
+            let opening = String(localized: "Opening library…")
+            ProgressView(opening)
+                .onAppear { AccessibilityNotification.Announcement(opening).post() }
         } else {
             TabView(selection: $selection) {
                 tab(.discover) { BrowseView() }
@@ -91,7 +87,11 @@ struct RootView: View {
 
     private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
+            // A little space keeps scroll views from extending under the status bar or iPad tabs.
+            // Discover clips its scrolling text separately so the coast can fill the top edge.
             content()
+                .padding(.top, id == .discover ? 0 : 4)
+                .background(Color.sand.ignoresSafeArea())
                 .catalogDestinations(app)
         }
         // Inset the selected stack so the player sits above the system tab bar.
@@ -134,6 +134,9 @@ extension View {
         .navigationDestination(for: SimilarRoute.self) { route in
             SearchView(seed: route.episode)
         }
+        .navigationDestination(for: LibrarySearchRoute.self) { route in
+            SearchView(phrase: route.phrase)
+        }
         .navigationDestination(for: GuestRoute.self) { route in
             GuestsView(person: route.id, topicID: route.topicID)
         }
@@ -153,11 +156,8 @@ extension View {
                 }
             }
             if app.missingDownload != nil {
-                Button("Turn off and download") {
-                    app.dismissPlaybackFailure()
-                    app.setOffline(false)
-                    app.download(episode)
-                }.disabled(app.policy.state == .stopping)
+                Button("Turn off and download") { app.confirmDownload(episode) }
+                    .disabled(app.policy.state != .offline)
             }
             Button(app.missingDownload == nil ? "Cancel" : "Stay offline", role: .cancel) {
                 app.dismissPlaybackFailure()
@@ -166,7 +166,7 @@ extension View {
             if let error = app.playbackError {
                 Text("“\(episode.title)” couldn’t play. Your place is saved. \(error)")
             } else {
-                Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it.")
+                Text("Turn off Offline mode to reconnect and download “\(episode.title)”. Other pending downloads may resume. Your place is saved.")
             }
         }
         .alert("Changes weren’t saved", isPresented: Binding(

@@ -225,6 +225,7 @@ final class DownloadManifestTests: XCTestCase {
             try await store.save(state, replacing: Library())
         }
         var revisions: Set<String> = []
+        let ranking = AppModel.RankedSearch()
         for sample: Float in [0, 0.25] {
             samples[10_000] = sample
             try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
@@ -235,6 +236,14 @@ final class DownloadManifestTests: XCTestCase {
             XCTAssertEqual(audio.revision, Data(SHA256.hash(data: bytes)).base64EncodedString())
             XCTAssertEqual(downloads.localURL(for: episode), file)
             XCTAssertEqual(downloads.verifiedMedia(for: episode)?.revision, audio.revision)
+            let ready = downloads.readyAudio(for: episode.showID)
+            let pending = ranking.availability(for: ready)
+            XCTAssertTrue(pending.checking)
+            XCTAssertTrue(pending.local.isEmpty)
+            await ranking.checkAudio(ready, using: downloads)
+            let verified = ranking.availability(for: ready)
+            XCTAssertFalse(verified.checking)
+            XCTAssertEqual(verified.local, [episode.id])
             revisions.insert(audio.revision)
         }
         XCTAssertEqual(revisions.count, 2)
@@ -300,6 +309,26 @@ final class DownloadManifestTests: XCTestCase {
         await downloads.waitForIdle()
         XCTAssertEqual(downloads.localURL(for: episode), blocked)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: services.downloadsDirectory.path), ["clip.m4a"])
+    }
+
+    func testShowAudioSnapshotRechecksFilesWithoutChangingManualPins() async throws {
+        let services = try sandbox()
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        let audio = downloads.readyAudio(for: episode.showID)
+        XCTAssertTrue(downloads.readyAudio(for: "other").isEmpty)
+        let ready = try await downloads.verifiedIDs(in: audio)
+        XCTAssertEqual(ready, [episode.id])
+        try FileManager.default.removeItem(at: XCTUnwrap(downloads.localURL(for: episode)))
+        let afterLoss = try await downloads.verifiedIDs(in: audio)
+        XCTAssertTrue(afterLoss.isEmpty)
+        await downloads.waitForIdle()
+        let items = try await store.downloadManifest()
+        XCTAssertEqual(items[episode.id]?.state, .missing)
+        XCTAssertEqual(items[episode.id]?.pins, [.manual])
+        XCTAssertTrue(downloads.readyAudio(for: episode.showID).isEmpty)
     }
 
     func testPointOfUseLockedThenMissingFile() async throws {

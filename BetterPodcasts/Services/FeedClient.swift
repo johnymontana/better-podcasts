@@ -28,6 +28,8 @@ struct FeedClient: Sendable {
     var fixtures = AppServices.current.fixtures
     var response: FixtureServices.Response = {
         switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
+        case "pages": .pages
+        case "keyword": .keyword
         case "topics": .topics
         case "guests": .guests
         case "transcripts": .transcripts

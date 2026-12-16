@@ -8,7 +8,8 @@ extension SearchRepository {
 
     struct PassageHit: Identifiable, Sendable {
         let id: String
-        let episode: Episode
+        let parent: EpisodeHit
+        var episode: Episode { parent.episode }
         let match: Transcript.Match
         let snippet: String
         let language: String
@@ -34,6 +35,7 @@ extension SearchRepository {
             let ranks = try CypherValue(encoding: relevance)
             let vectors = try request?.scores(in: tx, eligible: "v.kind = 'transcript'") ?? []
             let scores = try CypherValue(encoding: Dictionary(uniqueKeysWithValues: vectors.map { ($0.id, $0.score) }))
+            let related = try scope.related(keeping: "d, relevance, similarity")
             var results: [PassageHit] = []
             var seen = Set<String>()
             var offset = 0
@@ -47,15 +49,15 @@ extension SearchRepository {
                     WITH DISTINCT s,e,p,d, \(scores)[d.id] AS similarity,
                         \(ranks)[d.id] AS relevance
                     WHERE relevance IS NOT NULL OR similarity IS NOT NULL OR toLower(coalesce(d.normalized,d.text)) CONTAINS \(term.lowercased())
-                    RETURN \(EpisodeRepository.metadata) AS entry, d AS passage,
+                    \(related)
+                    RETURN \(scope.reasonColumns) \(EpisodeRepository.metadata) AS entry, d AS passage,
                         coalesce(\(scope.votes)[p.id],0) AS shared, coalesce(relevance,0.0) AS keyword,
                         coalesce(similarity,0.0) AS semantic, d.id AS id, d.revision AS revision, e.id AS episodeID, d.ordinal AS ordinal
                     ORDER BY shared DESC, keyword DESC, semantic DESC, episodeID, ordinal
                     SKIP \(offset) LIMIT \(size)
                     """)
                 for row in rows {
-                    let episode = try row.decode(Episode.self, column: "entry")
-                    guard query.accepts(episode, in: library) else { continue }
+                    guard let parent = try scope.episodeHit(row, library: library) else { continue }
                     let window = try row.decode(Transcript.Window.self, column: "passage")
                     let id: String = try row.get("id")
                     guard let revision = UUID(uuidString: try row.get("revision")) else { continue }
@@ -70,7 +72,7 @@ extension SearchRepository {
                     guard seen.insert(key).inserted else { continue }
                     let match = Transcript.Match(revision: revision, cue: window.firstCue + cue,
                                                  span: start..<(start + location.length))
-                    results.append(PassageHit(id: id, episode: episode, match: match,
+                    results.append(PassageHit(id: id, parent: parent, match: match,
                         snippet: Self.excerpt(flat, matching: term) ?? String(flat.prefix(160)),
                         language: window.language, transcribedOnDevice: window.transcribedOnDevice == true))
                     if results.count == limit { break }

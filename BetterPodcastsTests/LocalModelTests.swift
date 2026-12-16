@@ -40,7 +40,7 @@ final class LocalModelTests: XCTestCase {
         let probe = Probe()
         let answers = LocalAnswers(preferences: services.preferences, model: probe)
         answers.refresh()
-        answers.ask("Question", sources: [source]) { _ in true }
+        answers.ask(.search("Question"), sources: [source]) { _ in true }
         XCTAssertFalse(answers.enabled)
         XCTAssertNil(answers.readiness)
         XCTAssertEqual(probe.checks, 0)
@@ -49,13 +49,13 @@ final class LocalModelTests: XCTestCase {
         answers.setEnabled(true)
         XCTAssertTrue(LocalAnswers(preferences: services.preferences, model: probe).enabled)
         XCTAssertEqual(probe.calls, 0)
-        answers.ask("Question", sources: [source]) { _ in true }
+        answers.ask(.search("Question"), sources: [source]) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .excerpt(source))
         answers.setEnabled(false)
         let checks = probe.checks
         answers.refresh()
-        answers.ask("Question", sources: [source]) { _ in true }
+        answers.ask(.search("Question"), sources: [source]) { _ in true }
         XCTAssertEqual(answers.state, .idle)
         XCTAssertEqual(probe.checks, checks)
         XCTAssertEqual(probe.calls, 1)
@@ -71,7 +71,7 @@ final class LocalModelTests: XCTestCase {
                             .modelNotReady, .unsupportedLocale, .unavailable] {
             XCTAssertEqual(answers.readiness, .ready)
             probe.current = unavailable
-            answers.ask("Question", sources: [source]) { _ in true }
+            answers.ask(.search("Question"), sources: [source]) { _ in true }
             XCTAssertEqual(answers.readiness, unavailable)
             XCTAssertEqual(answers.state, .idle)
             XCTAssertTrue(answers.enabled)
@@ -93,7 +93,7 @@ final class LocalModelTests: XCTestCase {
         }
         let answers = LocalAnswers(preferences: services.preferences, model: probe)
         answers.setEnabled(true)
-        answers.ask("Question", sources: [source]) { _ in true }
+        answers.ask(.search("Question"), sources: [source]) { _ in true }
         try await waitUntil { release != nil }
         answers.setEnabled(false)
         answers.refresh()
@@ -122,7 +122,7 @@ final class LocalModelTests: XCTestCase {
         XCTAssertEqual(app.policy.state, .offline)
         let repository = try XCTUnwrap(app.search)
         let show = try XCTUnwrap(app.shows["1050462261"])
-        let sources = await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title)
+        let sources = try await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title)
         let context = try XCTUnwrap(sources.first?.text)
         let answers = app.answers
         answers.setEnabled(true)
@@ -140,19 +140,19 @@ final class LocalModelTests: XCTestCase {
         }
         probe.current = .ready
         probe.generate = { _ in throw ModelFailure.refused }
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .refused)
         probe.generate = { _ in throw CancellationError() }
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .interrupted)
         probe.generate = { _ in throw ModelFailure.unavailable(.modelNotReady) }
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.readiness, .modelNotReady)
         probe.generate = { _ in .init(key: "", quote: "", claim: "Invented text.") }
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .noMatch)
         XCTAssertEqual(probe.calls, 4)

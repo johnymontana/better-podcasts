@@ -26,7 +26,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
    `BP_TEST_FEED=normal`, open Acquired. Save Morning ferry, add it to
    Up Next and download it. Choose Offline, turn on Offline mode and
    play the verified file under **On this device**.
-2. Under **Prepare for a trip → Notes for search**, tap **Prepare now**.
+2. Under **Prepare for a trip → Notes for search**, tap **Prepare notes**.
    Check the pause reason. Stop preparing notes while the episode continues.
    Check that the download remains available. Pause audio, resume preparation
    and wait for one prepared note.
@@ -89,7 +89,7 @@ cases in the isolated suite. To run the six cases separately, use the command
 above with just `-only-testing:BetterPodcastsTests/EmbeddingIndexTests`.
 
 In a Debug scheme set `BP_EVALUATE_EMBEDDINGS=1` before launch and keep it
-set across relaunch. Enable Offline mode. Choose **Prepare notes now**.
+set across relaunch. Enable Offline mode. Choose **Prepare notes** (VoiceOver announces **Prepare notes now**).
 The app finishes text first, then tries the local English sentence encoder.
 No model installation is requested. Stop, background expiration, playback
 and power checks apply between batches. If the encoder fails, keep using

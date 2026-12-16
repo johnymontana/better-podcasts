@@ -53,11 +53,14 @@ struct DiscussionRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
-            let name = switch services.catalogName {
+            var name = switch services.catalogName {
             case "Catalog": "seed"
             case "FixturePairCatalog": "FixturePairDiscussion"
             default: "FixtureDiscussion"
             }
+            #if DEBUG
+            if services.reviewedDiscussion { name = "seed" }
+            #endif
             guard let url = Bundle.main.url(forResource: name, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             var seed = try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
@@ -232,6 +235,7 @@ struct DiscussionRepository: Sendable {
         let id: Int
         let context: String?
         let isEpisode: Bool
+        let positionsOnly: Bool
     }
 
     func source(show: Podcast, episodeID: String? = nil) async throws -> Source {
@@ -244,14 +248,18 @@ struct DiscussionRepository: Sendable {
                 OPTIONAL MATCH (n)-[m:MENTIONS]->(p)
                 RETURN n.id AS id, m.context AS context ORDER BY n.id LIMIT 1
                 """).first {
-                return try Source(id: row.get("id"), context: row.get("context"), isEpisode: true)
+                return try Source(id: row.get("id"), context: row.get("context"), isEpisode: true, positionsOnly: false)
             }
             let row = try tx.run("""
                 MATCH (s:Player), (n:Post {id: \(show.commentID)})-[m:MENTIONS]->(p:Podcast {id: \(show.id)})
                 WHERE n.revision = s.discussion AND p.catalog = s.catalog
-                RETURN m.context AS context LIMIT 1
+                RETURN m.context AS context, NOT EXISTS {
+                    MATCH (other:Post)-[link:MENTIONS]->(p)
+                    WHERE other.revision = n.revision AND link.context IS NOT NULL
+                } AS positionsOnly LIMIT 1
                 """).first
-            return try Source(id: show.commentID, context: row?.get("context"), isEpisode: false)
+            return try Source(id: show.commentID, context: row?.get("context"), isEpisode: false,
+                              positionsOnly: row?.get("positionsOnly") ?? false)
         }
     }
 

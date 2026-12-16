@@ -43,7 +43,7 @@ speech off. The scripted adapter never loads an installed model.
    transcript directly to the forbidden-request guard. Require one denial.
    This separate negative control catches a bypass even if ordinary searches
    never try to fetch anything.
-3. [testStrictFlightWithAnswersOffAndMissingAssets](../BetterPodcastsUITests/NavigationTests.swift)
+3. [testStrictFlightWithAnswersOffAndMissingAssets](../BetterPodcastsUITests/AnswerJourneyTests.swift)
    prepares three downloads and Up Next in order 1, 2, 3. Relaunch with Offline
    mode on, normal fixture responses available, `BP_TEST_MODEL=missing` and
    `BP_TEST_FORBID_REQUESTS=1`. In [Search](../DesignSpike/Previews/search.png)

@@ -6,6 +6,8 @@ struct BrowseView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
+    @State private var atTop = true
     @State private var topicID: String?
     @State private var settings = false
     @State private var localOnly = false
@@ -15,10 +17,13 @@ struct BrowseView: View {
             let wide = widthClass == .regular && proxy.size.width > 630
             let inset = max(20, (proxy.size.width - 870) / 2)
             let height: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
-            let tile: CGFloat = wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
+            let tile = typeSize.isAccessibilitySize
+                ? min(accessibleTileWidth, max(0, proxy.size.width - 2 * inset))
+                : wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     CoastHeader(settings: $settings, height: height, inset: inset, wide: wide)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY >= 0 } action: { atTop = $0 }
                     section("From Hacker News") {
                         NavigationLink(value: Route.catalog) {
                             HStack(spacing: 4) {
@@ -29,7 +34,7 @@ struct BrowseView: View {
                     }.padding(.horizontal, inset)
                     ScrollView(.horizontal) {
                         HStack(alignment: .top, spacing: 14) {
-                            ForEach(app.catalog.featured.prefix(15)) { show in
+                            ForEach(app.featuredCatalog.prefix(15)) { show in
                                 ShowTile(show: show).frame(width: tile)
                             }
                         }.scrollTargetLayout()
@@ -62,6 +67,7 @@ struct BrowseView: View {
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
             }
+            .clipShape(Rectangle().offset(y: atTop ? 0 : proxy.safeAreaInsets.top))
             .ignoresSafeArea(edges: .top)
         }
         .navigationDestination(for: Route.self) { _ in CatalogGrid() }
@@ -141,21 +147,6 @@ private struct NewEpisodes: View {
     }
 }
 
-extension Array where Element == Podcast {
-    var featured: [Podcast] {
-        // Rotate between topics in the initial rows, then follow the discussion.
-        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
-                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
-                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
-        return sorted { a, b in
-            let first = picks.firstIndex(of: a.title) ?? picks.count
-            let second = picks.firstIndex(of: b.title) ?? picks.count
-            if first == second { return a.commentID < b.commentID }
-            return first < second
-        }
-    }
-}
-
 private struct TopicMenu: View {
     @Environment(AppModel.self) private var app
     @Binding var topicID: String?
@@ -188,6 +179,82 @@ private struct TopicMenu: View {
     }
 }
 
+extension Podcast {
+    func matchesTitleOrCreator(_ term: String) -> Bool {
+        term.isEmpty || title.localizedStandardContains(term) || author.localizedStandardContains(term)
+    }
+}
+
+struct ShowPicker: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State var selectedID: String?
+    let allowsNone: Bool
+    let onSelect: (String?) -> Void
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let followed = term.isEmpty ? app.catalog.filter { app.library.following.contains($0.id) } : []
+        let others = app.catalog.filter {
+            $0.matchesTitleOrCreator(term) && (!term.isEmpty || !app.library.following.contains($0.id))
+        }
+        NavigationStack {
+            VStack(spacing: 0) {
+                SearchField(text: $query, prompt: "Title or creator").padding(.horizontal, 16)
+                List {
+                    if allowsNone { row(nil) }
+                    if !followed.isEmpty {
+                        Section("Following") { ForEach(followed) { row($0) } }
+                    }
+                    if !others.isEmpty {
+                        Section(followed.isEmpty ? "Shows" : "Other shows") {
+                            ForEach(others) { row($0) }
+                        }
+                    } else if followed.isEmpty {
+                        ContentUnavailableView.search(text: term)
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .background(Color.sand.ignoresSafeArea())
+            .navigationTitle(allowsNone ? "Seed show" : "Shows").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onSelect(selectedID)
+                        dismiss()
+                    }.disabled(!allowsNone && selectedID == nil)
+                }
+            }
+        }
+        .tint(Color.lagoon)
+    }
+
+    private func row(_ show: Podcast?) -> some View {
+        let selected = selectedID == show?.id
+        let title = show?.title ?? "None"
+        return Button { selectedID = show?.id } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(Color.ink)
+                    if let show { Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                if selected { Image(systemName: "checkmark").bold().foregroundStyle(Color.lagoon) }
+            }
+            .frame(minHeight: 44)
+        }
+        .listRowBackground(selected ? Color.seaGlass : Color.foam)
+        .accessibilityLabel(title)
+        .accessibilityValue(show?.author ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct CatalogGrid: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -197,15 +264,14 @@ private struct CatalogGrid: View {
     @State private var topicID: String?
 
     private var filtered: [Podcast] {
-        let result = app.catalog.filter {
+        let result = (alphabetical ? app.catalog : app.featuredCatalog).filter {
             let topic = app.topic(for: $0)
             return (topicID == nil || topicID == topic?.id) &&
-                (query.isEmpty || $0.title.localizedStandardContains(query) ||
-                 $0.author.localizedStandardContains(query) ||
+                ($0.matchesTitleOrCreator(query) ||
                  topic?.terms.contains(where: { $0.localizedStandardContains(query) }) == true)
         }
         return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-                            : result.featured
+                            : result
     }
 
     var body: some View {
@@ -258,21 +324,24 @@ private struct CatalogGrid: View {
 
 struct ShowTile: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dynamicTypeSize) private var typeSize
     let show: Podcast
 
     var body: some View {
         NavigationLink(value: DetailRoute(show)) {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(show: show).padding(.bottom, 7)
-                Text(show.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                Text(show.title).font(.subheadline.weight(.semibold))
                 if let topic = app.topic(for: show) {
                     Text(topic.label).font(.caption).foregroundStyle(Color.mutedInk)
                 }
                 if app.library.following.contains(show.id) {
                     Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("show." + show.id)

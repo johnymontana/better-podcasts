@@ -15,6 +15,7 @@ final class AppModel {
     let downloads: Downloads
     var missingDownload: Episode?
     private(set) var catalog: [Podcast] = []
+    private(set) var featuredCatalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
     var library = Library() {
         didSet {
@@ -28,7 +29,7 @@ final class AppModel {
             if store != nil { scheduleSave() }
         }
     }
-    var startupError: String?
+    private(set) var startupError: (category: LibraryStore.OpenFailure, repeated: Bool)?
     var error: String?
     var showingPlayer = false
     var fetchingLatest: String?
@@ -114,20 +115,27 @@ final class AppModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var latestRequest: Task<Void, Never>?
 
-    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
 
     func load() async {
-        guard store == nil, !loading else { return }
-        loading = true
-        defer { loading = false }
+        guard store == nil else { return }
+        // A background delivery overlapping launch needs the same failure result.
+        if let loading { return await loading.value }
+        let task = Task { await openLibrary() }
+        loading = task
+        await task.value
+    }
+
+    private func openLibrary() async {
+        defer { loading = nil }
+        let retry = startupError != nil
         startupError = nil
         do {
             guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
-            if let path = services.databaseURL {
-                try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-            }
+            #if DEBUG
+            try await services.prepareTestLibrary()
+            #endif
             let database = try await LibraryStore.open(at: services.databaseURL)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
@@ -144,6 +152,11 @@ final class AppModel {
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
             install(state, catalog: podcasts, store: database)
+            #if DEBUG
+            if library.queue.episodeIDs.isEmpty {
+                for episode in services.tripQueue { enqueue(episode, next: false) }
+            }
+            #endif
             player.setRate(state.rate)
             if let id = state.currentID, let record = state.records[id], let show = shows[record.episode.showID] {
                 player.start(record.episode, show: show, localURL: downloads.localURL(for: record.episode),
@@ -155,12 +168,13 @@ final class AppModel {
             await prepareDiscussion()
             await prepareSearch()
         } catch {
-            startupError = error.localizedDescription
+            startupError = (.init(error), retry)
         }
     }
 
     func install(_ state: Library, catalog: [Podcast], store: LibraryStore) {
         self.catalog = catalog
+        featuredCatalog = catalog.featured
         shows = Dictionary(uniqueKeysWithValues: (catalog + state.retainedShows).map { ($0.id, $0) })
         episodes = EpisodeRepository(store: store)
         saved = state
@@ -217,9 +231,25 @@ final class AppModel {
 
     // One coordinator per presented search. A suggestion list can itself open
     // another list or coexist with a different request on the Search tab.
-    @MainActor final class RankedSearch {
+    @MainActor @Observable final class RankedSearch {
         typealias Hits = [SearchRepository.EpisodeHit]
-        private var request: Task<Hits, Error>?
+        @ObservationIgnored private var request: Task<Hits, Error>?
+
+        private struct AudioCheck {
+            let input: [String: VerifiedAudio]
+            let verified: Set<String>
+        }
+        private var audio = AudioCheck(input: [:], verified: [])
+
+        func availability(for ready: [String: VerifiedAudio]) -> (local: Set<String>, checking: Bool) {
+            let local = audio.verified.filter { audio.input[$0] == ready[$0] }
+            return (local, ready != audio.input)
+        }
+
+        func checkAudio(_ ready: [String: VerifiedAudio], using downloads: Downloads) async {
+            guard let ids = try? await downloads.verifiedIDs(in: ready), !Task.isCancelled else { return }
+            audio = AudioCheck(input: ready, verified: ids)
+        }
 
         func run(_ query: SearchRepository.Query,
                  fetch: @escaping @MainActor (SearchRepository.Query) async throws -> Hits) async throws -> Hits {
@@ -240,12 +270,21 @@ final class AppModel {
         }
     }
 
+    private enum SearchSchema { case pending, checkpointRequested, ready }
+    @ObservationIgnored private var searchSchema = SearchSchema.pending
+
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false
         let repository = SearchRepository(store: store)
         do {
-            try await repository.prepare()
+            try await repository.prepare {
+                let requested = self.searchSchema == .checkpointRequested
+                self.searchSchema = .ready
+                // The index transaction committed. A cancelled backfill must
+                // not cancel the scene’s outstanding checkpoint as well.
+                if requested { await Task { await self.checkpoint() }.value }
+            }
             search = repository
             await preparePassages(selected: [])
             do {
@@ -261,14 +300,18 @@ final class AppModel {
     func prepareSnapshot() async {
         guard let episodes, !preparingSnapshot else { return }
         preparingSnapshot = true
-        snapshotError = nil
         defer { preparingSnapshot = false }
         do {
+            #if DEBUG
+            await services.fixtures?.waitForFollow()
+            #endif
             guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
-            try await episodes.importSeed(seed)
+            try await episodes.importSeed(seed, retryCheckpoint: snapshotError != nil)
             snapshot = try await episodes.publishedRevision()
+            snapshotError = nil
         } catch {
-            snapshotError = "Couldn’t update the local episode list. Try again."
+            if let published = try? await episodes.publishedRevision() { snapshot = published }
+            snapshotError = "Couldn’t finish updating the local episode list. Try again."
         }
     }
 
@@ -318,8 +361,13 @@ final class AppModel {
         await saving?.value
         await downloads.waitForIdle()
         await saving?.value
+        // Save now, then coalesce any early scene requests into one follow-up
+        // after the search indexes are committed on the same writer.
+        if searchSchema == .pending { searchSchema = .checkpointRequested }
         do { try await store?.checkpoint() }
-        catch { self.error = error.localizedDescription }
+        catch {
+            self.error = "Couldn’t finish saving the library. Check device storage and try again. (\(LibraryStore.OpenFailure(error).rawValue))"
+        }
     }
 
     // Thumbnail work never holds up a transfer, library save or playback start.
@@ -623,6 +671,9 @@ final class AppModel {
 
     func follow(_ show: Podcast) {
         if !library.following.insert(show.id).inserted { library.following.remove(show.id) }
+        #if DEBUG
+        services.fixtures?.releasePreparation()
+        #endif
     }
 
     func bookmark(_ episode: Episode) {
@@ -656,7 +707,11 @@ final class AppModel {
             guard let window, Trip.windows.contains(window), items.count <= window,
                   items.allSatisfy({ $0.showID == id }) else { return }
         }
-        let plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
+        var plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
+        if pin == .playlist(library.queue.id), let current = library.currentID,
+           !seen.contains(current), library.trip(pin)?.pinnedIDs.contains(current) == true {
+            plan.retainedCurrentID = current
+        }
         var next = library
         for episode in items { next.remember(episode) }
         next.trips.removeAll { $0.pin == pin }
@@ -678,6 +733,13 @@ final class AppModel {
         }
     }
 
+    func confirmDownload(_ episode: Episode) {
+        guard policy.state == .offline, missingDownload == episode else { return }
+        dismissPlaybackFailure()
+        setOffline(false)
+        download(episode)
+    }
+
     func download(_ episode: Episode) {
         guard policy.allowsNetwork else {
             missingDownload = episode
@@ -686,5 +748,20 @@ final class AppModel {
         library.remember(episode)
         let pins = downloads.manifest[episode.id]?.pins
         downloads.start(episode, pin: pins?.first ?? .manual)
+    }
+}
+
+private extension Array where Element == Podcast {
+    var featured: [Podcast] {
+        // Rotate between topics in the initial rows, then follow the discussion.
+        let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
+                     "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
+                     "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
+        return sorted { a, b in
+            let first = picks.firstIndex(of: a.title) ?? picks.count
+            let second = picks.firstIndex(of: b.title) ?? picks.count
+            if first == second { return a.commentID < b.commentID }
+            return first < second
+        }
     }
 }
