@@ -265,7 +265,7 @@ def test_sealed_choices_survive_direct_edits_and_replay(services, monkeypatch):
     mention = next(e for e in results if e.hn_id == 2).mentions[0]
     choice = Correction(mention_id=thread.mention_id(2, mention), hypothesis_index=0,
                         reason="Original review", stance="neutral")
-    original = resolve.resolve(thread, results, directory, corrections=[choice])
+    original = resolve.resolve_live(thread, results, directory, corrections=[choice])
     main(["resume", str(folder), *PAID])
     binding = folder / "resolve/revision.json"
     export = folder / OUTPUT
@@ -275,15 +275,15 @@ def test_sealed_choices_survive_direct_edits_and_replay(services, monkeypatch):
     replacement = choice.model_copy(update={"hypothesis_index": None})
     for changes in ([replacement], []):
         with pytest.raises(ValueError, match="sealed"):
-            resolve.resolve(thread, results, directory, corrections=changes)
+            resolve.resolve_live(thread, results, directory, corrections=changes)
         assert all(p.read_bytes() == data for p, data in frozen.items())
-    assert resolve.resolve(thread, results, directory) == original
+    assert resolve.resolve_original(thread, results, directory) == original
     main(["replay", str(folder)])
     assert verify(export).evidence_digest == baseline.evidence_digest
     assert binding.read_bytes() == frozen[binding]
     binding.write_text(json.dumps(dict(json.loads(frozen[binding]), corrections=[])))
     with pytest.raises(ValueError, match="manifest"):
-        resolve.resolve(thread, results, directory)
+        resolve.resolve_original(thread, results, directory)
 
 
 @pytest.mark.parametrize("empty", [False, True])

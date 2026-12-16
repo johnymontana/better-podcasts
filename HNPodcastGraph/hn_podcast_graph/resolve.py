@@ -481,6 +481,8 @@ def resolve_reviewed(capture: Capture, extractions: list[Extraction], run_dir: P
                      review: Revision, baseline: Resolution) -> Resolution:
     """Use only observations attested by the baseline verified by the pipeline."""
     saved = _binding(capture, extractions, run_dir, required=True)
+    if not isinstance(baseline, Resolution):
+        raise ValueError("Review requires frozen baseline")
     if (review.capture_digest != capture.digest or review.normalization != capture.normalization
             or correction_digest(saved.corrections) != correction_digest(baseline.corrections)):
         raise ValueError("Stale review or changed baseline corrections")
@@ -488,22 +490,11 @@ def resolve_reviewed(capture: Capture, extractions: list[Extraction], run_dir: P
     return _match(capture, extractions, web, review)
 
 
-def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
-            corrections: list[Correction] | Revision | None = None, replay: bool = False,
-            baseline: Resolution | None = None) -> Resolution:
-    """Compatibility entry point. A seal forces frozen resolution even if replay was omitted."""
-    sealed = (run_dir / "manifest.json").is_file()
-    if isinstance(corrections, Revision):
-        if not (sealed or replay) or baseline is None:
-            raise ValueError("Review requires frozen baseline")
-        return resolve_reviewed(capture, extractions, run_dir, review=corrections, baseline=baseline)
-    if not (sealed or replay):
-        return resolve_live(capture, extractions, run_dir, corrections=corrections)
-    if corrections is None:
-        return resolve_original(capture, extractions, run_dir)
-    if sealed:
+def resolve_preview(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+                    corrections: list[Correction]) -> Resolution:
+    """Preview replacement choices against the bound extraction before sealing."""
+    if (run_dir / "manifest.json").is_file():
         raise ValueError("Use pipeline replay with corrections for a sealed run")
-    # Legacy pre-seal preview still requires a matching saved extraction.
     _binding(capture, extractions, run_dir, required=True)
     return resolve_frozen(capture, extractions, run_dir, corrections=corrections)
 
@@ -552,14 +543,12 @@ def _match(capture: Capture, extractions: list[Extraction], web: Client, review:
             found, anchored = evidence[key, i]
             decision = _identify(found, publishers, key, i, mention)
             outcome = _eligibility(decision, mention, i, anchored, context, change)
-            status, headline, broader = outcome.value
             note = None
             if key in additions and decision.support in {"missing", "competing"}:
                 note = ("Competing publisher matches" if decision.support == "competing"
                         else "No matching publisher support in frozen observations")
             candidates.append(Candidate(mention_id=key, hypothesis_index=i, target_id=decision.target.id,
-                                        status=status, headline=headline, broader=broader,
-                                        support_note=note))
+                                        outcome=outcome, support_note=note))
 
             # A target's combined evidence and display name must never decide a later mention.
             for record in (decision.show, decision.target):

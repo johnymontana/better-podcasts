@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -8,11 +9,12 @@ from neo4j_graphrag.experimental.pipeline import Pipeline
 from pydantic import TypeAdapter
 
 from hn_podcast_graph.contracts import (
-    Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, RunProvenance, stable_id,
+    Budget, CandidateOutcome, Capture, Correction, Cost, Extraction, GDSResult, GDSRun,
+    Resolution, RunProvenance, stable_id,
 )
 from hn_podcast_graph.measures import measure
 from hn_podcast_graph.store import (
-    RelateWriter, build_graph, evidence_manifest, query, read_graph, read_metrics,
+    RelateWriter, build_graph, evidence, evidence_manifest, query, read_graph, read_metrics,
 )
 
 
@@ -89,6 +91,37 @@ async def test_pipeline_replay_and_move(tmp_path, inputs):
     """) == [dict(name="B", stance="critical"), dict(name="C", stance="positive")]
 
 
+@pytest.mark.parametrize("outcome, status, headline, broader", [
+    (CandidateOutcome.HEADLINE, "resolved", True, True),
+    (CandidateOutcome.BROADER_ONLY, "ambiguous", False, True),
+    (CandidateOutcome.AMBIGUOUS, "ambiguous", False, False),
+    (CandidateOutcome.PROVISIONAL, "provisional", False, False),
+    (CandidateOutcome.REJECTED, "rejected", False, False),
+])
+async def test_candidate_round_trip(tmp_path, inputs, outcome, status, headline, broader):
+    _, _, resolution, provenance = inputs
+    provenance.budget = Budget(max_usd=Decimal(1), input_usd_per_million=Decimal(1),
+                               output_usd_per_million=Decimal(3))
+    provenance.cost = Cost(attempts=1, prompt_attempts={provenance.prompt_digest: 1}, unknown_usage=0,
+                           input_tokens=10, output_tokens=10, measured_usd=Decimal("0.00004"),
+                           reserved_usd=Decimal(0))
+    candidate = resolution.candidates[0]
+    candidate.outcome = outcome
+    assert (candidate.status, candidate.headline, candidate.broader) == (status, headline, broader)
+    path = tmp_path / "stage.rl"
+    await RelateWriter(path).run(build_graph(*inputs))
+    graph = read_graph(path)
+    edge, = [e for e in graph.relationships
+             if e.type == "CANDIDATE" and e.start_node_id == candidate.mention_id]
+    assert "outcome" not in edge.properties
+    assert edge.properties["status"] == status
+    assert edge.properties["headline"] is headline
+    assert edge.properties["broader"] is broader
+    _, _, restored, _ = evidence(graph)
+    assert candidate in restored.candidates
+    assert Resolution.model_validate_json(restored.model_dump_json()) == restored
+
+
 async def test_fresh_revision_and_unknown_authorship(tmp_path, inputs):
     path = tmp_path / "stage.rl"
     writer = RelateWriter(path)
@@ -121,7 +154,7 @@ async def test_same_target_alternatives_and_correction(tmp_path, inputs):
     correction = Correction(mention_id=choices[0].mention_id, hypothesis_index=1,
                             reason="Reviewed source", stance="neutral")
     resolution.corrections.append(correction)
-    choices[1].status, choices[1].headline, choices[1].broader = "resolved", True, True
+    choices[1].outcome = CandidateOutcome.HEADLINE
     extractions[6].mentions[0].hypotheses[1].reason = "It's $data }) DELETE x"
     path = tmp_path / "stage.rl"
     await RelateWriter(path).run(build_graph(*inputs))
