@@ -6,17 +6,18 @@ from collections import defaultdict
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 
 import relate
 from neo4j_graphrag.components.kg_writer import KGWriter, KGWriterModel
 from neo4j_graphrag.components.types import (
     LexicalGraphConfig, Neo4jGraph, Neo4jNode, Neo4jRelationship,
 )
-from pydantic import validate_call
+from pydantic import AwareDatetime, NonNegativeInt, PositiveInt, TypeAdapter, validate_call, with_config
 
 from .contracts import (
-    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSResult, GDSRun, Hypothesis,
-    Item, Mention, Resolution, RunProvenance, stable_id, validate_extractions,
+    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Budget, Capture, Cost, Digest, Extraction, GDSResult,
+    GDSRun, Hypothesis, Item, Mention, Record, Resolution, RunProvenance, Text, stable_id, validate_extractions,
 )
 from .measures import Measures
 
@@ -34,16 +35,55 @@ def _capture_node(graph: Neo4jGraph) -> Neo4jNode:
     return root
 
 
-def evidence_manifest(graph: Neo4jGraph) -> dict:
+@with_config(Record.model_config)
+class EvidenceManifest(TypedDict):
+    """Capture properties before GDS. Preserve the exact serialized strings for equality."""
+    source: Text
+    root_id: PositiveInt
+    started_at: Text
+    ended_at: Text
+    normalization: Text
+    start_descendants: NotRequired[NonNegativeInt]
+    end_descendants: NotRequired[NonNegativeInt]
+    end_kids_json: NotRequired[Text]
+    run_id: Text
+    model: Text
+    prompt_digest: Digest
+    schema_digest: Digest
+    correction_digest: NotRequired[Digest]
+    baseline_digest: NotRequired[Digest]
+    revision_digest: NotRequired[Digest]
+    counts_json: Text
+    cost_json: NotRequired[Text]
+    budget_json: NotRequired[Text]
+    dependencies_json: Text
+    evidence_digest: Digest
+
+
+_manifest = TypeAdapter(EvidenceManifest)
+
+
+def evidence_manifest(graph: Neo4jGraph) -> EvidenceManifest:
     """Serialize the frozen evidence fields independently of any later GDS analysis."""
     props = _capture_node(graph).properties
-    fields = (
-        "source", "root_id", "started_at", "ended_at", "normalization", "start_descendants",
-        "end_descendants", "end_kids_json", "run_id", "model", "prompt_digest", "schema_digest",
-        "correction_digest", "baseline_digest", "revision_digest", "counts_json", "cost_json",
-        "budget_json", "dependencies_json", "evidence_digest",
-    )
-    return {key: props[key] for key in fields if key in props}
+    return _manifest.validate_python({k: props[k] for k in EvidenceManifest.__annotations__ if k in props})
+
+
+def load_manifest(path: Path) -> EvidenceManifest:
+    """A sealed run requires complete provenance, unlike an intermediate graph."""
+    manifest = _manifest.validate_json(path.read_bytes())
+    if not {"end_kids_json", "correction_digest", "cost_json", "budget_json"} <= manifest.keys():
+        raise ValueError("Incomplete frozen manifest")
+    if ("baseline_digest" in manifest) != ("revision_digest" in manifest):
+        raise ValueError("Incomplete review provenance in frozen manifest")
+    for key in ("started_at", "ended_at"):
+        TypeAdapter(AwareDatetime).validate_json(_json(manifest[key]), strict=True)
+    TypeAdapter(list[PositiveInt]).validate_json(manifest["end_kids_json"], strict=True)
+    TypeAdapter(dict[Text, NonNegativeInt]).validate_json(manifest["counts_json"], strict=True)
+    TypeAdapter(dict[Text, Text]).validate_json(manifest["dependencies_json"], strict=True)
+    Cost.model_validate_json(manifest["cost_json"])
+    Budget.model_validate_json(manifest["budget_json"])
+    return manifest
 
 
 def build_graph(

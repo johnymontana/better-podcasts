@@ -40,6 +40,9 @@ check normalization, prompt and schema digests, Python and package versions.
 
 The CLI still requires a key and explicit model and prices for `resume`.
 After sealing, use [replay](README.md#replay-and-compare) without credentials.
+Preparation validates the original manifest before opening the capture or
+the baseline export. Review digests belong to the reviewed export. The
+original manifest retains the exact serialized evidence used for comparison.
 The pipeline uses `persistence.save_checkpoint(path, data)` to atomically
 write plans, manifests and canonical reviews before starting GDS. It
 replaces `hn-podcasts-2026.rl` only after reopening and verifying the staged file.
@@ -49,6 +52,11 @@ rates and bounded input and output token counts. Reserve its cost durably
 against the run cap before dispatch, including every retry. Reconcile known
 usage, retain uncertain charges across restarts and refuse attempts that
 cannot fit. A cache hit requires no new reservation.
+
+During replay, a missing ledger and an empty attempt table both yield
+`cache_miss` for available items. Unavailable items keep that status.
+Replay never creates a ledger or invokes the model. A corrupt ledger
+raises an error.
 
 ## Record keys and checks
 

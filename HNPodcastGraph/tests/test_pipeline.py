@@ -16,9 +16,11 @@ from pydantic import TypeAdapter
 
 from hn_podcast_graph import _publisher, capture, gds, pipeline, resolve
 from hn_podcast_graph.__main__ import main
-from hn_podcast_graph.contracts import Addition, Correction, Extraction, GDSResult, GDSRun, Mention, Revision
+from hn_podcast_graph.contracts import (
+    Addition, Capture, Correction, Extraction, GDSResult, GDSRun, Mention, Revision,
+)
 from hn_podcast_graph.pipeline import OUTPUT, compare, verify
-from hn_podcast_graph.store import RelateWriter, query
+from hn_podcast_graph.store import RelateWriter, evidence_manifest, load_manifest, query, read_graph
 from .support import Route, feed, guess, hit, response, responses
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -36,7 +38,8 @@ def services(tmp_path, provider, network, monkeypatch):
     hn = Mock(side_effect=lambda client, hn_id: json.dumps(items[str(hn_id)]).encode())
     monkeypatch.setattr(capture, "_request", hn)
     results = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
-    replies = responses(results)
+    source = Capture.model_validate_json((FIXTURES / "capture.json").read_bytes())
+    replies = responses(source, results)
     provider.side_effect = replies
     routes, directory, visits = network
     routes["https://a.example/"] = Route(404, {}, "")
@@ -66,6 +69,45 @@ def services(tmp_path, provider, network, monkeypatch):
 def portable(services):
     main(["run", str(services.folder), *PAID])
     return services.folder / OUTPUT
+
+
+def test_prepared_modes(services, portable):
+    directory = services.folder
+    replay = pipeline._prepare(directory, "replay", None, None, None)
+    assert type(replay) is pipeline._Frozen
+    assert replay.manifest == json.loads((directory / "manifest.json").read_bytes())
+    model, budget = replay.plan.model, replay.plan.budget
+    assert pipeline._prepare(directory, "resume", model, budget, None) == replay
+    reviewed = pipeline._prepare(directory, "replay", None, None, [])
+    assert isinstance(reviewed, pipeline._Reviewed)
+    assert reviewed.manifest == replay.manifest
+    assert reviewed.review == review_for(reviewed.baseline, [])
+    assert reviewed.baseline.evidence_digest == replay.manifest["evidence_digest"]
+
+    fresh = directory.with_name("fresh")
+    live = pipeline._prepare(fresh, "run", model, budget, None)
+    assert isinstance(live, pipeline._Live)
+    assert pipeline._prepare(fresh, "resume", model, budget, None) == live
+    with pytest.raises(ValueError, match="Corrections require replay"):
+        pipeline._prepare(fresh, "resume", model, budget, [])
+
+
+@pytest.mark.parametrize("field, value", [
+    ("root_id", float(capture.ROOT)), ("start_descendants", False), ("evidence_digest", "short"),
+    ("counts_json", '{"ok":true}'), ("end_kids_json", "bad json"), ("baseline_digest", None),
+    ("projection_digest", "a" * 64), ("revision_digest", "b" * 64),
+])
+def test_reject_invalid_manifest_before_work(portable, monkeypatch, field, value):
+    path = portable.with_name("manifest.json")
+    manifest = json.loads(path.read_bytes())
+    manifest[field] = value
+    path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(pipeline, "capture", lambda *a, **kw: pytest.fail("capture started"))
+    monkeypatch.setattr(pipeline, "verify", lambda *a: pytest.fail("baseline opened"))
+    with pytest.raises(ValueError):
+        pipeline._prepare(portable.parent, "replay", None, None, [])
+    with pytest.raises(ValueError):
+        main(["replay", str(portable.parent)])
 
 
 def test_resume_replay_and_move(services, monkeypatch, tmp_path):
@@ -439,6 +481,12 @@ def test_replay_moved_reviewed_export(missed_review, tmp_path):
     data = moved.read_bytes()
     study = verify(moved)
     assert study.provenance.revision_digest == case.review.digest()
+    reviewed = evidence_manifest(read_graph(moved))
+    assert reviewed["revision_digest"] == case.review.digest()
+    assert reviewed["baseline_digest"] == case.baseline.evidence_digest
+    manifest = tmp_path / "reviewed.json"
+    manifest.write_text(json.dumps(reviewed))
+    assert load_manifest(manifest) == reviewed
     assert moved.read_bytes() == data and list(moved.parent.iterdir()) == [moved]
     main(["replay", str(case.folder), "--corrections", str(case.saved)])
     compare(moved, case.export)
@@ -482,29 +530,48 @@ def test_reject_stale_review(services, portable, tmp_path, field):
     assert_review_rejected(services, portable, path, match="Stale")
 
 
-@pytest.mark.parametrize("target", ["manifest", "binding", "observation"])
-def test_reject_tampered_baseline(services, portable, tmp_path, target):
-    folder = services.folder
+@pytest.fixture
+def baseline_review(portable, tmp_path):
     path = tmp_path / "review.json"
     path.write_bytes(review_for(verify(portable), []).canonical())
-    if target == "manifest":
-        (folder / "manifest.json").write_bytes(b"{}")
-    elif target == "binding":
-        saved = folder / "resolve/revision.json"
-        bad = dict(json.loads(saved.read_bytes()), corrections=[
-            dict(mention_id="foreign", hypothesis_index=1, reason="Invalid saved change")
-        ])
-        saved.write_text(json.dumps(bad))
-    else:
-        observation = next((folder / "resolve").glob("*.json.gz"))
-        source = json.loads(gzip.decompress(observation.read_bytes()))
-        source["retrieved_at"] = "2021-01-01T00:00:00Z"
-        observation.write_bytes(gzip.compress(json.dumps(source).encode()))
-    assert_review_rejected(services, portable, path)
+    return path
 
 
-def test_reject_missing_baseline_observation(services, portable, tmp_path):
-    path = tmp_path / "review.json"
-    path.write_bytes(review_for(verify(portable), []).canonical())
+def test_reject_tampered_manifest(services, portable, baseline_review):
+    path = portable.with_name("manifest.json")
+    manifest = json.loads(path.read_bytes())
+    manifest["evidence_digest"] = "0" * 64
+    path.write_text(json.dumps(manifest))
+    assert_review_rejected(services, portable, baseline_review, match="manifest")
+
+
+@pytest.mark.parametrize("missing", ["evidence_digest", "cost_json"])
+def test_reject_incomplete_manifest(services, portable, baseline_review, missing, monkeypatch):
+    path = portable.with_name("manifest.json")
+    manifest = json.loads(path.read_bytes())
+    del manifest[missing]
+    path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(pipeline, "verify", lambda *a: pytest.fail("baseline opened"))
+    assert_review_rejected(services, portable, baseline_review)
+
+
+def test_reject_tampered_binding(services, portable, baseline_review):
+    saved = services.folder / "resolve/revision.json"
+    bad = dict(json.loads(saved.read_bytes()), corrections=[
+        dict(mention_id="foreign", hypothesis_index=1, reason="Invalid saved change")
+    ])
+    saved.write_text(json.dumps(bad))
+    assert_review_rejected(services, portable, baseline_review)
+
+
+def test_reject_tampered_observation(services, portable, baseline_review):
+    observation = next((services.folder / "resolve").glob("*.json.gz"))
+    source = json.loads(gzip.decompress(observation.read_bytes()))
+    source["retrieved_at"] = "2021-01-01T00:00:00Z"
+    observation.write_bytes(gzip.compress(json.dumps(source).encode()))
+    assert_review_rejected(services, portable, baseline_review)
+
+
+def test_reject_missing_baseline_observation(services, portable, baseline_review):
     next((services.folder / "resolve").glob("*.json.gz")).unlink()
-    assert_review_rejected(services, portable, path)
+    assert_review_rejected(services, portable, baseline_review)

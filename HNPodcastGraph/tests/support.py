@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import httpx
 
-from hn_podcast_graph.contracts import Hypothesis
+from hn_podcast_graph.contracts import Hypothesis, validate_extractions
+from hn_podcast_graph.extract import _windows
 
 
 def response(*mentions, raw=None, report_usage=True):
@@ -16,11 +17,26 @@ def response(*mentions, raw=None, report_usage=True):
     return SimpleNamespace(choices=[choice], usage=usage if report_usage else None)
 
 
-def responses(results):
-    return [
-        response(*(m.model_dump(exclude={"start", "end"}) | {"occurrence": 0} for m in result.mentions))
-        for result in results if result.status == "ok"
-    ]
+def responses(capture, results):
+    validate_extractions(capture, results)
+    items = {item.hn_id: item for item in capture.items}
+    replies = []
+    for result in results:
+        if result.status != "ok":
+            continue
+        for offset, window in _windows(items[result.hn_id], items):
+            text = window["text"] + window["continuation"]
+            references = []
+            for mention in result.mentions:
+                start = mention.start - offset
+                if 0 <= start < len(window["text"]):
+                    # Grounding advances one character per match, including overlapping quotes.
+                    assert text.startswith(mention.quote, start)
+                    occurrence = sum(text.startswith(mention.quote, i) for i in range(start))
+                    references.append(dict(mention.model_dump(exclude={"start", "end"}),
+                                           occurrence=occurrence))
+            replies.append(response(*references))
+    return replies
 
 
 FEED = "https://publisher.example/feed"

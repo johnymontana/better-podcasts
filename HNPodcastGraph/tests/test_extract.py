@@ -12,8 +12,8 @@ from openai import OpenAIError
 from pydantic import TypeAdapter
 
 from hn_podcast_graph import extract as stage
-from hn_podcast_graph.contracts import Budget, Capture, Extraction, Link
-from .support import response, responses
+from hn_podcast_graph.contracts import Budget, Capture, Extraction, Link, Mention
+from .support import guess, response, responses
 
 pytestmark = pytest.mark.asyncio
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -53,7 +53,7 @@ def attempts(path):
 
 async def test_worked_example_through_graphrag(capture, provider, tmp_path):
     expected = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
-    provider.side_effect = responses(expected)
+    provider.side_effect = responses(capture, expected)
     results = await stage.extract(capture, tmp_path, model=MODEL, budget=BUDGET)
     assert results == expected
     assert provider.await_count == 8
@@ -77,6 +77,15 @@ async def test_worked_example_through_graphrag(capture, provider, tmp_path):
         assert [msg["role"] for msg in kwargs["messages"]] == ["system", "user"]
         assert "synthetic-private-key" not in str(kwargs)
         assert not any(i.author and i.author in str(kwargs) for i in capture.items)
+
+
+async def test_fixture_retains_later_overlapping_quote(single, provider, tmp_path):
+    single.items[0].text = "ABABA"
+    later = Mention(start=2, end=5, quote="ABA", kind="show", stance="positive",
+                    context_ids=[], hypotheses=[guess("ABA")])
+    expected = [Extraction(hn_id=single.root_id, status="ok", mentions=[later])]
+    provider.side_effect = responses(single, expected)
+    assert await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET) == expected
 
 
 async def test_alias_series_links_and_inert_text(single, provider, tmp_path):
@@ -264,6 +273,35 @@ async def test_cache_invalidation_usage_and_offline_replay(capture, provider, tm
     unknown = attempts(tmp_path)[-1]
     assert unknown["usage"] is None
     assert Decimal(unknown["usd"]) == stage._cost(BUDGET, unknown["input_bound"], stage.MAX_OUTPUT)
+
+
+async def test_absent_and_empty_replay_ledgers_agree(capture, tmp_path, monkeypatch):
+    monkeypatch.setattr(stage, "OpenAILLM", lambda **kw: pytest.fail("provider created"))
+    absent = tmp_path / "absent"
+    empty = tmp_path / "empty"
+    with stage._AttemptLedger.open(empty, BUDGET, replay=False):
+        pass
+    path = stage._AttemptLedger.path(empty)
+    before = path.read_bytes()
+    results = await stage.extract(capture, absent, model=MODEL, budget=BUDGET, replay=True)
+    assert results == await stage.extract(capture, empty, model=MODEL, budget=BUDGET, replay=True)
+    assert [(r.status, r.error) for r in results] == [
+        ("failed", "cache_miss") if i.state == "available" else ("unavailable", None)
+        for i in capture.items
+    ]
+    assert not absent.exists() and path.read_bytes() == before
+    with pytest.raises(sqlite3.OperationalError):
+        stage.read_cost(absent, BUDGET)
+    assert not absent.exists()
+
+
+async def test_corrupt_ledger_is_not_a_cache_miss(single, tmp_path):
+    path = stage._AttemptLedger.path(tmp_path)
+    path.parent.mkdir()
+    path.write_bytes(b"corrupt")
+    with pytest.raises(sqlite3.DatabaseError):
+        await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True)
+    assert path.read_bytes() == b"corrupt"
 
 
 async def test_no_credentials_for_replay_or_denied_attempt(single, provider, tmp_path, monkeypatch):
