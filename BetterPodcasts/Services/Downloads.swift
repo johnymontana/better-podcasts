@@ -50,6 +50,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var records = ListeningRecords()
     @ObservationIgnored private var deferredCompletions: [TransferCompletion] = []
+    @ObservationIgnored private var uncommittedAudio: [String: Episode] = [:]
     @ObservationIgnored private var deliveries: [Delivery] = []
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -345,8 +346,11 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                          for: episode)
     }
 
+    private enum Verification { case handled, retryStage }
+
+    @discardableResult
     private func fail(_ episode: Episode, item owner: DownloadManifest?, error: Error,
-                      stage: URL? = nil, alert: Bool = true) async throws {
+                      stage: URL? = nil, alert: Bool = true) async throws -> Verification {
         var item = owner ?? DownloadManifest(state: .failed, pins: [])
         item.state = .failed
         var retryStage = false
@@ -375,12 +379,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
         // An unowned failure can signal storage pressure, but cannot claim
         // a legacy transfer or prevent adoption of another task's audio.
-        guard owner != nil else { return }
+        guard owner != nil else { return retryStage && stage != nil ? .retryStage : .handled }
         try await commit(item, for: episode)
         if alert, item.pins.contains(.manual), let reason = item.retry { onError?(reason) }
+        return .handled
     }
 
-    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest?) async throws {
+    @discardableResult
+    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest?) async throws -> Verification {
         for url in candidates {
             let stage = url.lastPathComponent.hasPrefix(".") ? url : nil
             let audio: VerifiedAudio
@@ -388,8 +394,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 audio = try await files.verify(url, for: episode, expected: item?.expectedBytes, previous: item?.audio)
             } catch {
                 guard url == candidates.last else { continue }
-                try await fail(episode, item: item, error: error, stage: stage, alert: item?.state == .pending)
-                return
+                return try await fail(episode, item: item, error: error, stage: stage, alert: item?.state == .pending)
             }
 
             // A retry can change container. Only retire the old file after verifying the new one.
@@ -405,9 +410,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             }
             let ready = DownloadManifest(state: .ready, pins: item?.pins ?? [.manual], receivedBytes: audio.stamp.bytes,
                                          expectedBytes: audio.stamp.bytes, audio: audio)
+            // The verified file has moved. Retain its episode until Relate can
+            // publish the manifest, including first-time legacy adoptions.
+            uncommittedAudio[episode.id] = episode
             try await commit(ready, for: episode)
-            return
+            uncommittedAudio[episode.id] = nil
+            return .handled
         }
+        return .handled
     }
 
     private func stagedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
@@ -440,9 +450,12 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         // A legacy transfer can predate its manifest. Establish ownership
         // before replaying completions, and list files after any moves.
         claimTransfers(tasks)
-        while let next = deferredCompletions.first {
-            try await complete(next)
-            deferredCompletions.removeFirst()
+        for _ in 0..<deferredCompletions.count {
+            let next = deferredCompletions.removeFirst()
+            try await process(next)
+        }
+        for (id, episode) in uncommittedAudio where records[id] == nil {
+            records[id] = ListeningRecord(episode: episode)
         }
         let paths: [URL]
         do {
@@ -517,11 +530,11 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
         let event = TransferCompletion(episode: episode, taskID: taskID, result: result)
         enqueueDelegateEvent(ifUnavailable: { self.deferredCompletions.append(event) }) {
-            try await self.complete(event)
+            try await self.process(event)
         }
     }
 
-    private func complete(_ event: TransferCompletion) async throws {
+    private func process(_ event: TransferCompletion) async throws {
         let episode = event.episode
         // Without a manifest or live task, only verified audio establishes ownership.
         let item = manifest[episode.id] ?? active[episode.id].map {
@@ -535,9 +548,18 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             return
         }
         active[episode.id] = nil
-        switch event.result {
-        case .success(let url): try await verify([url], for: episode, item: item)
-        case .failure(let error): try await fail(episode, item: item, error: error)
+        do {
+            switch event.result {
+            case .success(let url):
+                if try await verify([url], for: episode, item: item) == .retryStage {
+                    deferredCompletions.append(event)
+                }
+            case .failure(let error): try await fail(episode, item: item, error: error)
+            }
+        } catch {
+            // After a move reconciliation owns the final path, not the old stage.
+            if uncommittedAudio[episode.id] == nil { deferredCompletions.append(event) }
+            throw error
         }
     }
 
@@ -583,22 +605,31 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private final class Delivery {
         let completion: () -> Void
         var ended = false
+        var failed = false
 
         init(_ completion: @escaping () -> Void) { self.completion = completion }
     }
 
     func beginDelivery(_ completion: @escaping () -> Void) {
         deliveries.append(Delivery(completion))
+        // Reattach even if opening the library fails before restore.
+        enqueue { [self] in
+            let transfers = await tasks()
+            if !allowed { suspendRunning(transfers) }
+        }
     }
 
     func failBackgroundLaunch() {
-        for delivery in deliveries { delivery.ended = true }
+        for delivery in deliveries { delivery.failed = true }
         finishDeliveries()
     }
 
     private func finishDeliveries() {
-        let finished = deliveries.filter(\.ended)
-        deliveries.removeAll(where: \.ended)
+        func ready(_ delivery: Delivery) -> Bool {
+            delivery.ended && (delivery.failed || store != nil)
+        }
+        let finished = deliveries.filter(ready)
+        deliveries.removeAll(where: ready)
         for delivery in finished { delivery.completion() }
     }
 
@@ -608,8 +639,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let batch = deliveries
         enqueue { [self] in
             for delivery in batch { delivery.ended = true }
-            guard store != nil else { return }
             defer { finishDeliveries() }
+            guard store != nil else { return }
             try await reconcile(tasks: tasks())
         }
     }
