@@ -85,6 +85,31 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
     }
 
     @MainActor
+    func testSourcesRejectUnpublishedRevisionAndMismatchedStarter() async throws {
+        let app = AppModel(services: episodeFixture("episodes"))
+        await app.load()
+        let repo = try XCTUnwrap(app.discussion)
+        let atlas = try XCTUnwrap(app.shows["atlas"])
+        let collection = try await repo.mentionedEpisodes()
+        let id = try XCTUnwrap(collection.items.first?.episode?.id)
+        try await repo.store.db.write("MATCH (s:Player) SET s.feedRevision = 'committed'")
+        do {
+            _ = try await app.readDiscussion { try await $0.sources(show: atlas, episodeID: id) }
+            XCTFail("A source must belong to the visible publication")
+        } catch is EpisodeRepository.ExpiredCursor {}
+        try await repo.store.updatePublication()
+        let sources = try await app.readDiscussion { try await $0.sources(show: atlas, episodeID: id) }
+        XCTAssertEqual(sources.map(\.id), [2, 3])
+        try await repo.store.db.write("MATCH (s:Player) SET s.discussionStarter = 'mismatch'")
+        do {
+            _ = try await repo.sources(show: atlas, episodeID: id)
+            XCTFail("Uncoupled evidence cannot supply an episode source")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileReadCorruptFile)
+        }
+    }
+
+    @MainActor
     func testThreadReadDuringWithdrawalIsConsistentAndDiscardedBeforeDisplay() async throws {
         let app = AppModel(services: episodeFixture("episodes"))
         await app.load()
@@ -184,6 +209,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
             XCTAssertEqual(parent?.associations.map(\.id), [items[0].id, items[1].id])
             let unavailable = try await repo.thread(id: items[2].primary.id)
             XCTAssertEqual(unavailable?.associations.map(\.id), [items[2].id, items[3].id])
+            let sourceOnly = try await repo.sources(show: port, episodeID: items[2].id.target)
+            XCTAssertEqual(sourceOnly.map(\.id), [port.commentID])
+            XCTAssertNil(sourceOnly.first?.certainty)
             let possible = try XCTUnwrap(items.last?.episode)
             let tentative = try await repo.sources(show: atlas, episodeID: possible.id)
             XCTAssertEqual(tentative.map(\.certainty), [.possible])
@@ -401,6 +429,10 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertTrue(rows.contains(unavailable))
         XCTAssertTrue(rows.contains(reviewed(target)))
         XCTAssertFalse(rows.contains(later))
+        // The post's earlier possible match stays ahead of its confirmed unavailable listing.
+        let thread = try await discussion.thread(id: 11)
+        XCTAssertEqual(thread?.associations.map(\.id.target), [target.id, unavailable.publisher])
+        XCTAssertEqual(thread?.associations.map(\.certainty), [.possible, .confirmed])
         let source = try await discussion.source(show: acquired, episodeID: target.id)
         XCTAssertTrue(source.isEpisode)
         let otherSource = try await discussion.source(show: otherShow, episodeID: other.id)

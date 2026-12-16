@@ -188,31 +188,41 @@ private struct SourceLinks: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if sources.count > 1 { heading.accessibilityAddTraits(.isHeader) }
-            ForEach(sources) { source in
-                NavigationLink(value: DiscussionRoute(id: source.id)) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if sources.count == 1 { heading }
-                            if episode { MentionCertainty(source: source) }
-                            if let context = source.context {
-                                Text(context).foregroundStyle(Color.ink).lineSpacing(2)
-                            }
-                            Text(sources.count == 1 ? "Read discussion" : itemMetadata(source.id, source.created))
-                                .font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
-                            .accessibilityHidden(true)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
+            if sources.count == 1, let source = sources.first {
+                let action = "Read discussion"
+                link(source, action: action, identifier: action) { heading }
+            } else {
+                heading.accessibilityAddTraits(.isHeader)
+                ForEach(sources) { source in
+                    link(source, action: itemMetadata(source.id, source.created),
+                         identifier: "discussion.source.\(source.id)") { EmptyView() }
+                    if source.id != sources.last?.id { Divider() }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(sources.count == 1 ? "Read discussion" : "discussion.source.\(source.id)")
-                if source.id != sources.last?.id { Divider() }
             }
         }
         .multilineTextAlignment(.leading).padding(17)
         .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func link(_ source: DiscussionRepository.Source, action: String, identifier: String,
+                      @ViewBuilder heading: () -> some View) -> some View {
+        NavigationLink(value: DiscussionRoute(id: source.id)) {
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    heading()
+                    if episode { MentionCertainty(source: source) }
+                    if let context = source.context {
+                        Text(context).foregroundStyle(Color.ink).lineSpacing(2)
+                    }
+                    Text(action).font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
+                    .accessibilityHidden(true)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 
     private var heading: some View {

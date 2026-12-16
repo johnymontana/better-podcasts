@@ -409,17 +409,36 @@ struct DiscussionRepository: Sendable {
         try await store.db.read { tx in
             let revision = try LibraryStore.Revision(in: tx)
             guard revision.discussion != nil else { throw CocoaError(.fileNoSuchFile) }
-            return try MentionCollection(revision: revision, items: Self.associations(in: tx, revision: revision))
+            let items = try Self.associations(.collection, in: tx, revision: revision)
+            return MentionCollection(revision: revision, items: items)
+        }
+    }
+
+    private enum AssociationScope {
+        case collection
+        case thread(post: Int)
+        case episode(show: String, id: String)
+
+        var includesUnavailable: Bool {
+            switch self {
+            case .collection, .thread: true
+            case .episode: false
+            }
         }
     }
 
     // Group all reviewed edges before sorting. A later confirmed source can move an earlier possible hit.
-    private static func associations(in tx: Transaction, revision: LibraryStore.Revision, post: Int? = nil,
-                                     show: String? = nil, episodeID: String? = nil) throws -> [MentionedEpisode] {
+    private static func associations(_ scope: AssociationScope, in tx: Transaction,
+                                     revision: LibraryStore.Revision) throws -> [MentionedEpisode] {
+        let filter: Statement = switch scope {
+        case .collection: ""
+        case .thread(let post): try "AND n.id = \(post)"
+        case .episode(let show, let id): try "AND p.id = \(show) AND e.id = \(id)"
+        }
         let link: Statement = revision.coupled ? "m:EPISODE_MENTION" : "m:REFERS_TO {verified: true}"
         let active: Statement = try """
             n.revision = s.discussion AND n.state = 'present' AND p.catalog = s.catalog
-              AND (\(post) IS NULL OR n.id = \(post))
+              \(filter)
             """
         let source: Statement = """
             OPTIONAL MATCH (n)-[c:MENTIONS]->(p)
@@ -429,10 +448,9 @@ struct DiscussionRepository: Sendable {
         var rows = Array(try tx.run("""
             MATCH (s:Player), (n:Post)-[\(link)]->(e:Episode)<-[:PUBLISHED]-(p:Podcast)
             WHERE \(active) AND e.showID = p.id AND \(EpisodeRepository.isReadable)
-              AND (\(show) IS NULL OR p.id = \(show)) AND (\(episodeID) IS NULL OR e.id = \(episodeID))
             \(source) \(EpisodeRepository.metadata) AS entry
             """))
-        if revision.coupled, episodeID == nil {
+        if revision.coupled, scope.includesUnavailable {
             rows += try tx.run("""
                 MATCH (s:Player), (n:Post)-[m:EPISODE_MENTION]->(p:Podcast)
                 WHERE \(active) AND m.listing = 'unavailable' AND m.show = p.id
@@ -459,18 +477,22 @@ struct DiscussionRepository: Sendable {
             groups[id]?.sources.sort { ($0.preorder, $0.start, $0.id) < ($1.preorder, $1.start, $1.id) }
         }
         return groups.values.sorted { lhs, rhs in
-            if post == nil, lhs.certainty != rhs.certainty { return lhs.certainty == .confirmed }
+            if case .collection = scope, lhs.certainty != rhs.certainty { return lhs.certainty == .confirmed }
             let a = lhs.primary, b = rhs.primary
             return (a.preorder, a.start, lhs.id.target, lhs.id.show) < (b.preorder, b.start, rhs.id.target, rhs.id.show)
         }
     }
 
     func sources(show: Podcast, episodeID: String? = nil) async throws -> [Source] {
-        try await store.db.read { tx in
+        let expected = await store.publication.current
+        return try await store.db.read { tx in
             let revision = try LibraryStore.Revision(in: tx)
-            if let episodeID, let match = try Self.associations(in: tx, revision: revision,
-                                                               show: show.id, episodeID: episodeID).first {
-                return match.sources
+            if let expected, revision != expected { throw EpisodeRepository.ExpiredCursor() }
+            if let episodeID {
+                let scope = AssociationScope.episode(show: show.id, id: episodeID)
+                if let match = try Self.associations(scope, in: tx, revision: revision).first {
+                    return match.sources
+                }
             }
             let row = try tx.run("""
                 MATCH (s:Player), (p:Podcast {id: \(show.id)}) WHERE p.catalog = s.catalog
@@ -518,7 +540,7 @@ struct DiscussionRepository: Sendable {
         let contexts = active.compactMap(\.context)
         post.context = contexts.isEmpty ? nil : contexts.joined(separator: "\n\n")
         return try Thread(post: post, mentions: active,
-                          associations: Self.associations(in: tx, revision: revision, post: id))
+                          associations: Self.associations(.thread(post: id), in: tx, revision: revision))
     }
 
     struct ReplyCursor: Equatable, Sendable {

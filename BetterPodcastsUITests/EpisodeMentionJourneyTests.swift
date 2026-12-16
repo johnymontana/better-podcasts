@@ -292,7 +292,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertTrue(source.label.contains("Item 3"))
         XCTAssertTrue(source.label.contains("The guest appeared twice."))
         app.swipeUp()
-        capture("Sources at Accessibility Large")
+        capture("Sources at Accessibility Large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         tap(source, in: app)
         XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
         XCTAssertTrue(lights.label.contains("Possible match"))
