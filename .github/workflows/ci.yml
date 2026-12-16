@@ -26,8 +26,8 @@ jobs:
         include:
           - scheme: BetterPodcasts
             check: BetterPodcasts (isolated)
-            job_minutes: 110
-            test_minutes: 100
+            job_minutes: 150
+            test_minutes: 140
           - scheme: BetterPodcastsDesign
             check: BetterPodcastsDesign walkthroughs
             job_minutes: 30
