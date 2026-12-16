@@ -21,7 +21,7 @@ final class GenerationBudgetTests: XCTestCase {
     private func ask(_ answers: LocalAnswers, _ sources: [AnswerSource], show: Podcast,
                      valid: Bool = true) async throws {
         var checked: [AnswerSource] = []
-        answers.ask(.recommendation(show), sources: sources, cacheSummary: true) {
+        answers.ask(.recommendation(show), sources: sources) {
             checked.append($0)
             return valid
         }
@@ -105,7 +105,7 @@ final class GenerationBudgetTests: XCTestCase {
         app.answers.setEnabled(true)
         let file = SummaryCache(services: services).file
         for _ in 0..<2 {
-            app.answers.ask(.recommendation(show), sources: sources, cacheSummary: true) {
+            app.answers.ask(.recommendation(show), sources: sources) {
                 await app.isCurrent($0, query: .init())
             }
             try await waitUntil { app.answers.state != .working }
@@ -142,7 +142,7 @@ final class GenerationBudgetTests: XCTestCase {
         XCTAssertEqual(draft.minutes, 45)
         for _ in 0..<2 {
             let privateQuestion = AnswerQuestion("A private question", catalog: [show()])
-            answers.ask(privateQuestion, sources: sources, cacheSummary: true) { _ in true }
+            answers.ask(privateQuestion, sources: sources) { _ in true }
             try await waitUntil { answers.state != .working }
             XCTAssertEqual(answers.state, .excerpt(sources[0]))
             answers.suggestFilters(for: draft, topics: [], catalog: [])
@@ -152,7 +152,7 @@ final class GenerationBudgetTests: XCTestCase {
         XCTAssertEqual(probe.calls, 2)
         XCTAssertEqual(probe.filterCalls, 2)
         probe.generate = { _ in AnswerClaim(key: "unknown", quote: "Fake", claim: "Fake") }
-        answers.ask(.recommendation(show()), sources: sources, cacheSummary: true) { _ in true }
+        answers.ask(.recommendation(show()), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .noMatch)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.file.path))
@@ -228,7 +228,7 @@ final class GenerationBudgetTests: XCTestCase {
                 if filters {
                     answers.suggestFilters(for: draft, topics: [], catalog: [])
                 } else {
-                    answers.ask(.recommendation(show()), sources: [post(1)], cacheSummary: true) { _ in true }
+                    answers.ask(.recommendation(show()), sources: [post(1)]) { _ in true }
                 }
                 let timer = try await clock.nextAlarm()
                 try await waitUntil { release != nil }

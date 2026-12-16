@@ -3,14 +3,16 @@ import Observation
 
 /// Resolve a show once, before collecting evidence or deciding whether to cache an answer.
 enum AnswerQuestion {
-    case search(String)
-    case recommendation(Podcast)
+    enum Scope { case unfiltered, filtered, episodesOnly }
 
-    init(_ text: String, catalog: [Podcast]) {
+    case search(String)
+    case recommendation(Podcast, scope: Scope = .unfiltered)
+
+    init(_ text: String, catalog: [Podcast], scope: Scope = .unfiltered) {
         if text.hasSuffix("?"), let match = catalog.first(where: {
             Self.recommendation($0).text.localizedCaseInsensitiveCompare(text) == .orderedSame
         }) {
-            self = .recommendation(match)
+            self = .recommendation(match, scope: scope)
         } else {
             self = .search(text)
         }
@@ -19,13 +21,20 @@ enum AnswerQuestion {
     var text: String {
         switch self {
         case .search(let text): text
-        case .recommendation(let show): "Why do people like \(show.title)?"
+        case .recommendation(let show, _): "Why do people like \(show.title)?"
         }
     }
 
     var show: Podcast? {
-        if case .recommendation(let show) = self { return show }
+        if case .recommendation(let show, _) = self { return show }
         return nil
+    }
+
+    // Episode-only filters hide shows and their discussions. They still allow
+    // ordinary location questions about matching notes and transcripts.
+    var allowsEvidence: Bool {
+        if case .recommendation(_, .episodesOnly) = self { return false }
+        return true
     }
 }
 
@@ -87,14 +96,15 @@ final class LocalAnswers {
         return await summaries?.clear() ?? true
     }
 
-    func ask(_ question: AnswerQuestion, sources: [AnswerSource], cacheSummary: Bool = false,
+    func ask(_ question: AnswerQuestion, sources: [AnswerSource],
              current: @escaping @MainActor (AnswerSource) async -> Bool) {
+        guard question.allowsEvidence else { cancel(); return }
         let eligible = question.show.map { target in sources.filter { $0.post?.show == target.id } } ?? sources
         guard SearchIntent.fits(question.text), !question.text.isEmpty, !eligible.isEmpty else { cancel(); return }
         perform { [summaries] model in
             let snapshot = eligible.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
             guard !snapshot.isEmpty else { return .noMatch }
-            if cacheSummary, let recommendation = question.show, let summaries {
+            if case .recommendation(let recommendation, .unfiltered) = question, let summaries {
                 return try await Self.selectPost(for: recommendation, from: snapshot, using: model,
                                                  summaries: summaries, current: current)
             }

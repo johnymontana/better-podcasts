@@ -43,7 +43,10 @@ struct SearchView: View {
 
     private var answerQuestion: AnswerQuestion? {
         guard seed == nil, !term.isEmpty, term.hasSuffix("?") || app.answers.enabled else { return nil }
-        return AnswerQuestion(term, catalog: app.catalog)
+        let scope: AnswerQuestion.Scope
+        if episodeOnly { scope = .episodesOnly }
+        else { scope = query == .init(term: query.term) ? .unfiltered : .filtered }
+        return AnswerQuestion(term, catalog: app.catalog, scope: scope)
     }
 
     var body: some View {
@@ -305,7 +308,7 @@ private struct SearchResults: View {
     @State private var size = 20
     @State private var passages: [SearchRepository.PassageHit] = []
     @State private var page = SearchRepository.Page()
-    @State private var sources: [AnswerSource] = []
+    @State private var evidence = AnswerEvidence.idle
     @State private var loading = true
     @State private var failed = false
 
@@ -319,7 +322,7 @@ private struct SearchResults: View {
 
     private func reload() {
         if question != nil { app.answers.cancel() }
-        sources = []
+        evidence = .idle
         failed = false
         loading = true
         request += 1
@@ -343,17 +346,19 @@ private struct SearchResults: View {
         let noRelatedPassages = query.seedEpisodeID != nil && !term.isEmpty && rows.passages.isEmpty
             && !loading && !checking && !failed && app.search != nil
         LazyVStack(alignment: .leading, spacing: 16) {
-            if let question, !loading, !failed, !sources.isEmpty {
-                AnswerPrompt(question: question, query: query, sources: $sources)
+            if case .failed = evidence {
+                Button("Discussion excerpts unavailable. Try again") { evidence = .loading(UUID()) }
+            } else if let question, !evidence.sources.isEmpty {
+                AnswerPrompt(question: question, query: query, sources: $evidence.sources)
             }
             if !matches.isEmpty {
                 heading("Shows")
                 ForEach(matches) { show in
                     ShowLink(show: show)
                     if show.title.localizedStandardCompare(term) == .orderedSame,
-                       !sources.contains(where: { $0.post?.id == show.commentID }) {
+                       !evidence.sources.contains(where: { $0.post?.id == show.commentID }) {
                         DiscussionSource(show: show, explainMissingText: show.id == question?.show?.id
-                                         && !loading && !failed && sources.isEmpty)
+                                         && evidence.missingText)
                     }
                 }
             }
@@ -438,6 +443,7 @@ private struct SearchResults: View {
         }
         .onChange(of: app.library) { if episodeOnly { reload() } }
         .task(id: request) { await loadResults() }
+        .task(id: evidence.request) { await loadEvidence() }
         // Keep this destination outside the lazy rows. Expanding evidence or
         // opening the mini player can move the footer across the visible edge.
         if noRelatedPassages && !rows.episodes.isEmpty {
@@ -445,6 +451,18 @@ private struct SearchResults: View {
             Text("No related transcripts match this phrase and your filters.")
             wholeLibrary
         }
+    }
+
+    private func loadEvidence() async {
+        guard let id = evidence.request, let question else { return }
+        let result: AnswerEvidence
+        do {
+            result = .ready(try await app.answerSources(page: page, passages: passages, term: term, question: question))
+        } catch {
+            result = .failed
+        }
+        guard !Task.isCancelled, id == evidence.request else { return }
+        evidence = result
     }
 
     private func loadResults() async {
@@ -476,12 +494,7 @@ private struct SearchResults: View {
                     page.next = result.next
                 }
             }
-            if let question {
-                let evidence = try await app.answerSources(page: page, passages: passages, term: term,
-                                                           recommendationFor: question.show)
-                try Task.checkCancellation()
-                sources = evidence
-            }
+            if question?.allowsEvidence == true { evidence = .loading(UUID()) }
             loading = false
         } catch is EpisodeRepository.ExpiredCursor {
             page = SearchRepository.Page()

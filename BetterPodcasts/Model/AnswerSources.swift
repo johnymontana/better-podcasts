@@ -117,12 +117,13 @@ extension AnswerSource {
 
 extension AppModel {
     func answerSources(page: SearchRepository.Page, passages: [SearchRepository.PassageHit],
-                       term: String, recommendationFor show: Podcast? = nil) async throws -> [AnswerSource] {
+                       term: String, question: AnswerQuestion? = nil) async throws -> [AnswerSource] {
         // A recommendation question is about the matched show's discussion.
         // Episode and transcript hits stay in Search, outside its evidence set.
-        if let show {
-            guard page.shows.contains(where: { $0.id == show.id }), let discussion else { return [] }
-            // Propagate read failures to Search's retry control. An empty result means no excerpts.
+        if let question, let show = question.show {
+            guard question.allowsEvidence, page.shows.contains(where: { $0.id == show.id }),
+                  let discussion else { return [] }
+            // A read error should offer an excerpt retry without paging Search.
             let posts = try await discussion.answerSources(show: show.id, post: show.commentID, term: term)
             return posts.filter { $0.post?.revision == discussionRevision }
         }

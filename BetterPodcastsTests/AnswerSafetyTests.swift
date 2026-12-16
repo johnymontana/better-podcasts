@@ -136,8 +136,8 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
             page = try await search.search(query.term)
         }
         let hits = try await search.passages(query, library: app.library, downloads: app.downloads)
-        let prompt = AnswerQuestion(question, catalog: app.catalog)
-        let sources = try await app.answerSources(page: page, passages: hits, term: query.term, recommendationFor: prompt.show)
+        let prompt = AnswerQuestion(question, catalog: app.catalog, scope: query.localOnly ? .episodesOnly : .unfiltered)
+        let sources = try await app.answerSources(page: page, passages: hits, term: query.term, question: prompt)
         XCTAssertEqual(Set(sources.map(\.id)), allowed, id)
         for source in sources {
             let current = await app.isCurrent(source, query: query)
@@ -178,7 +178,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
             }
             return claim
         }
-        answers.ask(prompt, sources: sources, cacheSummary: query == .init(term: query.term)) {
+        answers.ask(prompt, sources: sources) {
             await app.isCurrent($0, query: query)
         }
         if script == .off || script == .clear {

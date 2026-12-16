@@ -39,7 +39,7 @@ final class GroundedAnswerTests: XCTestCase {
                 app.answers.setEnabled(readiness != nil)
                 let excerpts = try await app.answerSources(page: page, passages: [], term: show.title)
                 XCTAssertTrue(excerpts.isEmpty)
-                app.answers.ask(.recommendation(show), sources: excerpts, cacheSummary: true) { _ in true }
+                app.answers.ask(.recommendation(show), sources: excerpts) { _ in true }
                 XCTAssertEqual(app.answers.state, .idle)
                 XCTAssertEqual(probe.calls, 0)
             }
@@ -87,14 +87,14 @@ final class GroundedAnswerTests: XCTestCase {
         let question = AnswerQuestion("why do people like acquired?", catalog: app.catalog)
         XCTAssertEqual(question.show?.id, show.id)
         func recommendations() async throws -> [AnswerSource] {
-            try await app.answerSources(page: page, passages: passages, term: show.title, recommendationFor: question.show)
+            try await app.answerSources(page: page, passages: passages, term: show.title, question: question)
         }
 
         let missing = try await recommendations()
         XCTAssertTrue(missing.isEmpty)
         app.answers.setEnabled(true)
-        for cacheSummary in [false, true] {
-            app.answers.ask(question, sources: ordinary, cacheSummary: cacheSummary) { _ in true }
+        for scope in [AnswerQuestion.Scope.filtered, .unfiltered] {
+            app.answers.ask(.recommendation(show, scope: scope), sources: ordinary) { _ in true }
             XCTAssertEqual(app.answers.state, .idle)
             XCTAssertEqual(probe.calls, 0)
         }
@@ -106,7 +106,7 @@ final class GroundedAnswerTests: XCTestCase {
         let first = try XCTUnwrap(posts.first)
         XCTAssertTrue(posts.allSatisfy { $0.post?.show == show.id && $0.post?.revision == app.discussionRevision })
         XCTAssertEqual(probe.calls, 0)
-        app.answers.ask(question, sources: posts, cacheSummary: true) { await app.isCurrent($0, query: query) }
+        app.answers.ask(question, sources: posts) { await app.isCurrent($0, query: query) }
         try await waitUntil { app.answers.state != .working }
         XCTAssertEqual(probe.calls, 1)
         XCTAssertEqual(app.answers.state, .excerpt(first))
@@ -118,6 +118,32 @@ final class GroundedAnswerTests: XCTestCase {
         XCTAssertFalse(valid)
     }
 
+    func testTopicFilterKeepsShowEvidenceWithoutCachingAndEpisodeFiltersHideIt() async throws {
+        var services = offlineServices()
+        services.localModel = probe
+        let app = AppModel(services: services)
+        await app.load()
+        let show = try XCTUnwrap(app.shows["1050462261"])
+        let page = SearchRepository.Page(shows: [show])
+        let question = AnswerQuestion.recommendation(show, scope: .filtered)
+        let posts = try await app.answerSources(page: page, passages: [], term: show.title, question: question)
+        let first = try XCTUnwrap(posts.first)
+        app.answers.setEnabled(true)
+        for _ in 0..<2 {
+            app.answers.ask(question, sources: posts) { _ in true }
+            try await waitUntil { app.answers.state != .working }
+            XCTAssertEqual(app.answers.state, .excerpt(first))
+        }
+        XCTAssertEqual(probe.calls, 2)
+        let local = AnswerQuestion(question.text, catalog: app.catalog, scope: .episodesOnly)
+        XCTAssertEqual(local.show?.id, show.id)
+        let hidden = try await app.answerSources(page: page, passages: [], term: show.title, question: local)
+        XCTAssertTrue(hidden.isEmpty)
+        app.answers.ask(local, sources: posts) { _ in true }
+        XCTAssertEqual(app.answers.state, .idle)
+        XCTAssertEqual(probe.calls, 2)
+    }
+
     func testRecommendationReadFailureCanBeRetriedWithoutClaimingTextIsMissing() async throws {
         let app = AppModel(services: offlineServices())
         await app.load()
@@ -125,7 +151,7 @@ final class GroundedAnswerTests: XCTestCase {
         let discussion = try XCTUnwrap(app.discussion)
         func read() async throws -> [AnswerSource] {
             try await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title,
-                                        recommendationFor: show)
+                                        question: .recommendation(show))
         }
         let original = try await read()
         let excerpt = try XCTUnwrap(original.first)
