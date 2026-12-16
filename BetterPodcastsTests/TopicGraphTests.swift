@@ -56,7 +56,7 @@ final class TopicGraphTests: EpisodeFixtureTests {
             XCTAssertEqual(state.queue.episodeIDs, [ferry.id])
             let repository = EpisodeRepository(store: store)
             let evidence = try await repository.topics(for: ferry.id)
-            let options = try await store.selectableTopics()
+            let options = await store.selectableTopics()
             let business = try await repository.discover(topicID: "business")
             let science = try await repository.discover(topicID: "science")
             let edges = try await store.db.read("""
@@ -106,13 +106,14 @@ final class TopicGraphTests: EpisodeFixtureTests {
         let review = try reviewSeed("both", catalog: catalog, starter: starter,
                                     entries: [reviewed(visa), reviewed(possible, possible: true)])
 
-        func assertDirect(_ repo: EpisodeRepository, _ item: Episode, _ topic: String) async throws {
+        func assertDirect(_ repo: EpisodeRepository, _ item: Episode, _ topic: String,
+                          alsoMatching: [String] = []) async throws {
             let evidence = try await repo.topics(for: item.id)
             XCTAssertEqual(evidence.map(\.topic.id), [topic])
             XCTAssertEqual(evidence.map(\.source), ["Episode.category"])
             XCTAssertEqual(evidence.map(\.inherited), [false])
             let matches = try await repo.discover(topicID: topic)
-            XCTAssertEqual(matches.episodes.map(\.id), [item.id])
+            XCTAssertEqual(matches.episodes.map(\.id), alsoMatching + [item.id])
         }
 
         do {
@@ -136,39 +137,117 @@ final class TopicGraphTests: EpisodeFixtureTests {
             let old = try await repo.discover(topicID: "science")
             XCTAssertTrue(old.episodes.isEmpty)
             try await assertDirect(repo, visa, "history")
-            _ = try await repo.publish([episode("newest", time: 300)], for: acquired, status: update.status)
+            visa.publisherTags = ["Unknown"]
+            update = try await repo.publish([visa], for: acquired, status: update.status)
+            let inherited = try await repo.topics(for: visa.id)
+            XCTAssertEqual(inherited.map(\.topic.id), ["business"])
+            XCTAssertEqual(inherited.map(\.inherited), [true])
+            let history = try await repo.discover(topicID: "history")
+            XCTAssertTrue(history.episodes.isEmpty)
+
+            visa.publisherTags = ["History"]
+            var newest = episode("newest", time: 300)
+            newest.publisherTags = ["Technology"]
+            _ = try await repo.publish([newest, visa], for: acquired, status: update.status)
             try await store.checkpoint()
         }
 
-        let store = try await LibraryStore.open(at: url)
-        let (shows, _) = try await store.load(catalog: catalog)
-        let acquired = try XCTUnwrap(shows.first { $0.id == show })
-        let repo = EpisodeRepository(store: store)
-        let discussion = DiscussionRepository(store: store)
-        try await assertDirect(repo, visa, "history")
-        try await store.rebuildTopics()
-        try await assertDirect(repo, visa, "history")
-        try await assertDirect(repo, possible, "technology")
-        let retained = try await store.db.read("MATCH (e:Episode) WHERE e.inFeed = false RETURN e.id AS id")
-        XCTAssertEqual(try Set(retained.map { try $0.get("id", as: String.self) }), [visa.id, possible.id])
-        let mentions = try await discussion.mentionedEpisodes()
-        XCTAssertEqual(mentions.items.map(\.certainty), [.confirmed, .possible])
+        // A different catalog digest invalidates the discussion before the topic rebuild.
+        let changed = catalog + Data("\n".utf8)
+        let replacement = try reviewSeed("replacement", catalog: changed, starter: starter,
+                                         entries: [reviewed(visa), reviewed(possible, possible: true)])
+        func assertHidden(_ store: LibraryStore) async throws {
+            let repo = EpisodeRepository(store: store)
+            let options = await store.selectableTopics()
+            XCTAssertEqual(options.map(\.id), ["arts", "business", "technology"])
+            for id in [visa.id, possible.id] {
+                let evidence = try await repo.topics(for: id)
+                XCTAssertTrue(evidence.isEmpty)
+            }
+            let history = try await repo.discover(topicID: "history")
+            XCTAssertTrue(history.episodes.isEmpty)
+            let technology = try await repo.discover(topicID: "technology")
+            XCTAssertEqual(technology.episodes.map(\.id), ["newest"])
+            let remaining = try await repo.discover(limit: 100)
+            XCTAssertEqual(remaining.episodes.count, 100)
+            XCTAssertNil(remaining.next)
+        }
 
-        visa.publisherTags = ["Unknown"]
-        _ = try await repo.publish([visa], for: acquired, status: repo.feedStatus(acquired))
-        let inherited = try await repo.topics(for: visa.id)
-        XCTAssertEqual(inherited.map(\.topic.id), ["business"])
-        XCTAssertEqual(inherited.map(\.inherited), [true])
-        let history = try await repo.discover(topicID: "history")
-        XCTAssertTrue(history.episodes.isEmpty)
+        do {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            let repo = EpisodeRepository(store: store)
+            let discussion = DiscussionRepository(store: store)
+            try await assertDirect(repo, visa, "history")
+            _ = try await store.load(catalog: changed)
+            try await assertHidden(store)
+            // Stage the first of two associations without publishing it.
+            let published = try await discussion.importBatch(replacement, starter: starter,
+                                                             limit: replacement.posts.count + replacement.mentions.count + 1)
+            XCTAssertFalse(published)
+            try await assertHidden(store)
+            try await discussion.importSeed(replacement, starter: starter)
+            let retained = try await store.db.read("MATCH (e:Episode) WHERE e.inFeed = false RETURN e.id AS id")
+            XCTAssertEqual(try Set(retained.map { try $0.get("id", as: String.self) }), [visa.id, possible.id])
+            let mentions = try await discussion.mentionedEpisodes()
+            XCTAssertEqual(mentions.items.map(\.certainty), [.confirmed, .possible])
+            try await assertDirect(repo, visa, "history")
+            try await assertDirect(repo, possible, "technology", alsoMatching: ["newest"])
+            let options = await store.selectableTopics()
+            XCTAssertEqual(options.map(\.id), ["arts", "business", "history", "technology"])
 
-        let withdrawn = try reviewSeed("none", catalog: catalog, starter: starter, entries: [])
+            let withdrawn = try reviewSeed("none", catalog: changed, starter: starter, entries: [])
+            try await discussion.importSeed(withdrawn, starter: starter)
+            try await assertHidden(store)
+            try await store.checkpoint()
+        }
+        let reopened = try await LibraryStore.open(at: url)
+        _ = try await reopened.load(catalog: changed)
+        try await assertHidden(reopened)
+    }
+
+    @MainActor
+    func testTopicChoicesFollowReviewPublicationAndLocalRetryWithSameStarter() async throws {
+        let services = AppServices(environment: ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": UUID().uuidString,
+                                                 "BP_TEST_DISCUSSION": "episodes"])
+        let path = try XCTUnwrap(services.databaseURL)
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock {
+            services.preferences.removePersistentDomain(forName: services.sessionID)
+            try FileManager.default.removeItem(at: path.deletingLastPathComponent())
+        }
+        let seed = try await EpisodeRepository.Seed.bundled(services: services)
+        let starter = try XCTUnwrap(seed)
+        let review = try await DiscussionRepository.Seed.bundled(services: services)
+        var withdrawn = review
+        withdrawn.revision = "withdrawn"
+        withdrawn.episodeMentions = []
+        var target = try XCTUnwrap(starter.episodes.first { $0.title == "Night crossing" })
+        target.publisherTags = ["Science"]
+        do {
+            let store = try await LibraryStore.open(at: path)
+            let (shows, _) = try await store.load(catalog: catalog(services.catalogName))
+            let show = try XCTUnwrap(shows.first { $0.id == target.showID })
+            let discussion = DiscussionRepository(store: store)
+            try await discussion.importSeed(review, starter: starter)
+            let newer = (0..<100).map { episode("new\($0)", showID: show.id) }
+            _ = try await EpisodeRepository(store: store).publish(newer + [target], for: show, status: FeedStatus())
+            try await discussion.importSeed(withdrawn, starter: starter)
+            try await store.checkpoint()
+        }
+
+        let app = AppModel(services: services)
+        await app.load()
+        let discussion = try XCTUnwrap(app.discussion)
+        XCTAssertEqual(app.discussionRevision, review.revision)
+        XCTAssertEqual(app.selectableTopics.map(\.id), ["science"])
         try await discussion.importSeed(withdrawn, starter: starter)
-        let technology = try await repo.discover(topicID: "technology")
-        XCTAssertTrue(technology.episodes.isEmpty)
-        let remaining = try await repo.discover(limit: 100)
-        XCTAssertEqual(remaining.episodes.count, 100)
-        XCTAssertNil(remaining.next)
+        XCTAssertTrue(app.selectableTopics.isEmpty)
+        await app.prepareSnapshot()
+        XCTAssertEqual(app.discussionRevision, review.revision)
+        XCTAssertEqual(app.snapshot?.id, starter.revision)
+        XCTAssertNil(app.feedRevision)
+        XCTAssertEqual(app.selectableTopics.map(\.id), ["science"])
     }
 
     func testTagOnlyCorrectionsAndUnmappedPublisherValues() async throws {
@@ -218,7 +297,7 @@ final class TopicGraphTests: EpisodeFixtureTests {
         let repository = EpisodeRepository(store: store)
         let entries = try await FeedClient(response: .topics).episodes(for: acquired)
         _ = try await repository.publish(entries, for: acquired, status: FeedStatus(checked: .now))
-        let topics = try await store.selectableTopics()
+        let topics = await store.selectableTopics()
         XCTAssertEqual(topics.map(\.id), ["arts", "science"])
         let (active, _) = try await store.load(catalog: Data("[]".utf8))
         XCTAssertTrue(active.isEmpty)
