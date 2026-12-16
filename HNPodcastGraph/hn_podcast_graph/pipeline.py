@@ -15,13 +15,15 @@ from neo4j_graphrag.experimental.pipeline import Pipeline
 from . import gds
 from .capture import NORMALIZATION, ROOT, SOURCE, capture, save_checkpoint
 from .contracts import (
-    Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, Revision, RunProvenance,
+    Budget, Capture, Correction, Extraction, GDSRun, Resolution, Revision, RunProvenance,
     validate_extractions,
 )
 from .extract import PROMPT_DIGEST, SCHEMA_DIGEST, extract, read_cost
 from .measures import Measures, measure
 from .resolve import correction_digest, resolve
-from .store import RelateWriter, add_analysis, build_graph, canonical, evidence, read_graph
+from .store import (
+    RelateWriter, add_analysis, build_graph, canonical, evidence, evidence_manifest, read_graph, read_metrics,
+)
 
 OUTPUT = "hn-podcasts-2026.rl"
 PACKAGES = ("beautifulsoup4", "defusedxml", "httpx", "neo4j", "neo4j-graphrag", "openai",
@@ -58,29 +60,12 @@ def _counts(results: list[Extraction], resolution: Resolution) -> dict[str, int]
     }
 
 
-def _metadata(graph: Neo4jGraph) -> dict:
-    root, = (node for node in graph.nodes if node.label == "Capture")
-    return root.properties
-
-
-def _read_metrics(graph: Neo4jGraph) -> GDSRun:
-    props = _metadata(graph)
-    rows = []
-    for node in sorted(graph.nodes, key=lambda n: n.id):
-        if node.label == "Show" and "supporters" in node.properties:
-            rows.append(GDSResult(show_id=node.id, component=node.properties["component"],
-                                  community=node.properties["community"],
-                                  betweenness=node.properties["betweenness"]))
-    return GDSRun(projection_digest=props["projection_digest"], neo4j_version=props["neo4j_version"],
-                  gds_version=props["gds_version"], settings=json.loads(props["settings_json"]), rows=rows)
-
-
 def verify(path: Path) -> Study:
     """Open only this file read-only. Rebuild all source and derived records except GDS scores."""
     graph = read_graph(path)
     try:
         thread, results, resolution, provenance = evidence(graph)
-        metrics = _read_metrics(graph)
+        metrics = read_metrics(graph)
     except KeyError as error:
         raise ValueError("Missing graph property or reference") from error
 
@@ -114,7 +99,7 @@ def verify(path: Path) -> Study:
     add_analysis(expected, headline, metrics)
     if canonical(graph) != canonical(expected):
         raise ValueError("Graph records, references or analysis differ from verified evidence")
-    return Study(thread, results, resolution, provenance, _metadata(expected)["evidence_digest"],
+    return Study(thread, results, resolution, provenance, evidence_manifest(expected)["evidence_digest"],
                  headline, metrics)
 
 
@@ -159,7 +144,7 @@ async def _publish(directory: Path, graph: Neo4jGraph) -> Path:
         isolated.parent.mkdir()
         writer.path.rename(isolated)
         study = verify(isolated)
-        if study.evidence_digest != _metadata(graph)["evidence_digest"] or study.gds != metrics:
+        if study.evidence_digest != evidence_manifest(graph)["evidence_digest"] or study.gds != metrics:
             raise ValueError("Reopened export differs from this revision")
         isolated.replace(destination)
     return destination
@@ -219,7 +204,7 @@ async def run(directory: Path, *, mode: str, model: str | None = None, budget: B
         # Authenticate the stored decisions against the inputs, without asking
         # today's resolver to reproduce an older algorithm's decisions.
         baseline = verify(directory / OUTPUT)
-        original = _metadata(assemble(baseline.resolution))
+        original = evidence_manifest(assemble(baseline.resolution))
         if original != json.loads(manifest.read_bytes()) or original["evidence_digest"] != baseline.evidence_digest:
             raise ValueError("Frozen inputs or manifest differ from baseline")
         review = corrections if isinstance(corrections, Revision) else Revision(
@@ -238,8 +223,8 @@ async def run(directory: Path, *, mode: str, model: str | None = None, budget: B
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         save_checkpoint(directory / "review.json", review.canonical())
     elif frozen:
-        if _metadata(graph) != json.loads(manifest.read_bytes()):
+        if evidence_manifest(graph) != json.loads(manifest.read_bytes()):
             raise ValueError("Frozen evidence differs from the run manifest")
     else:
-        save_checkpoint(manifest, json.dumps(_metadata(graph), indent=2).encode())
+        save_checkpoint(manifest, json.dumps(evidence_manifest(graph), indent=2).encode())
     return await _publish(directory, graph)

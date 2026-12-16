@@ -82,15 +82,13 @@ def test_exports_only_sorted_ids_and_weighted_pairs(db, projection):
 
 
 @pytest.mark.parametrize("stream", ["wcc", "leiden", "betweenness"])
-@pytest.mark.parametrize("problem", ["duplicate", "missing", "unexpected"])
-def test_reject_incomplete_streams_and_clean_up(db, projection, stream, problem):
-    rows = db.replies[f"CALL gds.{stream}"]
-    if problem == "duplicate":
-        rows.append(rows[0])
-    elif problem == "missing":
-        rows.pop()
-    else:
-        rows[0]["id"] = "foreign"
+@pytest.mark.parametrize("mutate", [
+    pytest.param(lambda rows: rows.append(rows[0]), id="duplicate"),
+    pytest.param(lambda rows: rows.pop(), id="missing"),
+    pytest.param(lambda rows: rows[0].update(id="foreign"), id="foreign"),
+])
+def test_reject_incomplete_streams_and_clean_up(db, projection, stream, mutate):
+    mutate(db.replies[f"CALL gds.{stream}"])
     with pytest.raises(ValueError, match="show ID"):
         gds.analyze(projection)
     db.replies["CALL gds.graph.drop"].consume.assert_called_once()

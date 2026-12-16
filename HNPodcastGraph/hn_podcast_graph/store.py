@@ -15,8 +15,8 @@ from neo4j_graphrag.components.types import (
 from pydantic import validate_call
 
 from .contracts import (
-    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSRun, Hypothesis, Item, Mention,
-    Resolution, RunProvenance, stable_id, validate_extractions,
+    EDGE_PROPERTIES, NODE_PROPERTIES, PATTERNS, Capture, Extraction, GDSResult, GDSRun, Hypothesis,
+    Item, Mention, Resolution, RunProvenance, stable_id, validate_extractions,
 )
 from .measures import Measures
 
@@ -27,6 +27,23 @@ def _json(value) -> str:
 
 def _edge(start, kind, end, **properties) -> Neo4jRelationship:
     return Neo4jRelationship(start_node_id=start, type=kind, end_node_id=end, properties=properties)
+
+
+def _capture_node(graph: Neo4jGraph) -> Neo4jNode:
+    root, = (n for n in graph.nodes if n.label == "Capture")
+    return root
+
+
+def evidence_manifest(graph: Neo4jGraph) -> dict:
+    """Serialize the frozen evidence fields independently of any later GDS analysis."""
+    props = _capture_node(graph).properties
+    fields = (
+        "source", "root_id", "started_at", "ended_at", "normalization", "start_descendants",
+        "end_descendants", "end_kids_json", "run_id", "model", "prompt_digest", "schema_digest",
+        "correction_digest", "baseline_digest", "revision_digest", "counts_json", "cost_json",
+        "budget_json", "dependencies_json", "evidence_digest",
+    )
+    return {key: props[key] for key in fields if key in props}
 
 
 def build_graph(
@@ -226,15 +243,10 @@ class RelateWriter(KGWriter):
 
 def add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None:
     """Attach the same derived records during writing and independent read-back."""
-    projection = headline.projection
-    gds_run.validate_against(projection)
+    gds_run.validate_against(headline.projection)
     supporters = headline.supporters
-    links = {(r.left, r.right): r for r in headline.links}
-    if (supporters.keys() != set(projection.show_ids) or len(links) != len(headline.links)
-            or links.keys() != {(p.left, p.right) for p in projection.pairs}):
-        raise ValueError("Support coverage differs from the projection")
     shows = {n.id: n for n in graph.nodes if n.label == "Show"}
-    capture, = (n for n in graph.nodes if n.label == "Capture")
+    capture = _capture_node(graph)
     if "projection_digest" in capture.properties:
         raise ValueError("Start from fresh evidence for a new analysis")
     capture.properties.update(
@@ -247,15 +259,25 @@ def add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None
         shows[row.show_id].properties.update(
             supporters=supporters[row.show_id], **row.model_dump(exclude={"show_id"}),
         )
-    for pair in projection.pairs:
-        a, b = pair.left, pair.right
-        link = links[a, b]
-        if link.weight != pair.weight or link.weight > min(supporters[a], supporters[b]):
-            raise ValueError("Pair weight differs from projection or exceeds show support")
+    for link in headline.links:
+        if link.weight > min(supporters[link.left], supporters[link.right]):
+            raise ValueError("Pair weight exceeds show support")
         graph.relationships.append(_edge(
-            a, "CO_RECOMMENDED", b, weight=link.weight, jaccard=link.jaccard,
+            link.left, "CO_RECOMMENDED", link.right, weight=link.weight, jaccard=link.jaccard,
             support_json=_json([row.model_dump(mode="json") for row in link.support]),
         ))
+
+
+def read_metrics(graph: Neo4jGraph) -> GDSRun:
+    props = _capture_node(graph).properties
+    rows = []
+    for node in sorted(graph.nodes, key=lambda n: n.id):
+        if node.label == "Show" and "supporters" in node.properties:
+            rows.append(GDSResult(show_id=node.id, component=node.properties["component"],
+                                  community=node.properties["community"],
+                                  betweenness=node.properties["betweenness"]))
+    return GDSRun(projection_digest=props["projection_digest"], neo4j_version=props["neo4j_version"],
+                  gds_version=props["gds_version"], settings=json.loads(props["settings_json"]), rows=rows)
 
 
 def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, RunProvenance]:
@@ -318,7 +340,7 @@ def evidence(graph: Neo4jGraph) -> tuple[Capture, list[Extraction], Resolution, 
             targets.append(dict(id=node.id, kind=node.label.lower(), name=props["name"],
                                 show_id=parents.get(node.id), checks=sorted(checks, key=lambda c: c["url"])))
 
-    root, = (n for n in graph.nodes if n.label == "Capture")
+    root = _capture_node(graph)
     props = root.properties
     capture = {"start_descendants": None, "end_descendants": None, **fields(props, Capture),
                "digest": root.id, "items": items, "end_kids": json.loads(props["end_kids_json"])}

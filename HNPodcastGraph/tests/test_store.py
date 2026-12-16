@@ -11,7 +11,9 @@ from hn_podcast_graph.contracts import (
     Capture, Correction, Extraction, GDSResult, GDSRun, Resolution, RunProvenance, stable_id,
 )
 from hn_podcast_graph.measures import measure
-from hn_podcast_graph.store import RelateWriter, build_graph, query, read_graph
+from hn_podcast_graph.store import (
+    RelateWriter, build_graph, evidence_manifest, query, read_graph, read_metrics,
+)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -177,10 +179,16 @@ async def test_reject_invalid_graph_before_writing(tmp_path, inputs):
     assert not path.exists()
 
 
-async def test_analysis_by_id_with_isolate(tmp_path, inputs):
+@pytest.mark.parametrize("reviewed", [False, True])
+async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
+    if reviewed:
+        inputs[3].baseline_digest = "d" * 64
+        inputs[3].revision_digest = "e" * 64
+    graph = build_graph(*inputs)
+    original, = (n.properties for n in graph.nodes if n.label == "Capture")
     path = tmp_path / "stage.rl"
     writer = RelateWriter(path)
-    await writer.run(build_graph(*inputs))
+    await writer.run(graph)
     headline = measure(*inputs[:3])
     projection = headline.projection
     a, b, c = projection.show_ids
@@ -194,7 +202,18 @@ async def test_analysis_by_id_with_isolate(tmp_path, inputs):
     with pytest.raises(ValueError, match="missing"):
         writer.write_analysis(headline, run)
     run.rows.append(missing)
+    headline.links.append(headline.links[0])
+    with pytest.raises(ValueError, match="duplicate"):
+        writer.write_analysis(headline, run)
+    headline.links.pop()
+    headline.supporters[a] = 1
+    with pytest.raises(ValueError, match="exceeds show support"):
+        writer.write_analysis(headline, run)
+    headline.supporters[a] = supporters[a]
     writer.write_analysis(headline, run)
+    reopened = read_graph(path)
+    assert evidence_manifest(reopened) == original
+    assert read_metrics(reopened) == run.model_copy(update={"rows": list(reversed(run.rows))})
     assert query(path, """
         MATCH (x:Show)-[r:CO_RECOMMENDED]->(y:Show)
         RETURN x.id AS a, y.id AS b, r.weight AS w, r.jaccard AS j, r.support_json AS posts
