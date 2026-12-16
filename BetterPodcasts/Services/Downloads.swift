@@ -59,13 +59,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private(set) var manifest: [String: DownloadManifest] = [:]
     private var readyByShow: [String: [String: VerifiedAudio]] = [:]
     @ObservationIgnored private var store: LibraryStore?
-    @ObservationIgnored private(set) var records = ListeningRecords()
-    @ObservationIgnored private var deferredCompletions: [(episode: Episode, taskID: Int, url: URL)] = []
+    @ObservationIgnored private var records = ListeningRecords()
+    @ObservationIgnored private var deferredCompletions: [TransferCompletion] = []
+    @ObservationIgnored private var finishAfterRestore = false
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var enabled = false
     private var allowed: Bool { enabled && services.policy.allowsNetwork }
-    @ObservationIgnored var onChange: ((Episode, Bool) -> Void)?
+    @ObservationIgnored private var onChange: ((Episode, Bool) -> Void)?
     @ObservationIgnored var onStoragePressure: (() async -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
 
@@ -101,6 +102,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func waitForIdle() async { await work?.value }
 
+    // Take the launch snapshot and subscribe to subsequent download changes
+    // in the same main-actor turn. The app owns listening edits after launch.
+    @discardableResult
+    func connect(_ handler: @escaping (Episode, Bool) -> Void) -> ListeningRecords {
+        onChange = handler
+        return records
+    }
+
     private func tasks() async -> [any DownloadTask] {
         #if DEBUG
         if let fixtures = services.fixtures { return fixtures.transfers }
@@ -135,11 +144,15 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         // A transfer can finish before the first manifest or between retries.
         // Use the fresh task IDs to adopt matching files and retire stale ones.
         while let next = deferredCompletions.first {
-            try await complete(next.episode, taskID: next.taskID, result: .success(next.url))
+            try await complete(next)
             deferredCompletions.removeFirst()
         }
         try await reconcile(tasks: tasks())
         if library.storedTrips != nil { await reconcileTripPins(library) }
+        if finishAfterRestore {
+            finishAfterRestore = false
+            DownloadAppDelegate.finishEvents()
+        }
     }
 
     func setTransfersAllowed(_ permitted: Bool) {
@@ -494,32 +507,39 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return try? JSONDecoder().decode(Episode.self, from: Data(json.utf8))
     }
 
+    private struct TransferCompletion {
+        let episode: Episode
+        let taskID: Int
+        let result: Result<URL, Error>
+    }
+
     private func enqueueDelegateEvent(ifUnavailable: @escaping @MainActor () -> Void = {},
-                                      completion: @escaping @MainActor () -> Void = {},
                                       _ action: @escaping @MainActor () async throws -> Void) {
         enqueue { [self] in
-            defer { completion() }
             guard store != nil else { return ifUnavailable() }
             try await action()
         }
     }
 
     func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
-        enqueueDelegateEvent(ifUnavailable: { [self] in
-            if case .success(let url) = result { deferredCompletions.append((episode, taskID, url)) }
-        }) { [self] in
-            try await complete(episode, taskID: taskID, result: result)
+        let event = TransferCompletion(episode: episode, taskID: taskID, result: result)
+        enqueueDelegateEvent(ifUnavailable: { self.deferredCompletions.append(event) }) {
+            try await self.complete(event)
         }
     }
 
-    private func complete(_ episode: Episode, taskID: Int, result: Result<URL, Error>) async throws {
-        let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: taskID)
-        guard item.taskID == taskID else {
-            if case .success(let url) = result { try await files.remove(url) }
+    private func complete(_ event: TransferCompletion) async throws {
+        let episode = event.episode
+        let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: event.taskID)
+        guard item.taskID == event.taskID else {
+            if case .success(let url) = event.result {
+                do { try await files.remove(url) }
+                catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
+            }
             return
         }
         active[episode.id] = nil
-        switch result {
+        switch event.result {
         case .success(let url): try await verify([url], for: episode, item: item)
         case .failure(let error): try await fail(episode, item: item, error: error)
         }
@@ -566,7 +586,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         DispatchQueue.main.async {
-            self.enqueueDelegateEvent(completion: DownloadAppDelegate.finishEvents) {
+            self.enqueueDelegateEvent(ifUnavailable: { self.finishAfterRestore = true }) {
+                defer { DownloadAppDelegate.finishEvents() }
                 try await self.reconcile(tasks: self.tasks())
             }
         }

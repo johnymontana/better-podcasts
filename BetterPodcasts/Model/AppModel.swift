@@ -152,7 +152,12 @@ final class AppModel {
             await finishTransition()
             // Offline suspension can drain more completions. Install the latest
             // records and connect the change handler without another suspension.
-            state.records = downloads.records
+            state.records = downloads.connect { [weak self] episode, saved in
+                guard let self else { return }
+                library.remember(episode)
+                library.records[episode.id]?.downloaded = saved
+                syncArtwork()
+            }
             // Publish repositories only after the last throwing restore step.
             transcripts = text
             selectableTopics = topics
@@ -386,12 +391,6 @@ final class AppModel {
             guard let self, let episode = player.episode else { return }
             failedStart = PlaybackRequest(episode: episode, remaining: nil)
             playbackError = message
-        }
-        downloads.onChange = { [weak self] episode, saved in
-            guard let self else { return }
-            library.remember(episode)
-            library.records[episode.id]?.downloaded = saved
-            syncArtwork()
         }
         player.onProgress = { [weak self] episode, position, duration in
             guard let self, library.currentID == episode.id, player.episode?.id == episode.id else { return }

@@ -8,14 +8,14 @@ actor LibrarySchema {
     static let shared = LibrarySchema()
     struct NewerLibrary: Error {}
 
-    static let migrator: Migrator = {
+    private static let migrator: Migrator = {
         var migrations = Migrator()
         migrations.register(version: 1, [])
         migrations.register(version: 2, [])
         return migrations
     }()
 
-    static func checkedVersion(of db: Database) throws -> Int {
+    private static func checkedVersion(of db: Database) throws -> Int {
         let version = try migrator.currentVersion(db.connect())
         guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
         guard version <= migrator.latestVersion else { throw NewerLibrary() }
@@ -103,9 +103,21 @@ actor LibrarySchema {
     // and taking the writer lease. Never open an unverified source writable:
     // even releasing a writable handle can trigger an automatic checkpoint.
     func open(at url: URL, embeddings: Bool,
-              beforePublication: @Sendable () throws -> Void = {}) throws -> Database {
+              beforePublication: @Sendable () throws -> Void = {}) async throws -> Database {
         try prepare(at: url, embeddings: embeddings, beforePublication: beforePublication)
-        return try Database(url: url)
+        let db = try Database(url: url)
+        if try Self.checkedVersion(of: db) == 0 {
+            // Committed batches are skipped if launch stops before version publication.
+            while true {
+                let batch = try await db.write("""
+                    MATCH (e:Episode) WHERE e.interacted IS NULL
+                    WITH e LIMIT 256 SET e.interacted = true RETURN e.id
+                    """)
+                if batch.isEmpty { break }
+            }
+        }
+        try await Self.migrator.migrate(db)
+        return db
     }
 
     private func prepare(at url: URL, embeddings: Bool, beforePublication: () throws -> Void) throws {

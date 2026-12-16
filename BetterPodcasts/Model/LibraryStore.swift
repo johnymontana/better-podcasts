@@ -40,19 +40,6 @@ struct LibraryStore: Sendable {
                      embeddings: Bool = false) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
         let db = try await LibrarySchema.shared.open(at: url, embeddings: embeddings)
-        let version = try LibrarySchema.checkedVersion(of: db)
-        if version == 0 {
-            // No imports or edits can run until open returns. Committed batches
-            // are skipped on retry if the app stops before publishing the version.
-            while true {
-                let batch = try await db.write("""
-                    MATCH (e:Episode) WHERE e.interacted IS NULL
-                    WITH e LIMIT 256 SET e.interacted = true RETURN e.id
-                    """)
-                if batch.isEmpty { break }
-            }
-        }
-        try await LibrarySchema.migrator.migrate(db)
         return LibraryStore(db: db, taxonomy: taxonomy, supportsEmbeddings: embeddings)
     }
 

@@ -72,21 +72,58 @@ final class DownloadManifestTests: XCTestCase {
         try await store.saveDownload(pending, for: episode)
         let (_, library) = try await store.load(catalog: catalog)
         let files = AudioFiles(directory: services.downloadsDirectory)
+        let inaccessible = services.downloadsDirectory.appending(component: ".clip.5.m4a")
+        try FileManager.default.createDirectory(at: inaccessible, withIntermediateDirectories: false)
         let obsolete = try await files.stageFixture(clip, episode: episode, taskID: 6)
         let staged = try await files.stageFixture(clip, episode: episode, taskID: 7)
         // The stale manifest would discard task 7's file. Only Retry knows its pins.
-        downloads.onError = { XCTFail($0) }
+        var warnings: [String] = []
+        downloads.onError = { warnings.append($0) }
+        downloads.received(episode, taskID: 5, result: .success(inaccessible))
         downloads.received(episode, taskID: 6, result: .success(obsolete))
         downloads.received(episode, taskID: 7, result: .success(staged))
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        var completions = 0
+        let delegate = DownloadAppDelegate()
+        delegate.application(UIApplication.shared, handleEventsForBackgroundURLSession: AppServices.current.sessionID) {
+            completions += 1
+            XCTAssertNotNil(downloads.localURL(for: self.episode))
+        }
+        downloads.urlSessionDidFinishEvents(forBackgroundURLSession: session)
+        await Task.yield()
+        await downloads.waitForIdle()
+        XCTAssertEqual(completions, 0)
         try await downloads.restore(store: store, library: library)
         await downloads.waitForIdle()
+        XCTAssertEqual(completions, 1)
+        XCTAssertEqual(warnings.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inaccessible.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
         let persisted = try await store.downloadManifest()
-        XCTAssertEqual(downloads.records[episode.id]?.downloaded, true)
+        let restored = downloads.connect { _, _ in }
+        XCTAssertEqual(restored[episode.id]?.downloaded, true)
         XCTAssertNotNil(downloads.localURL(for: episode))
         XCTAssertEqual(persisted[episode.id]?.state, .ready)
         XCTAssertEqual(persisted[episode.id]?.pins, pending.pins)
         XCTAssertEqual(downloads.manifest, persisted)
+    }
+
+    func testDeferredOutOfSpacePreservesActionableRetry() async throws {
+        let services = try sandbox()
+        let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+        _ = try await store.load(catalog: catalog)
+        try await store.saveDownload(.init(state: .pending, taskID: 7), for: episode)
+        let (_, library) = try await store.load(catalog: catalog)
+        let downloads = Downloads(services: services)
+        var pressure = 0
+        downloads.onStoragePressure = { pressure += 1 }
+        downloads.received(episode, taskID: 7, result: .failure(POSIXError(.ENOSPC)))
+        try await downloads.restore(store: store, library: library)
+        let manifest = try await store.downloadManifest()
+        XCTAssertEqual(pressure, 1)
+        XCTAssertEqual(manifest[episode.id]?.state, .failed)
+        XCTAssertEqual(manifest[episode.id]?.retry, "Free some storage, then tap Download to try again.")
     }
 
     func testOfflineLaunchAdoptsCompletionsBeforeAndDuringRestore() async throws {
@@ -106,7 +143,7 @@ final class DownloadManifestTests: XCTestCase {
         let second = clipEpisode("later")
         let early = try await files.stageFixture(clip, episode: first, taskID: 8)
         let late = try await files.stageFixture(clip, episode: second, taskID: 9)
-        app.downloads.onChange = { [weak app] changed, ready in
+        app.downloads.connect { [weak app] changed, ready in
             if changed.id == first.id, ready {
                 app?.downloads.received(second, taskID: 9, result: .success(late))
             }
@@ -166,7 +203,7 @@ final class DownloadManifestTests: XCTestCase {
             let (store, downloads) = try await openDownloads(services, catalog: catalog)
             downloads.setTransfersAllowed(true)
             var transfers = 0
-            downloads.onChange = { _, ready in if !ready { transfers += 1 } }
+            downloads.connect { _, ready in if !ready { transfers += 1 } }
             downloads.start(episode, pin: .playlist("queue"))
             downloads.start(episode, pin: .playlist("weekend"))
             downloads.start(episode)
