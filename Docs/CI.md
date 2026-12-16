@@ -9,9 +9,10 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
 | Projects and ADRs | XcodeGen regeneration of both projects, [offline starter verification](../StarterCatalog/README.md#offline-verification) and validation of the [decision graph](adr-vault.md). |
 
-The [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
-took 72 minutes 54 seconds. Allow 100 minutes for the test step to accommodate
-runner variation and 110 minutes for the job to leave time for failure reports.
+An earlier [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
+took 72 minutes 54 seconds. A later [isolated player run](https://github.com/johnymontana/better-podcasts/actions/runs/49689790454/job/153060258480)
+hit the 100-minute test timeout. The test step now gets 140 minutes within a
+150-minute job, leaving 10 minutes for setup and failure reports.
 The design suite gets 25 minutes within a 30-minute job. Individual test limits
 are unchanged.
 
