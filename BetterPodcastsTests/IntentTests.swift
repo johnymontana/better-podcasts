@@ -167,10 +167,10 @@ final class IntentTests: XCTestCase {
             changed.showID = "394775318"
             let empty = try await app.previewMix(app.mixRequest(minutes: minutes, query: changed))
             XCTAssertTrue(empty.mix.items.isEmpty)
-            XCTAssertFalse(app.confirmMix(empty, into: .queue))
+            XCTAssertEqual(app.confirmMix(empty, into: .queue), .changed)
             XCTAssertEqual(app.library.queue.episodeIDs, order)
             XCTAssertTrue(app.library.playlists.isEmpty)
-            XCTAssertTrue(app.confirmMix(preview, into: .playlist("Flight")))
+            XCTAssertEqual(app.confirmMix(preview, into: .playlist("Flight")), .saved)
             await app.checkpoint()
         }
         let reopened = AppModel(services: services)

@@ -69,6 +69,7 @@ struct MixPreview {
     }
 
     enum Destination { case playlist(String), queue }
+    enum Confirmation: Equatable { case saved, changed, wouldRemoveDownload(String) }
     enum EmptyReason { case noDownloads, finished, filtered, tooLong, unknown, excluded }
 
     let request: Request
@@ -115,25 +116,44 @@ extension AppModel {
         return .filtered
     }
 
+    // Project the actual trip edit, including any paused current episode.
+    // A shared pin may still be waiting for download reconciliation.
+    private func downloadAtRisk(replacingQueueWith ids: [String]) -> Episode? {
+        guard let plan = library.trip(.playlist(library.queue.id)) else { return nil }
+        var proposed = library
+        proposed.queue.episodeIDs = ids
+        proposed.pruneTrips()
+        let surviving = proposed.tripPins
+        let protected = plan.pinnedIDs
+        for id in library.queue.episodeIDs where protected.contains(id) && surviving[id] == nil {
+            guard let item = downloads.manifest[id], item.audio != nil, !item.pins.contains(.manual) else { continue }
+            return library.records[id]?.episode
+        }
+        return nil
+    }
+
     // Compare with the snapshot captured when the listener opened the prompt.
     // Recheck stamps at the point of use, with no suspension before the edit.
     func confirmMix(_ preview: MixPreview, into destination: MixPreview.Destination,
-                    excluding excluded: Set<String> = []) -> Bool {
+                    excluding excluded: Set<String> = []) -> MixPreview.Confirmation {
         let request = preview.request
         let items = preview.mix.items
         guard !items.isEmpty, !saveFailed, pendingStart == nil,
               request == mixRequest(minutes: request.minutes, query: request.query, excluding: excluded),
               items.allSatisfy({ library.records[$0.id] != nil && downloads.verifiedMedia(for: $0.episode) != nil })
-        else { return false }
+        else { return .changed }
         let ids = items.map(\.id)
         switch destination {
         case .playlist(let name):
             let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { return false }
+            guard !title.isEmpty else { return .changed }
             library.playlists.append(Playlist(id: UUID().uuidString, name: title, episodeIDs: ids))
         case .queue:
+            if let episode = downloadAtRisk(replacingQueueWith: ids) {
+                return .wouldRemoveDownload(episode.title)
+            }
             library.queue.episodeIDs = ids
         }
-        return true
+        return .saved
     }
 }

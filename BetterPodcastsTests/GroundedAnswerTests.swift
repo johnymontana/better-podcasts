@@ -66,6 +66,55 @@ final class GroundedAnswerTests: XCTestCase {
         XCTAssertEqual(excerpts.map(\.text), ["An eligible reply."])
     }
 
+    func testShowQuestionUsesOnlyCurrentDiscussionEvenWithMatchingNotesAndTranscript() async throws {
+        var services = offlineServices()
+        services.reviewedDiscussion = true
+        services.localModel = probe
+        services.fixtures = FixtureServices(transcript: .acquired)
+        let (app, ocean) = try await openPassageLibrary(services)
+        try await app.saveTranscript(ocean, language: "en")
+        let show = try XCTUnwrap(app.shows["1050462261"])
+        let catalog = try XCTUnwrap(app.episodes)
+        let episode = try XCTUnwrap(BaselineFixture.seed().episodes.first { $0.showID == show.id })
+        _ = try await catalog.publish([episode], for: show, status: catalog.feedStatus(show))
+        let search = try XCTUnwrap(app.search)
+        let page = try await search.search(show.title)
+        let query = SearchRepository.Query(term: show.title)
+        let passages = try await search.passages(query, library: app.library, downloads: app.downloads)
+        let ordinary = await app.answerSources(page: page, passages: passages, term: show.title)
+        XCTAssertTrue(ordinary.contains { $0.text == episode.summary })
+        XCTAssertTrue(ordinary.contains { $0.text.contains("Acquired is on the ferry playlist") })
+        let question = LocalAnswers.question(for: show)
+        func recommendations() async -> [AnswerSource] {
+            await app.answerSources(page: page, passages: passages, term: show.title, recommendationFor: show.id)
+        }
+
+        let missing = await recommendations()
+        XCTAssertTrue(missing.isEmpty)
+        app.answers.setEnabled(true)
+        app.answers.ask(question, sources: ordinary, summaryFor: show) { _ in true }
+        XCTAssertEqual(app.answers.state, .idle)
+        XCTAssertEqual(probe.calls, 0)
+
+        let discussion = try XCTUnwrap(app.discussion)
+        services.reviewedDiscussion = false
+        try await discussion.importSeed(DiscussionRepository.Seed.bundled(services: services))
+        let posts = await recommendations()
+        let first = try XCTUnwrap(posts.first)
+        XCTAssertTrue(posts.allSatisfy { $0.post?.show == show.id && $0.post?.revision == app.discussionRevision })
+        XCTAssertEqual(probe.calls, 0)
+        app.answers.ask(question, sources: posts, summaryFor: show) { await app.isCurrent($0, query: query) }
+        try await waitUntil { app.answers.state != .working }
+        XCTAssertEqual(probe.calls, 1)
+        XCTAssertEqual(app.answers.state, .excerpt(first))
+        services.reviewedDiscussion = true
+        try await discussion.importSeed(DiscussionRepository.Seed.bundled(services: services))
+        let withdrawn = await recommendations()
+        XCTAssertTrue(withdrawn.isEmpty)
+        let valid = await app.isCurrent(first, query: query)
+        XCTAssertFalse(valid)
+    }
+
     func testContradictionsInjectionAndFalseClaimsKeepOriginalThread() async throws {
         var services = offlineServices()
         services.policy.setOffline(true)

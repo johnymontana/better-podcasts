@@ -123,7 +123,7 @@ final class MixBuilderTests: XCTestCase {
         }
         let excluded = try await preview(excluding: ["a", "b"])
         XCTAssertEqual(excluded.emptyReason, .excluded)
-        XCTAssertFalse(app.confirmMix(excluded, into: .queue))
+        XCTAssertEqual(app.confirmMix(excluded, into: .queue), .changed)
         app.library.rate = 0.25
         let long = try await preview()
         XCTAssertEqual(long.emptyReason, .tooLong)
@@ -152,6 +152,145 @@ final class MixBuilderTests: XCTestCase {
         XCTAssertEqual(services.fixtures?.dispatched, dispatched)
     }
 
+    private func prepareQueue(_ app: AppModel, episodes: [Episode]) async {
+        for episode in episodes { app.enqueue(episode, next: false) }
+        await app.prepareTrip(.playlist(app.library.queue.id), episodes: episodes)
+        await app.checkpoint()
+        for episode in episodes { XCTAssertNotNil(app.downloads.localURL(for: episode)) }
+    }
+
+    func testEditedMixCannotReleaseTheOnlyCopyAcrossOfflineRelaunch() async throws {
+        let services = offlineServices()
+        let episodes = try BaselineFixture.seed().episodes.filter { $0.showID == "1050462261" }
+        let removed = try XCTUnwrap(episodes.first)
+        let excluded: Set<String> = [removed.id]
+        let path: URL
+        do {
+            let app = AppModel(services: services)
+            await app.load()
+            await prepareQueue(app, episodes: episodes)
+            for episode in episodes {
+                XCTAssertEqual(app.downloads.manifest[episode.id]?.pins, [.playlist(app.library.queue.id)])
+            }
+            path = try XCTUnwrap(app.downloads.localURL(for: removed))
+            app.library.records[removed.id]?.position = 8.25
+            app.setOffline(true)
+            try await waitUntilOffline(app)
+            let original = app.library
+            let edited = try await app.previewMix(app.mixRequest(minutes: 90, query: .init(), excluding: excluded))
+            XCTAssertEqual(edited.mix.items.count, 2)
+            XCTAssertEqual(app.confirmMix(edited, into: .queue, excluding: excluded), .wouldRemoveDownload(removed.title))
+            await app.checkpoint()
+            XCTAssertEqual(app.library, original)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+            let undo = try await app.previewMix(app.mixRequest(minutes: 90, query: .init()))
+            XCTAssertEqual(Set(undo.mix.items.map(\.id)), Set(episodes.map(\.id)))
+            XCTAssertEqual(app.library, original)
+            XCTAssertEqual(app.confirmMix(edited, into: .playlist("Short trip"), excluding: excluded), .saved)
+            await app.checkpoint()
+            XCTAssertEqual(app.library.queue, original.queue)
+            XCTAssertEqual(app.library.trips, original.trips)
+        }
+
+        var strict = services
+        strict.fixtures = FixtureServices(forbidRequests: true)
+        let reopened = AppModel(services: strict)
+        await reopened.load()
+        XCTAssertNil(reopened.startupError)
+        XCTAssertFalse(reopened.policy.allowsNetwork)
+        XCTAssertEqual(reopened.library.queue.episodeIDs, episodes.map(\.id))
+        XCTAssertEqual(reopened.library.playlists.first?.episodeIDs.count, 2)
+        XCTAssertEqual(reopened.library.records[removed.id]?.position, 8.25)
+        XCTAssertEqual(reopened.downloads.manifest[removed.id]?.pins, [.playlist(reopened.library.queue.id)])
+        XCTAssertEqual(reopened.downloads.localURL(for: removed), path)
+        XCTAssertTrue(reopened.play(removed, localOnly: true))
+        try await waitForPlayback(reopened.player)
+        reopened.player.pause()
+        XCTAssertEqual(reopened.player.episode?.id, removed.id)
+        XCTAssertGreaterThanOrEqual(reopened.player.position, 8)
+        XCTAssertEqual(strict.fixtures?.dispatched, [:])
+        await reopened.checkpoint()
+    }
+
+    func testTimeLimitProtectsOmittedDownloadAndReplacementKeepsPausedCurrent() async throws {
+        let app = AppModel(services: offlineServices())
+        await app.load()
+        let episodes = try BaselineFixture.seed().episodes.filter { $0.showID == "1050462261" }
+        await prepareQueue(app, episodes: episodes)
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        let short = try await app.previewMix(app.mixRequest(minutes: 1, query: .init()))
+        let kept = short.mix.items.map(\.id)
+        XCTAssertEqual(kept.count, 2)
+        let omitted = try XCTUnwrap(episodes.first { !kept.contains($0.id) })
+        XCTAssertEqual(app.confirmMix(short, into: .queue), .wouldRemoveDownload(omitted.title))
+        XCTAssertEqual(app.library.queue.episodeIDs, episodes.map(\.id))
+
+        XCTAssertTrue(app.play(omitted, localOnly: true))
+        try await waitForPlayback(app.player)
+        app.player.seek(to: 9)
+        app.player.pause()
+        await app.checkpoint()
+        let excluded: Set<String> = [omitted.id]
+        let preview = try await app.previewMix(app.mixRequest(minutes: 1, query: .init(), excluding: excluded))
+        XCTAssertEqual(app.confirmMix(preview, into: .queue, excluding: excluded), .saved)
+        await app.checkpoint()
+        XCTAssertEqual(app.library.queue.episodeIDs, kept)
+        XCTAssertEqual(app.player.episode?.id, omitted.id)
+        XCTAssertEqual(app.player.position, 9)
+        XCTAssertEqual(app.downloads.manifest[omitted.id]?.pins, [.playlist(app.library.queue.id)])
+        XCTAssertNotNil(app.downloads.localURL(for: omitted))
+    }
+
+    func testReplacementRetainsManualAndSharedFilesAndResumePositions() async throws {
+        let services = offlineServices()
+        let episodes = try BaselineFixture.seed().episodes.filter { $0.showID == "1050462261" }
+        XCTAssertEqual(episodes.count, 3)
+        let manual = episodes[0], shared = episodes[1], kept = episodes[2]
+        let playlist: DownloadManifest.Pin
+        do {
+            let app = AppModel(services: services)
+            await app.load()
+            app.download(manual)
+            await app.downloads.waitForIdle()
+            await prepareQueue(app, episodes: episodes)
+            app.createPlaylist("Travel", episode: shared)
+            playlist = .playlist(try XCTUnwrap(app.library.playlists.first?.id))
+            await app.prepareTrip(playlist, episodes: [shared])
+            let queue = DownloadManifest.Pin.playlist(app.library.queue.id)
+            XCTAssertEqual(app.downloads.manifest[manual.id]?.pins, [queue, .manual])
+            XCTAssertEqual(app.downloads.manifest[shared.id]?.pins, [queue, playlist])
+            app.library.records[shared.id]?.position = 5.5
+            app.setOffline(true)
+            try await waitUntilOffline(app)
+            let excluded: Set<String> = [manual.id, shared.id]
+            let edited = try await app.previewMix(app.mixRequest(minutes: 90, query: .init(), excluding: excluded))
+            XCTAssertEqual(app.confirmMix(edited, into: .queue, excluding: excluded), .saved)
+            await app.checkpoint()
+            XCTAssertEqual(app.library.queue.episodeIDs, [kept.id])
+            XCTAssertNil(app.player.episode)
+        }
+        var strict = services
+        strict.fixtures = FixtureServices(forbidRequests: true)
+        let app = AppModel(services: strict)
+        await app.load()
+        XCTAssertFalse(app.policy.allowsNetwork)
+        XCTAssertEqual(app.library.queue.episodeIDs, [kept.id])
+        XCTAssertEqual(app.library.records[shared.id]?.position, 5.5)
+        XCTAssertEqual(app.downloads.manifest[manual.id]?.pins, [.manual])
+        XCTAssertEqual(app.downloads.manifest[shared.id]?.pins, [playlist])
+        XCTAssertEqual(app.downloads.manifest[kept.id]?.pins, [.playlist(app.library.queue.id)])
+        for episode in [shared, manual] {
+            XCTAssertNotNil(app.downloads.localURL(for: episode))
+            XCTAssertTrue(app.play(episode, localOnly: true))
+            try await waitForPlayback(app.player)
+            app.player.pause()
+            XCTAssertEqual(app.player.episode?.id, episode.id)
+        }
+        XCTAssertEqual(strict.fixtures?.dispatched, [:])
+        await app.checkpoint()
+    }
+
     func testReviewChangesRejectBothActionsAndSavingPreservesEveryManualDownload() async throws {
         let services = offlineServices()
         let app = AppModel(services: services)
@@ -173,15 +312,15 @@ final class MixBuilderTests: XCTestCase {
         XCTAssertEqual(before.mix.items.map(\.episode.title), ["Local episode 1", "Local episode 3"])
         let edited = try await app.previewMix(app.mixRequest(minutes: 1, query: query, excluding: excluded))
         XCTAssertEqual(edited.mix.items.map(\.episode.title), ["Local episode 3", "Local episode 2"])
-        XCTAssertFalse(app.confirmMix(before, into: .queue, excluding: excluded))
-        XCTAssertFalse(app.confirmMix(edited, into: .playlist("Stale"), excluding: []))
+        XCTAssertEqual(app.confirmMix(before, into: .queue, excluding: excluded), .changed)
+        XCTAssertEqual(app.confirmMix(edited, into: .playlist("Stale"), excluding: []), .changed)
         XCTAssertEqual(app.library, original)
-        XCTAssertTrue(app.confirmMix(edited, into: .playlist("Commute"), excluding: excluded))
+        XCTAssertEqual(app.confirmMix(edited, into: .playlist("Commute"), excluding: excluded), .saved)
         XCTAssertEqual(app.library.playlists.first?.episodeIDs, edited.mix.items.map(\.id))
         XCTAssertEqual(app.library.queue, original.queue)
         XCTAssertNil(app.player.episode)
         let nextReview = try await app.previewMix(app.mixRequest(minutes: 1, query: query, excluding: excluded))
-        XCTAssertTrue(app.confirmMix(nextReview, into: .queue, excluding: excluded))
+        XCTAssertEqual(app.confirmMix(nextReview, into: .queue, excluding: excluded), .saved)
         await app.checkpoint()
         XCTAssertEqual(app.library.queue.episodeIDs, edited.mix.items.map(\.id))
         XCTAssertEqual(app.downloads.manifest, manifest)
@@ -207,8 +346,8 @@ final class MixBuilderTests: XCTestCase {
             // Both downloads use the same 30-second AAC despite a stale ten-second listing.
             // The simulator trims about 0.07 seconds of encoder padding per clip.
             XCTAssertEqual(both.mix.seconds, 49.875, accuracy: 0.2)
-            XCTAssertFalse(app.confirmMix(both, into: .playlist("  ")))
-            XCTAssertTrue(app.confirmMix(both, into: .playlist(" Commute ")))
+            XCTAssertEqual(app.confirmMix(both, into: .playlist("  ")), .changed)
+            XCTAssertEqual(app.confirmMix(both, into: .playlist(" Commute ")), .saved)
             XCTAssertEqual(app.library.queue.episodeIDs, ["b", "a"])
             XCTAssertNil(app.player.episode)
             app.library.records["b"]?.finished = true
@@ -218,7 +357,7 @@ final class MixBuilderTests: XCTestCase {
             app.player.setRate(2)
             let replay = try await app.previewMix(app.mixRequest(minutes: 1, query: query))
             XCTAssertEqual(replay.mix.seconds, 49.875 / 2, accuracy: 0.2)
-            XCTAssertTrue(app.confirmMix(replay, into: .queue))
+            XCTAssertEqual(app.confirmMix(replay, into: .queue), .saved)
             XCTAssertNil(app.player.episode)
             await app.checkpoint()
             XCTAssertFalse(app.saveFailed)
@@ -244,8 +383,8 @@ final class MixBuilderTests: XCTestCase {
         }
         func reject(_ stale: MixPreview) {
             let before = app.library
-            XCTAssertFalse(app.confirmMix(stale, into: .queue))
-            XCTAssertFalse(app.confirmMix(stale, into: .playlist("Obsolete")))
+            XCTAssertEqual(app.confirmMix(stale, into: .queue), .changed)
+            XCTAssertEqual(app.confirmMix(stale, into: .playlist("Obsolete")), .changed)
             XCTAssertEqual(app.library, before)
         }
         let speed = try await preview()

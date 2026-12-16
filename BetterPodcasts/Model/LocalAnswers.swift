@@ -61,41 +61,49 @@ final class LocalAnswers {
 
     static func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
 
+    static func isRecommendationQuestion(_ text: String, for show: Podcast) -> Bool {
+        question(for: show).localizedCaseInsensitiveCompare(text) == .orderedSame
+    }
+
     func ask(_ question: String, sources: [AnswerSource], summaryFor show: Podcast? = nil,
              current: @escaping @MainActor (AnswerSource) async -> Bool) {
-        guard SearchIntent.fits(question), !question.isEmpty, !sources.isEmpty else { cancel(); return }
+        let recommendation = show.flatMap { Self.isRecommendationQuestion(question, for: $0) ? $0 : nil }
+        let eligible = recommendation.map { target in sources.filter { $0.post?.show == target.id } } ?? sources
+        guard SearchIntent.fits(question), !question.isEmpty, !eligible.isEmpty else { cancel(); return }
         perform { [summaries] model in
-            let snapshot = sources.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
+            let snapshot = eligible.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
             guard !snapshot.isEmpty else { return .noMatch }
-            if let show, let summaries,
-               Self.question(for: show).localizedCaseInsensitiveCompare(question) == .orderedSame {
-                let posts = snapshot.filter { $0.post?.show == show.id }
-                if !posts.isEmpty {
-                    let version = model.summaryVersion
-                    let key = try SummaryCache.Key(show: show, sources: posts, version: version)
-                    let cached = await summaries.selection(for: key, count: posts.count)
-                    try Task.checkCancellation()
-                    let index: Int?
-                    if let cached { index = cached }
-                    else { index = try await Self.select(Self.question(for: show), from: posts, using: model) }
-                    guard let index else { return .noMatch }
-                    for source in posts {
-                        try Task.checkCancellation()
-                        guard await current(source) else {
-                            await summaries.store(nil, for: key)
-                            return .noMatch
-                        }
-                    }
-                    try Task.checkCancellation()
-                    guard model.summaryVersion == version, model.readiness == .ready else { return .interrupted }
-                    if cached == nil { await summaries.store(index, for: key) }
-                    return .excerpt(posts[index])
-                }
+            if let recommendation, let summaries {
+                return try await Self.selectPost(for: recommendation, from: snapshot, using: model,
+                                                 summaries: summaries, current: current)
             }
             guard let index = try await Self.select(question, from: snapshot, using: model),
                   await current(snapshot[index]) else { return .noMatch }
             return .excerpt(snapshot[index])
         }
+    }
+
+    private static func selectPost(for show: Podcast, from posts: [AnswerSource], using model: any LocalModel,
+                                   summaries: SummaryCache, current: @MainActor (AnswerSource) async -> Bool) async throws -> State {
+        let version = model.summaryVersion
+        let key = try SummaryCache.Key(show: show, sources: posts, version: version)
+        let cached = await summaries.selection(for: key, count: posts.count)
+        try Task.checkCancellation()
+        let index: Int?
+        if let cached { index = cached }
+        else { index = try await Self.select(Self.question(for: show), from: posts, using: model) }
+        guard let index else { return .noMatch }
+        for source in posts {
+            try Task.checkCancellation()
+            guard await current(source) else {
+                await summaries.store(nil, for: key)
+                return .noMatch
+            }
+        }
+        try Task.checkCancellation()
+        guard model.summaryVersion == version, model.readiness == .ready else { return .interrupted }
+        if cached == nil { await summaries.store(index, for: key) }
+        return .excerpt(posts[index])
     }
 
     private static func select(_ question: String, from sources: [AnswerSource],

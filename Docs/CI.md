@@ -340,7 +340,10 @@ Repeat on iPad and with speech and semantic features absent.
    response and no download request. Use **Check again** after setup.
 3. In Search choose **Why do people like Acquired?**. Open **Read discussion**
    before asking. Verify raw sources remain available with the preference
-   off and when a question cannot be answered. While playing a download, ask
+   off and when a question cannot be answered. In the reviewed metadata-only
+   discussion, check that matching notes and saved transcripts stay visible
+   without enabling **Ask on this device**. Repeat online and offline with
+   the model unavailable and ready. While playing a download, ask
    with an eligible model and reviewed text. Navigate by VoiceOver. Check
    that progress, completion and refusal are spoken without moving focus off
    the current control. Check the selected text against its source.

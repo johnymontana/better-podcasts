@@ -48,6 +48,7 @@ struct AppServices: Sendable {
             fixtures = live ? nil : FixtureServices(
                 isBaseline: environment["BP_TEST_MODE"] == "baseline",
                 openFailures: environment["BP_TEST_OPEN"],
+                transcript: environment["BP_TEST_TRANSCRIPT"].flatMap(FixtureServices.TranscriptFixture.init(rawValue:)),
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"

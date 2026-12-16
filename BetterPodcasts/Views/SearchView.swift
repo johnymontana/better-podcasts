@@ -43,7 +43,7 @@ struct SearchView: View {
 
     private var questionShow: Podcast? {
         guard seed == nil, term.hasSuffix("?") else { return nil }
-        return app.catalog.first { LocalAnswers.question(for: $0).localizedCaseInsensitiveCompare(term) == .orderedSame }
+        return app.catalog.first { LocalAnswers.isRecommendationQuestion(term, for: $0) }
     }
 
     var body: some View {
@@ -478,7 +478,8 @@ private struct SearchResults: View {
                 }
             }
             if question != nil {
-                let evidence = await app.answerSources(page: page, passages: passages, term: term)
+                let evidence = await app.answerSources(page: page, passages: passages, term: term,
+                                                       recommendationFor: showQuestionID)
                 try Task.checkCancellation()
                 sources = evidence
             }

@@ -117,9 +117,17 @@ extension AnswerSource {
 
 extension AppModel {
     func answerSources(page: SearchRepository.Page, passages: [SearchRepository.PassageHit],
-                       term: String) async -> [AnswerSource] {
-        await AnswerSource.retrieve(page: page, passages: passages, term: term,
-                                    discussion: discussion, transcripts: transcripts)
+                       term: String, recommendationFor showID: String? = nil) async -> [AnswerSource] {
+        // A recommendation question is about the matched show's discussion.
+        // Episode and transcript hits stay in Search, outside its evidence set.
+        if let showID {
+            guard let show = page.shows.first(where: { $0.id == showID }), let discussion,
+                  let posts = try? await discussion.answerSources(show: showID, post: show.commentID, term: term)
+            else { return [] }
+            return posts.filter { $0.post?.revision == discussionRevision }
+        }
+        return await AnswerSource.retrieve(page: page, passages: passages, term: term,
+                                           discussion: discussion, transcripts: transcripts)
     }
 
     func isCurrent(_ source: AnswerSource, query: SearchRepository.Query) async -> Bool {

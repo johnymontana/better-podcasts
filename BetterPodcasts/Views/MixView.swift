@@ -14,7 +14,8 @@ struct MixView: View {
     @State private var pending: MixPreview?
     @State private var saving = false
     @State private var replacing = false
-    @State private var changed = false
+    @State private var showingIssue = false
+    @State private var protectedTitle: String?
     @State private var failed = false
     @State private var refresh = 0
 
@@ -70,12 +71,16 @@ struct MixView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Replace Up Next", role: .destructive) { confirm(.queue) }
             } message: {
-                Text("This replaces the current queue and releases its pins for removed episodes. Playback won’t start.")
+                Text("This changes the queue without starting playback. If an episode would lose its only download, Up Next will stay unchanged.")
             }
-            .alert("Review your mix again", isPresented: $changed) {
+            .alert(protectedTitle == nil ? "Review your mix again" : "Up Next unchanged", isPresented: $showingIssue) {
                 Button("OK") {}
             } message: {
-                Text("The queue, listening state or available audio changed. Nothing was saved.")
+                if let protectedTitle {
+                    Text("Only Up Next keeps “\(protectedTitle)” downloaded. Add it to a playlist and make that playlist available in Offline before replacing Up Next. You can also save this mix as a playlist.")
+                } else {
+                    Text("The queue, listening state or available audio changed. Nothing was saved.")
+                }
             }
         }
         .foregroundStyle(Color.ink).tint(Color.lagoon)
@@ -223,13 +228,23 @@ struct MixView: View {
 
     private func confirm(_ destination: MixPreview.Destination) {
         let request = currentRequest
-        if let pending, !failed, pending.request == request, pending.mix.items == preview?.mix.items,
-           app.confirmMix(pending, into: destination, excluding: request.excluded) {
-            dismiss()
+        let result: MixPreview.Confirmation
+        if let pending, !failed, pending.request == request, pending.mix.items == preview?.mix.items {
+            result = app.confirmMix(pending, into: destination, excluding: request.excluded)
         } else {
+            result = .changed
+        }
+        switch result {
+        case .saved:
+            dismiss()
+        case .wouldRemoveDownload(let title):
+            protectedTitle = title
+            showingIssue = true
+        case .changed:
+            protectedTitle = nil
             preview = nil
             refresh += 1
-            changed = true
+            showingIssue = true
         }
     }
 }

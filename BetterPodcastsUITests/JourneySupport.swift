@@ -165,11 +165,14 @@ extension XCTestCase {
 
 @MainActor
 extension XCTestCase {
-    func openBaselineCatalog(largeText: Bool, download: String = "normal") -> XCUIApplication {
+    func openBaselineCatalog(largeText: Bool, download: String = "normal",
+                             discussion: String? = nil, model: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
         app.launchEnvironment["BP_TEST_MODE"] = "baseline"
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
+        app.launchEnvironment["BP_TEST_MODEL"] = model
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = download
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"

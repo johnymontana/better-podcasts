@@ -94,6 +94,54 @@ final class MixJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Replace Up Next"].exists)
     }
 
+    private func checkOriginalQueue(in app: XCUIApplication) -> [XCUIElement] {
+        let rows = (1...3).map { app.buttons["Play Local episode \($0)"] }
+        for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 8)) }
+        XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)
+        XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
+        return rows
+    }
+
+    func testEditedMixKeepsQueueOnlyDownloadsOffline() {
+        let app = queueLocalEpisodes(3)
+        app.buttons["Offline"].firstMatch.tap()
+        tap(app.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        waitForOfflineProgress(app, ready: 3, total: 3)
+        toggleOfflineMode(app, on: true)
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Build a mix"], in: app)
+        checkMixDuration(app, minutes: 90)
+        app.staticTexts["Your mix"].swipeUp()
+        let exclude = app.buttons["Exclude Local episode 1 from this mix"]
+        tap(exclude, in: app)
+        let undo = app.buttons["Undo exclusion of Local episode 1"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        tap(app.buttons["Replace Up Next"], in: app)
+        app.alerts["Replace Up Next?"].buttons["Replace Up Next"].tap()
+        let blocked = app.alerts["Up Next unchanged"]
+        XCTAssertTrue(blocked.waitForExistence(timeout: 6))
+        XCTAssertTrue(blocked.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'Local episode 1' AND label CONTAINS 'playlist' AND label CONTAINS 'Offline'"
+        )).firstMatch.exists)
+        capture("Queue-only download protected")
+        blocked.buttons["OK"].tap()
+        // At accessibility sizes the inline actions are below the preview.
+        if !undo.isHittable { app.buttons["Replace Up Next"].swipeDown() }
+        tap(undo, in: app)
+        XCTAssertTrue(exclude.waitForExistence(timeout: 6))
+        app.navigationBars.buttons["Cancel"].tap()
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
+        let rows = checkOriginalQueue(in: app)
+        tap(rows[0], in: app)
+        XCTAssertTrue(app.buttons["Mini player play or pause"].wait(for: \.label, toEqual: "Pause", timeout: 8))
+    }
+
     func testExcludeSaveCancelAndReplaceAfterReopeningOffline() {
         let app = localQueue(downloadAll: true)
         func button(_ prefix: String) -> XCUIElement {
@@ -159,10 +207,7 @@ final class MixJourneyTests: XCTestCase {
         capture("Saved mix after relaunch")
         app.navigationBars.buttons.firstMatch.tap()
         button("Up Next").tap()
-        let rows = (1...3).map { app.buttons["Play Local episode \($0)"] }
-        for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 8)) }
-        XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)
-        XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
+        _ = checkOriginalQueue(in: app)
         XCTAssertEqual(app.buttons.matching(identifier: "Remove download").count, 3)
         app.navigationBars.buttons.firstMatch.tap()
 

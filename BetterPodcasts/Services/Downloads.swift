@@ -314,12 +314,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     private func reconcileTripPins(_ library: Library) async {
-        var requested: [String: Set<DownloadManifest.Pin>] = [:]
-        for trip in library.trips {
-            for id in trip.pinnedIDs {
-                requested[id, default: []].insert(trip.pin)
-            }
-        }
+        let requested = library.tripPins
         for id in Set(manifest.keys).union(requested.keys) {
             guard let episode = library.records[id]?.episode else { continue }
             var item = manifest[id] ?? DownloadManifest(state: .missing, pins: [])

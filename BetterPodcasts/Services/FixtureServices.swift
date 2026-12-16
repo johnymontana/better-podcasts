@@ -10,12 +10,18 @@ final class FixtureServices: Sendable {
         var errorDescription: String? { "Unexpected outbound request from \(rawValue)" }
     }
 
+    enum TranscriptFixture: String, Sendable {
+        case acquired
+        case failOnce = "fail-once"
+    }
+
     enum Response: Sendable {
         case normal, pages, keyword, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     let isBaseline: Bool
     private let openFailures: [Substring]
+    private let transcriptFixture: TranscriptFixture?
     @MainActor private(set) var openAttempts = 0
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
@@ -27,11 +33,12 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, openFailures: String? = nil,
+    init(isBaseline: Bool = false, openFailures: String? = nil, transcript: TranscriptFixture? = nil,
          holdTransfers: Bool = false, failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.isBaseline = isBaseline
+        transcriptFixture = transcript
         self.openFailures = openFailures?.split(separator: ",") ?? []
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
@@ -144,7 +151,7 @@ final class FixtureServices: Sendable {
 
     func transcript(from url: URL) throws -> Data {
         try record(.transcript)
-        if ProcessInfo.processInfo.environment["BP_TEST_TRANSCRIPT"] == "fail-once", dispatched[.transcript] == 1 {
+        if transcriptFixture == .failOnce, dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }
         switch url.absoluteString {
@@ -152,6 +159,9 @@ final class FixtureServices: Sendable {
         case "https://fixtures.invalid/oversize": return Data(repeating: 65, count: Transcript.byteLimit + 1)
         case "https://fixtures.invalid/interrupted": throw URLError(.networkConnectionLost)
         case "https://fixtures.invalid/signals.vtt":
+            if transcriptFixture == .acquired {
+                return Data("WEBVTT\n\n00:04.000 --> 00:06.000\nAcquired is on the ferry playlist.".utf8)
+            }
             return Data("""
                 WEBVTT
 

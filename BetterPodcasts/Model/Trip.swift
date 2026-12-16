@@ -30,6 +30,15 @@ extension Library {
         trips.first { $0.pin == pin }
     }
 
+    // Confirmation and download reconciliation must agree on every surviving owner.
+    var tripPins: [String: Set<DownloadManifest.Pin>] {
+        var pins: [String: Set<DownloadManifest.Pin>] = [:]
+        for trip in trips {
+            for id in trip.pinnedIDs { pins[id, default: []].insert(trip.pin) }
+        }
+        return pins
+    }
+
     // Release removed members in the same transaction as an edit. A queue advance
     // must keep the currently playing file available through pause and relaunch.
     mutating func pruneTrips() {

@@ -207,7 +207,7 @@ final class AnswerFallbackTests: XCTestCase {
     func testReviewedAcquiredQuestionStrictOffline() { checkAcquiredQuestion(offline: true) }
 
     private func checkAcquiredQuestion(offline: Bool) {
-        let app = openDiscover(discussion: "reviewed", model: "missing")
+        let app = openBaselineCatalog(largeText: false, discussion: "reviewed", model: "missing")
         if offline {
             app.buttons["Offline"].firstMatch.tap()
             toggleOfflineMode(app, on: true)
@@ -246,6 +246,12 @@ final class AnswerFallbackTests: XCTestCase {
         app.buttons["Search"].firstMatch.tap()
         tap(app.buttons[question], in: app)
         inspectThread("Model ready. Answers run here only when you ask.")
+        let notes = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Local listing for Acquired'"
+        )).firstMatch
+        for _ in 0..<3 where !notes.exists { app.swipeUp() }
+        XCTAssertTrue(notes.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source.notes.'")).firstMatch.exists)
         app.buttons["On this device"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
         XCTAssertFalse(evidence.exists)
@@ -253,6 +259,26 @@ final class AnswerFallbackTests: XCTestCase {
         tap(app.buttons["Clear filters"], in: app)
         XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, question)
         XCTAssertTrue(evidence.waitForExistence(timeout: 8))
+    }
+
+    func testMatchingSavedTranscriptIsSearchableButCannotAnswerWhyPeopleLikeAcquired() {
+        let app = openDiscover(feed: "transcripts", discussion: "reviewed", model: "extract", transcript: "acquired")
+        openSignalEpisode(app)
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        saveSignalAndRelaunchOffline(app, download: false, largeText: false)
+        app.buttons["Search"].firstMatch.tap()
+        tapSwitch(app.switches["On-device answers"].firstMatch)
+        tap(app.buttons["Why do people like Acquired?"], in: app)
+        let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS 'no comment text to quote'")).firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        let passage = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'passage.' AND label CONTAINS 'Acquired is on the ferry playlist'"
+        )).firstMatch
+        for _ in 0..<3 where !passage.exists { app.swipeUp() }
+        XCTAssertTrue(passage.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source.transcript.'")).firstMatch.exists)
+        capture("Discussion fallback with matching transcript")
     }
 
     func testStrictFlightWithAnswersOffAndMissingAssets() {
