@@ -20,11 +20,15 @@ def response(*mentions, raw=None, report_usage=True):
 def responses(capture, results):
     validate_extractions(capture, results)
     items = {item.hn_id: item for item in capture.items}
+    expected = {result.hn_id: result for result in results}
     replies = []
-    for result in results:
-        if result.status != "ok":
+    for item in capture.items:
+        if item.state != "available":
             continue
-        for offset, window in _windows(items[result.hn_id], items):
+        result = expected[item.hn_id]
+        if result.status == "failed":
+            raise ValueError(f"Failed extraction expectation for HN item {item.hn_id}: {result.error}")
+        for offset, window in _windows(item, items):
             text = window["text"] + window["continuation"]
             references = []
             for mention in result.mentions:

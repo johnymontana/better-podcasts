@@ -251,12 +251,16 @@ async def test_reject_weight_exceeding_show_support(tmp_path, inputs):
         writer.write_analysis(headline, run)
 
 
-@pytest.mark.parametrize("reviewed", [False, True])
-async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
-    if reviewed:
-        inputs[3].baseline_digest = "d" * 64
-        inputs[3].revision_digest = "e" * 64
-    writer, headline, run, original = await stage_analysis(tmp_path, inputs)
+@pytest.mark.parametrize("provenance_updates", [
+    pytest.param({}, id="original"),
+    pytest.param({"baseline_digest": "d" * 64, "revision_digest": "e" * 64}, id="reviewed"),
+])
+async def test_analysis_by_id_with_isolate(tmp_path, inputs, provenance_updates):
+    capture, extractions, resolution, provenance = inputs
+    provenance = provenance.model_copy(update=provenance_updates)
+    writer, headline, run, original = await stage_analysis(
+        tmp_path, (capture, extractions, resolution, provenance)
+    )
     projection = headline.projection
     a, b, c = projection.show_ids
     supporters = {a: 2, b: 2, c: 1}
