@@ -130,3 +130,24 @@ extension EpisodeRepository {
         }
     }
 }
+
+#if DEBUG
+extension EpisodeRepository {
+    func installGuestCredits(_ credit: FeedCredits.Credit, for listings: [(show: Podcast, episode: Episode)]) async throws {
+        try await store.db.write { tx in
+            // A bundled listing can be absent from the published review after a failed import.
+            for (show, item) in listings {
+                guard try !tx.run("""
+                    MATCH (s:Player), (p:Podcast {id: \(show.id)})-[:PUBLISHED]->(e:Episode {id: \(item.id)})
+                    WHERE \(Self.reviewed) RETURN e.id
+                    """).isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            for (show, item) in listings {
+                var update = FeedUpdate(status: .init())
+                try Self.updateCredits(.init(episodes: [item.id: [credit]]), for: show,
+                                       items: [item], update: &update, tx: tx)
+            }
+        }
+    }
+}
+#endif
