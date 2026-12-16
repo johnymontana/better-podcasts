@@ -9,38 +9,43 @@ struct GuestResults<Content: View>: View {
     @Environment(AppModel.self) private var app
     let topicID: String?
     @ViewBuilder let content: (GuestDirectory?) -> Content
-    @State private var directory: GuestDirectory?
-    @State private var failed = false
+    @State private var result: (revision: Revision, directory: GuestDirectory?)?
+    @State private var retry = 0
 
     private struct Revision: Equatable {
         let followed: Set<String>
-        let snapshot: String?
-        let feed: String?
+        let listings: DiscussionRepository.Revision?
         let topic: String?
-        let failed: Bool
+        let retry: Int
+    }
+
+    private var revision: Revision {
+        Revision(followed: app.library.following, listings: app.listingVersion, topic: topicID, retry: retry)
     }
 
     var body: some View {
-        let revision = Revision(followed: app.library.following, snapshot: app.snapshot?.id,
-                                feed: app.feedRevision, topic: topicID, failed: failed)
+        let requested = revision
+        // Hide old rows and their actions immediately, even before the new task starts.
+        let current = result?.revision == requested ? result : nil
         VStack(alignment: .leading, spacing: 16) {
-            if failed {
-                Button("Couldn’t load guest credits. Try again") { failed = false }
-            } else if directory == nil {
+            if current == nil {
                 ProgressView("Checking credits…")
+            } else if current?.directory == nil {
+                Button("Couldn’t load guest credits. Try again") { retry += 1 }
             }
-            content(directory)
+            content(current?.directory)
         }
-        .task(id: revision) {
-            guard !failed else { return }
-            directory = nil
+        .task(id: requested) {
+            let directory: GuestDirectory?
             do {
-                let result = try await app.guestDirectory(topicID: topicID)
-                try Task.checkCancellation()
-                directory = result
+                directory = try await app.guestDirectory(topicID: topicID)
+            } catch is CancellationError {
+                return
             } catch {
-                if !Task.isCancelled { failed = true }
+                directory = nil
             }
+            guard !Task.isCancelled, requested == revision else { return }
+            result = (requested, directory)
         }
     }
 }
@@ -120,6 +125,16 @@ struct GuestsView: View {
     }
 
     @ViewBuilder private func evidence(_ guest: GuestDirectory.Guest) -> some View {
+        #if DEBUG
+        if AppServices.current.isGuestReviewFixture {
+            Button("Withdraw review") {
+                Task {
+                    do { try await app.withdrawGuestFixture(.current) }
+                    catch { app.error = "Couldn’t withdraw the test review." }
+                }
+            }
+        }
+        #endif
         Text("\(guest.shows.count) followed shows").foregroundStyle(Color.mutedInk)
         ForEach(guest.shows, id: \.self) { id in
             if let show = app.shows[id] {

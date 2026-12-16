@@ -268,6 +268,42 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
     }
 
     @MainActor
+    func testDiscussionOnlyWithdrawalDiscardsDelayedGuestDirectory() async throws {
+        let services = episodeFixture("episodes")
+        let app = AppModel(services: services)
+        await app.load()
+        try await app.installGuestFixture(services)
+        let prior = try XCTUnwrap(app.listingVersion)
+        let follows = app.library.following
+        let before = try await app.guestDirectory(topicID: nil)
+        XCTAssertEqual(before.total, 9)
+        XCTAssertEqual(before.credited, 2)
+        XCTAssertEqual(before.guests.first?.shows, ["atlas", "port"])
+        let filtered = try await app.guestDirectory(topicID: "arts")
+        XCTAssertTrue(filtered.guests.isEmpty)
+        do {
+            _ = try await app.readListings { reader in
+                let delayed = try await reader.guestDirectory()
+                let guest = try XCTUnwrap(delayed.guests.first)
+                XCTAssertTrue(guest.appearances.contains { $0.episode.title == "Night crossing" })
+                try await app.withdrawGuestFixture(services)
+                return delayed
+            }
+            XCTFail("A delayed guest directory cannot survive a withdrawn listing")
+        } catch is CancellationError {}
+        let current = try XCTUnwrap(app.listingVersion)
+        XCTAssertEqual(current.starter, prior.starter)
+        XCTAssertEqual(current.feed, prior.feed)
+        XCTAssertNotEqual(current.discussion, prior.discussion)
+        XCTAssertEqual(app.library.following, follows)
+        let after = try await app.guestDirectory(topicID: nil)
+        XCTAssertEqual(after.total, 8)
+        XCTAssertEqual(after.credited, 1)
+        XCTAssertTrue(after.guests.isEmpty)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
+    @MainActor
     func testDiscussionOnlyWithdrawalInvalidatesLocalPagesAndPendingSelections() async throws {
         let services = episodeFixture("episodes")
         let app = AppModel(services: services)
