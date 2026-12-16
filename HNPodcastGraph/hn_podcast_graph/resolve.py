@@ -1,207 +1,29 @@
 """Resolve frozen hypotheses against public podcast metadata. See Resolution.md."""
 
-import gzip
 import hashlib
-import ipaddress
 import json
 import re
-import socket
-import time
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urlencode, urljoin, urlsplit
+from typing import Literal
+from urllib.parse import urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
-import httpx
 from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from pydantic import AwareDatetime, ConfigDict, TypeAdapter
+from pydantic import TypeAdapter
 
+from ._publisher import DIRECTORY, Client, Observation, metadata_url
 from .contracts import (
-    Candidate, Capture, Correction, Extraction, Hypothesis, Mention, PublisherCheck,
+    Candidate, CandidateOutcome, Capture, Correction, Extraction, Hypothesis, Mention, PublisherCheck,
     Record, Resolution, Review, Revision, Target, stable_id, validate_extractions,
 )
+from .persistence import save_checkpoint
 
-DIRECTORY = "itunes.apple.com"
-MAX_BYTES = 8 * 1024 * 1024
 AUDIO = re.compile(r"\.(mp3|m4[ab]|aac|ogg|opus|wav|flac)$", re.I)
-MEDIA = re.compile(r"\.(mp3|mp4|m4[avb]|aac|ogg|opus|wav|flac|webm|mov|m3u8|pdf|zip)$", re.I)
-REDIRECTS = {301, 302, 303, 307, 308}
-
-
-def _url(value: str, base: str = "") -> str:
-    """Permit ordinary HTTPS metadata URLs only, including after a redirect."""
-    try:
-        if not value or len(value) > 2048 or "\\" in value or not value.isprintable():
-            return ""
-        url = httpx.URL(urljoin(base, value)).copy_with(fragment=None)
-        if (url.scheme != "https" or not url.host or url.userinfo or url.port
-                or MEDIA.search(url.path.rstrip("/"))):
-            return ""
-        return str(url)
-    except (ValueError, httpx.InvalidURL):
-        return ""
-
-
-class _Response(Record):
-    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
-    url: str
-    retrieved_at: AwareDatetime
-    status: int | None = None
-    location: str = ""
-    error: str = ""
-    body: bytes = b""
-    digest: str | None = None
-
-    def check(self, outcome: str, reason: str) -> PublisherCheck:
-        prefix = f"HTTP {self.status}. " if self.status else ""
-        return PublisherCheck(url=self.url, retrieved_at=self.retrieved_at, digest=self.digest,
-                              outcome=outcome, reason=prefix + reason)
-
-
-def _retry_after(header: str) -> float:
-    if header.isdecimal() and len(header) <= 10:
-        return int(header)
-    try:
-        return max(0, parsedate_to_datetime(header).timestamp() - time.time())
-    except (TypeError, ValueError, OverflowError):
-        return 0
-
-
-def _request(url: str) -> tuple[_Response, float]:
-    """Pin a public address for this one connection, retaining the TLS and HTTP host."""
-    record = _Response(url=url, retrieved_at=datetime.now(UTC))
-    try:
-        original = httpx.URL(url)
-        host = original.raw_host.decode("ascii")
-        ips = [ipaddress.ip_address(row[4][0])
-               for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
-        if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
-            record.error = "Non-public destination"
-            return record, 0
-        ips.sort(key=lambda ip: ip.version)
-        # A new client per hop prevents IP-based connection or cookie reuse across hosts.
-        headers = {"Host": host, "Accept-Encoding": "identity",
-                   "Accept": "text/html, application/rss+xml, application/xml, application/json, text/xml"}
-        deadline = time.monotonic() + 25
-        with httpx.Client(timeout=8, trust_env=False) as client, client.stream(
-            "GET", original.copy_with(host=str(ips[0])), headers=headers,
-            extensions={"sni_hostname": host},
-        ) as response:
-            record.status = response.status_code
-            if record.status in REDIRECTS:
-                record.location = _url(response.headers.get("location", ""), url)
-                return record, 0
-            if record.status != 200:
-                record.error = "Metadata unavailable"
-                return record, _retry_after(response.headers.get("retry-after", ""))
-            mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
-            size = response.headers.get("content-length", "0")
-            if (mime not in {"text/html", "text/plain", "text/xml", "text/javascript",
-                             "application/json", "application/xml", "application/rss+xml",
-                             "application/xhtml+xml", "application/atom+xml"}
-                    or response.headers.get("content-encoding", "identity") != "identity"):
-                record.error = "Unsupported metadata type or encoding"
-            elif not size.isdecimal() or len(size) > 10 or int(size) > MAX_BYTES:
-                record.error = "Metadata size limit"
-            else:
-                data = bytearray()
-                for chunk in response.iter_raw():
-                    if time.monotonic() > deadline or len(data) + len(chunk) > MAX_BYTES:
-                        record.error = "Metadata time or size limit"
-                        return record, 0
-                    data.extend(chunk)
-                record.body = bytes(data)
-                record.digest = hashlib.sha256(record.body).hexdigest()
-    except (OSError, httpx.HTTPError, ValueError) as error:
-        record.error = type(error).__name__
-    return record, 0
-
-
-class _Web:
-    """One serial resolver per run. Persist the terminal observation of every URL."""
-
-    def __init__(self, folder: Path, replay: bool):
-        self.folder = folder
-        self.replay = replay
-        self.next_visit: dict[str, float] = {}
-        self.frozen: set[str] | None = None
-
-    def bind(self, baseline: Resolution) -> None:
-        """Only observations attested by the original graph can support a new lead."""
-        checks = {check.url: check for t in baseline.targets for check in t.checks}
-        self.frozen = set(checks)
-        for url, check in checks.items():
-            record = self.read(url)
-            if record.digest != check.digest or record.retrieved_at != check.retrieved_at:
-                raise ValueError("Frozen metadata differs from baseline")
-            if record.status in REDIRECTS:
-                if check not in (
-                    record.check("inconclusive", f"Redirect to {record.location}"),
-                    record.check("failed", "Invalid, repeated or excessive redirect"),
-                ):
-                    raise ValueError("Frozen redirect differs from baseline")
-            elif record.error or record.status != 200:
-                if not record.error or check != record.check("failed", record.error):
-                    raise ValueError("Frozen lookup failure differs from baseline")
-
-    def read(self, url: str) -> _Response:
-        path = self.folder / (hashlib.sha256(url.encode()).hexdigest() + ".json.gz")
-        if path.exists():
-            result = _Response.model_validate_json(gzip.decompress(path.read_bytes()))
-            complete = result.status == 200 and not result.error
-            digest = hashlib.sha256(result.body).hexdigest() if complete else None
-            if (result.url != url or result.digest != digest or (not complete and result.body)
-                    or (result.location and result.status not in REDIRECTS)):
-                raise ValueError("Frozen metadata URL or digest mismatch")
-            return result
-        if self.replay:
-            raise ValueError("Missing frozen metadata for replay")
-        host = urlsplit(url).hostname
-        for _ in range(2):
-            wait = self.next_visit.get(host, 0) - time.monotonic()
-            if wait > 30:
-                result = _Response(url=url, retrieved_at=datetime.now(UTC), error="Retry-After exceeds limit")
-                break
-            if wait > 0:
-                time.sleep(wait)
-            self.next_visit[host] = time.monotonic() + (3.2 if host == DIRECTORY else 0.25)
-            result, delay = _request(url)
-            if not (result.status == 429 or (result.status or 0) >= 500
-                    or result.status is None and result.error != "Non-public destination"):
-                break
-            self.next_visit[host] = max(self.next_visit[host], time.monotonic() + max(1, delay))
-            if delay > 30:
-                break
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(gzip.compress(result.model_dump_json().encode(), compresslevel=1))
-        tmp.replace(path)
-        return result
-
-    def get(self, url: str, checks: list[PublisherCheck]) -> _Response | None:
-        visited = set()
-        while url:
-            if self.frozen is not None and url not in self.frozen:
-                return None
-            visited.add(url)
-            result = self.read(url)
-            if result.status in REDIRECTS:
-                url = _url(result.location)
-                if not url or url in visited or len(visited) > 3:
-                    checks.append(result.check("failed", "Invalid, repeated or excessive redirect"))
-                    return None
-                checks.append(result.check("inconclusive", f"Redirect to {url}"))
-            elif result.error:
-                checks.append(result.check("failed", result.error))
-                return None
-            else:
-                return result
-        return None
 
 
 def _text(value: object) -> str:
@@ -220,7 +42,7 @@ def _apple_id(url: str) -> str:
     return ""
 
 
-def _directory(web: _Web, checks: list[PublisherCheck], name: str, apple: str) -> list[tuple[str, str]]:
+def _directory(web: Client, checks: list[PublisherCheck], name: str, apple: str) -> list[tuple[str, str]]:
     if apple:
         query = "lookup?" + urlencode(dict(id=apple, entity="podcast", country="US"))
     elif _norm(name) and len(name) <= 160:
@@ -249,7 +71,7 @@ def _directory(web: _Web, checks: list[PublisherCheck], name: str, apple: str) -
             continue
         if (apple and identifier != apple) or (not apple and _norm(title) != _norm(name)):
             continue
-        feed = _url(_text(row.get("feedUrl")))
+        feed = metadata_url(_text(row.get("feedUrl")))
         feeds.append((identifier, feed))
         hits.append(identifier if feed else identifier + " (no HTTPS feed)")
     reason = "Directory candidates " + ", ".join(hits) if hits else "No matching directory entry"
@@ -267,16 +89,16 @@ class _Page:
     episode: str = ""
 
 
-def _page(response: _Response) -> _Page:
+def _page(response: Observation) -> _Page:
     html = BeautifulSoup(response.body.decode("utf-8", "replace"), "html.parser")
     page = _Page(canonical=response.url)
     for tag in html.find_all("link", href=True):
-        href = _url(_text(tag.get("href")), response.url)
+        href = metadata_url(_text(tag.get("href")), response.url)
         if "canonical" in tag.get("rel", []) and urlsplit(href).hostname == urlsplit(response.url).hostname:
             page.canonical = href
         if "alternate" in tag.get("rel", []) and tag.get("type") == "application/rss+xml":
             page.alternate = page.alternate or href
-    ids = {_apple_id(_url(_text(a.get("href")))) for a in html.find_all("a", href=True)}
+    ids = {_apple_id(metadata_url(_text(a.get("href")))) for a in html.find_all("a", href=True)}
     ids.discard("")
     if len(ids) == 1:
         page.apple = ids.pop()
@@ -295,13 +117,13 @@ def _page(response: _Response) -> _Page:
             name = _text(entry.get("name"))
             if entry.get("@type") == "PodcastSeries":
                 page.show = name
-                page.show_url = _url(_text(entry.get("url")), response.url) or page.canonical
+                page.show_url = metadata_url(_text(entry.get("url")), response.url) or page.canonical
             if entry.get("@type") == "PodcastEpisode":
                 page.episode = name
                 series = entry.get("partOfSeries")
                 if isinstance(series, dict) and series.get("@type") == "PodcastSeries":
                     page.show = _text(series.get("name"))
-                    page.show_url = _url(_text(series.get("url")), response.url)
+                    page.show_url = metadata_url(_text(series.get("url")), response.url)
     if not page.episode and html.find("audio") and page.apple:
         if title := html.find("meta", property="og:title"):
             page.episode = _text(title.get("content"))
@@ -321,7 +143,7 @@ class _Listing:
     linked: set[tuple[str, str]] = field(default_factory=set)
 
 
-def _feed(response: _Response, episode: str, page: _Page) -> _Listing | None:
+def _feed(response: Observation, episode: str, page: _Page) -> _Listing | None:
     root = ElementTree.fromstring(response.body, forbid_dtd=True)
     channel = root.find("channel")
     if channel is None or not (name := _text(channel.findtext("title"))):
@@ -331,7 +153,7 @@ def _feed(response: _Response, episode: str, page: _Page) -> _Listing | None:
     if listing.guid:
         listing.check.reason += f". Publisher ID {listing.guid}"
     site = urlsplit(page.canonical).hostname
-    listing.publisher_page = bool(site and site == urlsplit(_url(_text(channel.findtext("link")))).hostname)
+    listing.publisher_page = bool(site and site == urlsplit(metadata_url(_text(channel.findtext("link")))).hostname)
     audio = False
     for item in channel.iterfind("item"):
         enclosure = item.find("enclosure")
@@ -343,7 +165,7 @@ def _feed(response: _Response, episode: str, page: _Page) -> _Listing | None:
         audio = True
         if not episode:
             break
-        url = _url(_text(item.findtext("link")))
+        url = metadata_url(_text(item.findtext("link")))
         if site and site == urlsplit(url).hostname:
             listing.publisher_page = True
         title = _text(item.findtext("title"))
@@ -368,7 +190,7 @@ class _Evidence:
     competing: bool = False
 
 
-def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _Evidence:
+def _lookup(web: Client, mention: Mention, hypothesis: Hypothesis, link: str) -> _Evidence:
     """Follow a supplied link and at most one advertised RSS alternate, then check directory hits."""
     result = _Evidence(page=_Page(canonical=link))
     checks = result.checks
@@ -388,7 +210,7 @@ def _lookup(web: _Web, mention: Mention, hypothesis: Hypothesis, link: str) -> _
         direct = None
     apple = linked_apple or page.apple
 
-    def inspect(source: _Response, identifier: str = "", *, expected: str | None = None) -> None:
+    def inspect(source: Observation, identifier: str = "", *, expected: str | None = None) -> None:
         try:
             listing = _feed(source, episode, page)
         except (ParseError, DefusedXmlException, LookupError, ValueError):
@@ -478,11 +300,60 @@ def _merge_checks(target: Target, checks: list[PublisherCheck]) -> None:
     target.checks = [merged[url] for url in sorted(merged)]
 
 
-def _identify(evidence: _Evidence, publishers: _Publishers, targets: dict[str, Target],
-              key: str, index: int, mention: Mention) -> tuple[Target, bool, bool]:
-    """Build local targets from this hypothesis alone, retaining any competing observations."""
-    hypothesis = mention.hypotheses[index]
+@dataclass
+class _PublisherDecision:
+    target: Target
+    support: Literal["linked", "verified", "missing", "competing"]
+    show: Target | None = None  # Keep the verified show even if the episode is missing.
+
+
+def _unmatched(evidence: _Evidence, checks: list[PublisherCheck], target: Target,
+               conflict: bool, show: Target | None = None) -> _PublisherDecision:
+    if conflict:
+        reason = "Competing publisher matches"
+    else:
+        reason = "No matching installment in available archive"
+    for row in evidence.listings:
+        checks.append(row.check.model_copy(update={
+            "outcome": "inconclusive", "reason": f"{row.check.reason}. {reason}",
+        }))
+    _merge_checks(target, checks)
+    return _PublisherDecision(target, "competing" if conflict else "missing", show)
+
+
+def _episode(evidence: _Evidence, rows: list[_Listing], show: Target,
+             checks: list[PublisherCheck], provisional: Target) -> _PublisherDecision:
+    """Identify an installment only within the established show."""
     page = evidence.page
+    episodes = {k: v for row in rows for k, v in row.episodes.items()}
+    urls = {k for row in rows for k in row.linked}
+    if urls:
+        episodes = {k: episodes[k] for k in urls}
+    sources = [r.check for r in rows if r.episodes and (not urls or r.linked)]
+    typed = page.show and _norm(page.show) == _norm(show.name)
+    reciprocal = page.apple and any(r.apple == page.apple and r.publisher_page for r in rows)
+    if not urls and page.episode and evidence.page_check and (typed or reciprocal):
+        # A title shared with a different URL in the feed does not establish a GUID.
+        page_key = ("url", page.canonical)
+        episodes = {page_key: page.episode}
+        sources = [evidence.page_check.model_copy(update={
+            "outcome": "verified", "reason": "Publisher episode page with explicit show attribution",
+        })]
+        urls.add(page_key)
+    if len(episodes) == 1:
+        (scheme, value), title = next(iter(episodes.items()))
+        episode_id = stable_id("episode", show.id, scheme, value)
+        episode = Target(id=episode_id, kind="episode", name=title, show_id=show.id)
+        _merge_checks(episode, checks + [
+            c.model_copy(update={"reason": f"{c.reason}. Episode {scheme} {value}"}) for c in sources
+        ])
+        return _PublisherDecision(episode, "linked" if urls else "verified", show)
+    return _unmatched(evidence, checks, provisional, bool(episodes), show)
+
+
+def _identify(evidence: _Evidence, publishers: _Publishers,
+              key: str, index: int, mention: Mention) -> _PublisherDecision:
+    """Choose the unique show for this hypothesis before attempting episode attribution."""
     checks = evidence.checks.copy()
     matches = defaultdict(list)
     for listing in evidence.listings:
@@ -497,58 +368,23 @@ def _identify(evidence: _Evidence, publishers: _Publishers, targets: dict[str, T
             checks.extend(c.model_copy(update={
                 "outcome": "inconclusive", "reason": f"{c.reason}. Competing publisher matches",
             }) for c in publishers.conflicts[show_id])
-    if len(choices) == 1 and not conflict:
-        show_id = next(iter(choices))
-        rows = matches[show_id]
-        show = Target(id=show_id, kind="show", name=min(r.name for r in rows))
-        targets[show_id] = show
-        for other in evidence.listings:
-            if other not in rows:
-                checks.append(other.check.model_copy(update={
-                    "outcome": "inconclusive", "reason": "Different publisher than the supplied link",
-                }))
-        _merge_checks(show, checks + [r.check for r in rows])
-        if mention.kind != "episode":
-            return show, False, bool(linked)
+    provisional = Target(id=stable_id("provisional", key, index), name=mention.hypotheses[index].name,
+                         kind="episode" if mention.kind == "episode" else "show")
+    if conflict or not choices:
+        return _unmatched(evidence, checks, provisional, conflict)
 
-        episodes = {k: v for row in rows for k, v in row.episodes.items()}
-        urls = {k for row in rows for k in row.linked}
-        if urls:
-            episodes = {k: episodes[k] for k in urls}
-        sources = [r.check for r in rows if r.episodes and (not urls or r.linked)]
-        typed = page.show and _norm(page.show) == _norm(show.name)
-        reciprocal = page.apple and any(r.apple == page.apple and r.publisher_page for r in rows)
-        if not urls and page.episode and evidence.page_check and (typed or reciprocal):
-            # A title shared with a different URL in the feed does not establish a GUID.
-            page_key = ("url", page.canonical)
-            episodes = {page_key: page.episode}
-            sources = [evidence.page_check.model_copy(update={
-                "outcome": "verified", "reason": "Publisher episode page with explicit show attribution",
-            })]
-            urls.add(page_key)
-        if len(episodes) == 1:
-            (scheme, value), title = next(iter(episodes.items()))
-            episode_id = stable_id("episode", show_id, scheme, value)
-            episode = Target(id=episode_id, kind="episode", name=title, show_id=show_id)
-            targets[episode_id] = episode
-            _merge_checks(episode, checks + [
-                c.model_copy(update={"reason": f"{c.reason}. Episode {scheme} {value}"}) for c in sources
-            ])
-            return episode, False, bool(urls)
-        conflict = bool(episodes)
-    if conflict:
-        reason = "Competing publisher matches"
-    else:
-        reason = "No matching installment in available archive"
-    for row in evidence.listings:
-        checks.append(row.check.model_copy(update={
-            "outcome": "inconclusive", "reason": f"{row.check.reason}. {reason}",
-        }))
-    target = Target(id=stable_id("provisional", key, index),
-                    kind="episode" if mention.kind == "episode" else "show", name=hypothesis.name)
-    _merge_checks(target, checks)
-    targets[target.id] = target
-    return target, conflict, False
+    show_id = next(iter(choices))
+    rows = matches[show_id]
+    show = Target(id=show_id, kind="show", name=min(r.name for r in rows))
+    for other in evidence.listings:
+        if other not in rows:
+            checks.append(other.check.model_copy(update={
+                "outcome": "inconclusive", "reason": "Different publisher than the supplied link",
+            }))
+    _merge_checks(show, checks + [r.check for r in rows])
+    if mention.kind == "episode":
+        return _episode(evidence, rows, show, checks, provisional)
+    return _PublisherDecision(show, "linked" if linked else "verified")
 
 
 def _supported_name(mention: Mention, target: Target, context: list[str]) -> bool:
@@ -564,6 +400,28 @@ def _supported_name(mention: Mention, target: Target, context: list[str]) -> boo
     )
 
 
+def _eligibility(decision: _PublisherDecision, mention: Mention, index: int, anchored: bool,
+                 context: list[str], choice: Correction | None) -> CandidateOutcome:
+    """Decide membership using only this hypothesis and its alternatives, before display merging."""
+    if choice and choice.hypothesis_index != index:
+        return CandidateOutcome.REJECTED
+    if decision.support == "missing":
+        return CandidateOutcome.PROVISIONAL
+    if decision.support == "competing" or mention.kind == "series":
+        return CandidateOutcome.AMBIGUOUS
+    if choice:
+        return CandidateOutcome.HEADLINE
+
+    score = mention.hypotheses[index].confidence
+    if len(mention.hypotheses) == 1 and score >= 0.90:
+        if (anchored and decision.support == "linked") or _supported_name(mention, decision.target, context):
+            return CandidateOutcome.HEADLINE
+    if score >= 0.65 and all(score >= other.confidence + 0.15
+                             for i, other in enumerate(mention.hypotheses) if i != index):
+        return CandidateOutcome.BROADER_ONLY
+    return CandidateOutcome.AMBIGUOUS
+
+
 def correction_digest(corrections: list[Correction]) -> str:
     rows = [c.model_dump() for c in sorted(corrections, key=lambda c: c.mention_id)]
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -574,66 +432,90 @@ class _Saved(Record):
     corrections: list[Correction]
 
 
-def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
-            corrections: list[Correction] | Revision | None = None, replay: bool = False,
-            baseline: Resolution | None = None) -> Resolution:
-    """Bind choices to the ordered extraction. A sealed run always uses frozen inputs."""
-    manifest = run_dir / "manifest.json"
-    sealed = manifest.is_file()
-    replay = replay or sealed
-    folder = run_dir / "resolve"
-    path = folder / "revision.json"
+def _binding(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+             required: bool) -> _Saved:
+    """Check the ordered extraction and original choices even when a review overrides them."""
+    path = run_dir / "resolve/revision.json"
     key = stable_id("revision", capture.digest, capture.normalization,
                     TypeAdapter(list[Extraction]).dump_json(extractions).decode())
-    saved = Review()
-    if path.exists():
-        data = _Saved.model_validate_json(path.read_bytes())
-        if data.revision != key:
-            raise ValueError("Stale resolver revision, use a new run for a new extraction")
-        saved = Review(corrections=data.corrections)
-        if corrections is not None:
-            # Even an explicit replacement must not hide a corrupt saved choice.
-            saved.validate_choices(validate_extractions(capture, extractions))
-    elif replay:
-        raise ValueError("Missing resolver revision for replay")
+    if not path.exists():
+        if required:
+            raise ValueError("Missing resolver revision for replay")
+        return _Saved(revision=key, corrections=[])
 
-    if sealed:
+    saved = _Saved.model_validate_json(path.read_bytes())
+    if saved.revision != key:
+        raise ValueError("Stale resolver revision, use a new run for a new extraction")
+    if saved.corrections:
+        Review(corrections=saved.corrections).validate_choices(validate_extractions(capture, extractions))
+    manifest = run_dir / "manifest.json"
+    if manifest.is_file():
         metadata = json.loads(manifest.read_bytes())
         if not isinstance(metadata, dict) or metadata.get("correction_digest") != correction_digest(saved.corrections):
             raise ValueError("Saved choices differ from the run manifest")
-        if isinstance(corrections, list):
-            raise ValueError("Use pipeline replay with corrections for a sealed run")
+    return saved
 
-    web = _Web(folder, replay)
-    if isinstance(corrections, Revision):
-        if not replay or baseline is None:
-            raise ValueError("Review requires frozen baseline")
-        if (corrections.capture_digest != capture.digest or corrections.normalization != capture.normalization
-                or sorted(saved.corrections, key=lambda c: c.mention_id)
-                != sorted(baseline.corrections, key=lambda c: c.mention_id)):
-            raise ValueError("Stale review or changed baseline corrections")
-        review = corrections
-        web.bind(baseline)
-    else:
-        review = saved if corrections is None else Review(corrections=corrections)
-    if not replay:
-        folder.mkdir(parents=True, exist_ok=True)
-    result = _match(capture, extractions, web, review)
-    if not replay:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(_Saved(revision=key, corrections=review.corrections).model_dump_json())
-        tmp.replace(path)
+
+def resolve_live(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+                 corrections: list[Correction] | None = None) -> Resolution:
+    """Initialize or resume a writable run. Only this path can fetch and save observations."""
+    if (run_dir / "manifest.json").is_file():
+        raise ValueError("Cannot run live resolution on a sealed run")
+    saved = _binding(capture, extractions, run_dir, required=False)
+    if corrections is not None:
+        saved.corrections = corrections
+    folder = run_dir / "resolve"
+    folder.mkdir(parents=True, exist_ok=True)
+    result = _match(capture, extractions, Client.live(folder), Review(corrections=saved.corrections))
+    save_checkpoint(folder / "revision.json", saved.model_dump_json().encode())
     return result
+
+
+def resolve_original(capture: Capture, extractions: list[Extraction], run_dir: Path) -> Resolution:
+    """Replay the original extraction with its bound choices and required observations."""
+    saved = _binding(capture, extractions, run_dir, required=True)
+    return resolve_frozen(capture, extractions, run_dir, corrections=saved.corrections)
+
+
+def resolve_reviewed(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+                     review: Revision, baseline: Resolution) -> Resolution:
+    """Use only observations attested by the baseline verified by the pipeline."""
+    saved = _binding(capture, extractions, run_dir, required=True)
+    if (review.capture_digest != capture.digest or review.normalization != capture.normalization
+            or correction_digest(saved.corrections) != correction_digest(baseline.corrections)):
+        raise ValueError("Stale review or changed baseline corrections")
+    web = Client.reviewed(run_dir / "resolve", baseline)
+    return _match(capture, extractions, web, review)
+
+
+def resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
+            corrections: list[Correction] | Revision | None = None, replay: bool = False,
+            baseline: Resolution | None = None) -> Resolution:
+    """Compatibility entry point. A seal forces frozen resolution even if replay was omitted."""
+    sealed = (run_dir / "manifest.json").is_file()
+    if isinstance(corrections, Revision):
+        if not (sealed or replay) or baseline is None:
+            raise ValueError("Review requires frozen baseline")
+        return resolve_reviewed(capture, extractions, run_dir, review=corrections, baseline=baseline)
+    if not (sealed or replay):
+        return resolve_live(capture, extractions, run_dir, corrections=corrections)
+    if corrections is None:
+        return resolve_original(capture, extractions, run_dir)
+    if sealed:
+        raise ValueError("Use pipeline replay with corrections for a sealed run")
+    # Legacy pre-seal preview still requires a matching saved extraction.
+    _binding(capture, extractions, run_dir, required=True)
+    return resolve_frozen(capture, extractions, run_dir, corrections=corrections)
 
 
 def resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *,
                    corrections: list[Correction] | None = None) -> Resolution:
     """Match original or reviewed spans without reading or changing the saved review choices."""
-    return _match(capture, extractions, _Web(run_dir / "resolve", replay=True),
+    return _match(capture, extractions, Client(run_dir / "resolve"),
                   Review(corrections=corrections or []))
 
 
-def _match(capture: Capture, extractions: list[Extraction], web: _Web, review: Review) -> Resolution:
+def _match(capture: Capture, extractions: list[Extraction], web: Client, review: Review) -> Resolution:
     extractions = review.effective(extractions)
     mentions = validate_extractions(capture, extractions)
     review.validate_choices(mentions)
@@ -645,12 +527,12 @@ def _match(capture: Capture, extractions: list[Extraction], web: _Web, review: R
         for mention in result.mentions:
             key = capture.mention_id(result.hn_id, mention)
             links = items[result.hn_id].links
-            overlap = {_url(l.url) for l in links if l.start < mention.end and l.end > mention.start}
-            supplied = {_url(l.url) for l in links}
+            overlap = {metadata_url(l.url) for l in links if l.start < mention.end and l.end > mention.start}
+            supplied = {metadata_url(l.url) for l in links}
             for hn_id in mention.context_ids:
-                supplied.update(_url(l.url) for l in items[hn_id].links)
+                supplied.update(metadata_url(l.url) for l in items[hn_id].links)
             for i, hypothesis in enumerate(mention.hypotheses):
-                link = _url(hypothesis.url or "")
+                link = metadata_url(hypothesis.url or "")
                 if key in additions and hypothesis.url and (not link or link not in supplied):
                     raise ValueError("Added URL absent from post and attributed context")
                 if len(overlap) == 1:
@@ -665,37 +547,24 @@ def _match(capture: Capture, extractions: list[Extraction], web: _Web, review: R
     candidates = []
     for key, mention in mentions.items():
         change = changes.get(key)
-        scores = sorted((h.confidence for h in mention.hypotheses), reverse=True)
         context = [items[hn_id].text for hn_id in mention.context_ids]
-        for i, hypothesis in enumerate(mention.hypotheses):
+        for i in range(len(mention.hypotheses)):
             found, anchored = evidence[key, i]
-            local = {}
-            target, conflict, linked = _identify(found, publishers, local, key, i, mention)
-            verified = any(c.outcome == "verified" for c in target.checks)
-            selected = change and change.hypothesis_index == i
-            supported = (linked and anchored) or _supported_name(mention, target, context)
-            headline = broader = False
-            if change and not selected:
-                status = "rejected"
-            elif not verified:
-                status = "ambiguous" if conflict else "provisional"
-            elif mention.kind == "series":
-                status = "ambiguous"
-            else:
-                headline = bool(selected or (len(scores) == 1 and scores[0] >= 0.90 and supported))
-                broader = headline or (hypothesis.confidence == scores[0] and scores[0] >= 0.65
-                                       and (len(scores) == 1 or scores[0] >= scores[1] + 0.15))
-                status = "resolved" if headline else "ambiguous"
+            decision = _identify(found, publishers, key, i, mention)
+            outcome = _eligibility(decision, mention, i, anchored, context, change)
+            status, headline, broader = outcome.value
             note = None
-            if key in additions and not verified:
-                note = ("Competing publisher matches" if conflict
+            if key in additions and decision.support in {"missing", "competing"}:
+                note = ("Competing publisher matches" if decision.support == "competing"
                         else "No matching publisher support in frozen observations")
-            candidates.append(Candidate(mention_id=key, hypothesis_index=i, target_id=target.id,
+            candidates.append(Candidate(mention_id=key, hypothesis_index=i, target_id=decision.target.id,
                                         status=status, headline=headline, broader=broader,
                                         support_note=note))
 
             # A target's combined evidence and display name must never decide a later mention.
-            for record in local.values():
+            for record in (decision.show, decision.target):
+                if record is None:
+                    continue
                 if record.id not in targets:
                     targets[record.id] = record
                 else:

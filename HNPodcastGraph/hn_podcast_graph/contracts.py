@@ -7,6 +7,7 @@ Times from HN are Unix seconds. Retrieval and run times include a UTC offset.
 import hashlib
 import json
 from decimal import Decimal
+from enum import Enum
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -272,6 +273,16 @@ class Revision(Review):
         return hashlib.sha256(self.canonical()).hexdigest()
 
 
+class CandidateOutcome(Enum):
+    """The five possible (status, headline, broader) encodings on a CANDIDATE edge."""
+
+    HEADLINE = ("resolved", True, True)
+    BROADER_ONLY = ("ambiguous", False, True)
+    AMBIGUOUS = ("ambiguous", False, False)
+    PROVISIONAL = ("provisional", False, False)
+    REJECTED = ("rejected", False, False)
+
+
 class Candidate(Record):
     mention_id: Text
     hypothesis_index: NonNegativeInt  # frozen order, never sorted by confidence
@@ -280,6 +291,14 @@ class Candidate(Record):
     headline: bool
     broader: bool
     support_note: Text | None = None
+
+    @model_validator(mode="after")
+    def check_outcome(self) -> Self:
+        try:
+            CandidateOutcome((self.status, self.headline, self.broader))
+        except ValueError as error:
+            raise ValueError("invalid candidate status, headline and broader combination") from error
+        return self
 
 
 class Resolution(Review):
@@ -308,14 +327,10 @@ class Resolution(Review):
             mention = mentions[c.mention_id]
             if (target.kind == "episode") != (mention.kind == "episode"):
                 raise ValueError("candidate kind mismatch")
-            if c.headline and (
-                not c.broader or c.status != "resolved"
-                or not any(check.outcome == "verified" for check in target.checks)
-            ):
-                raise ValueError("headline requires a resolved and verified broader candidate")
+            c.check_outcome()
             if c.broader:
-                if (c.mention_id in selected or c.status in {"rejected", "provisional"}
-                        or mention.kind == "series" or not any(t.outcome == "verified" for t in target.checks)):
+                if (c.mention_id in selected or mention.kind == "series"
+                        or not any(t.outcome == "verified" for t in target.checks)):
                     raise ValueError("ineligible or competing broader selection")
                 selected.add(c.mention_id)
         if remaining:
