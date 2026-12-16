@@ -147,9 +147,12 @@ final class AppModel {
             var state = loaded
             downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
             downloads.onError = { [weak self] message in self?.error = message }
-            state.records = try await downloads.restore(store: database, library: loaded)
+            try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
+            // Offline suspension can drain more completions. Install the latest
+            // records and connect the change handler without another suspension.
+            state.records = downloads.records
             // Publish repositories only after the last throwing restore step.
             transcripts = text
             selectableTopics = topics

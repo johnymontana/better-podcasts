@@ -247,7 +247,8 @@ final class LibraryStoreTests: XCTestCase {
             XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 2)
             XCTAssertTrue(loaded == expected)
             var state = loaded
-            state.records = try await app.downloads.restore(store: store, library: loaded)
+            try await app.downloads.restore(store: store, library: loaded)
+            state.records = app.downloads.records
             XCTAssertTrue(state == expected)
             XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))

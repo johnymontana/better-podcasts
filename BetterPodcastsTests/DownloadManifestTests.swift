@@ -34,8 +34,8 @@ final class DownloadManifestTests: XCTestCase {
         get throws { try XCTUnwrap(Bundle.main.url(forResource: "FixtureClip", withExtension: "m4a")) }
     }
 
-    private func sandbox() throws -> AppServices {
-        let services = AppServices(environment: ["BP_TEST_LIBRARY": UUID().uuidString])
+    private func sandbox(id: String = UUID().uuidString) throws -> AppServices {
+        let services = AppServices(environment: ["BP_TEST_LIBRARY": id])
         let root = services.downloadsDirectory
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
@@ -72,18 +72,54 @@ final class DownloadManifestTests: XCTestCase {
         try await store.saveDownload(pending, for: episode)
         let (_, library) = try await store.load(catalog: catalog)
         let files = AudioFiles(directory: services.downloadsDirectory)
+        let obsolete = try await files.stageFixture(clip, episode: episode, taskID: 6)
         let staged = try await files.stageFixture(clip, episode: episode, taskID: 7)
         // The stale manifest would discard task 7's file. Only Retry knows its pins.
         downloads.onError = { XCTFail($0) }
+        downloads.received(episode, taskID: 6, result: .success(obsolete))
         downloads.received(episode, taskID: 7, result: .success(staged))
-        let records = try await downloads.restore(store: store, library: library)
+        try await downloads.restore(store: store, library: library)
         await downloads.waitForIdle()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
         let persisted = try await store.downloadManifest()
-        XCTAssertEqual(records[episode.id]?.downloaded, true)
+        XCTAssertEqual(downloads.records[episode.id]?.downloaded, true)
         XCTAssertNotNil(downloads.localURL(for: episode))
         XCTAssertEqual(persisted[episode.id]?.state, .ready)
         XCTAssertEqual(persisted[episode.id]?.pins, pending.pins)
         XCTAssertEqual(downloads.manifest, persisted)
+    }
+
+    func testOfflineLaunchAdoptsCompletionsBeforeAndDuringRestore() async throws {
+        let id = UUID().uuidString
+        let services = try sandbox(id: id)
+        services.policy.setOffline(true)
+        defer { services.policy.setOffline(false) }
+        let listener = AppServices(environment: ["BP_TEST_LIBRARY": id])
+        XCTAssertEqual(listener.policy.state, .stopping)
+        let app = AppModel(services: listener)
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        func clipEpisode(_ id: String) -> Episode {
+            Episode(id: id, showID: "1050462261", title: id, summary: "",
+                    audioURL: episode.audioURL, published: nil, duration: 30)
+        }
+        let first = clipEpisode("earlier")
+        let second = clipEpisode("later")
+        let early = try await files.stageFixture(clip, episode: first, taskID: 8)
+        let late = try await files.stageFixture(clip, episode: second, taskID: 9)
+        app.downloads.onChange = { [weak app] changed, ready in
+            if changed.id == first.id, ready {
+                app?.downloads.received(second, taskID: 9, result: .success(late))
+            }
+        }
+        app.downloads.received(first, taskID: 8, result: .success(early))
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertEqual(app.policy.state, .offline)
+        for item in [first, second] {
+            XCTAssertEqual(app.library.records[item.id]?.downloaded, true)
+            XCTAssertNotNil(app.downloads.localURL(for: item))
+        }
+        XCTAssertEqual(listener.fixtures?.dispatched, [:])
     }
 
     func testFilenameAloneCannotRestoreReadiness() async throws {

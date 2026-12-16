@@ -59,7 +59,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private(set) var manifest: [String: DownloadManifest] = [:]
     private var readyByShow: [String: [String: VerifiedAudio]] = [:]
     @ObservationIgnored private var store: LibraryStore?
-    @ObservationIgnored private var records = ListeningRecords()
+    @ObservationIgnored private(set) var records = ListeningRecords()
+    @ObservationIgnored private var deferredCompletions: [(episode: Episode, taskID: Int, url: URL)] = []
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var enabled = false
@@ -107,15 +108,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return await session.allTasks.compactMap { $0 as? URLSessionDownloadTask }
     }
 
-    @discardableResult
-    func restore(store: LibraryStore, library: Library) async throws -> ListeningRecords {
+    func restore(store: LibraryStore, library: Library) async throws {
         // Retry must wait for earlier delegate work. Release a failed writer
         // before any queued completion can inspect the partially restored state.
         try await withCheckedThrowingContinuation { continuation in
             enqueue { [self] in
                 do {
                     try await restoreManifest(store: store, library: library)
-                    continuation.resume(returning: records)
+                    continuation.resume()
                 } catch {
                     self.store = nil
                     continuation.resume(throwing: error)
@@ -131,6 +131,12 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         readyByShow = [:]
         for (id, item) in manifest where item.state == .ready {
             if let episode = records[id]?.episode { indexAudio(item, for: episode) }
+        }
+        // A transfer can finish before the first manifest or between retries.
+        // Use the fresh task IDs to adopt matching files and retire stale ones.
+        while let next = deferredCompletions.first {
+            try await complete(next.episode, taskID: next.taskID, result: .success(next.url))
+            deferredCompletions.removeFirst()
         }
         try await reconcile(tasks: tasks())
         if library.storedTrips != nil { await reconcileTripPins(library) }
@@ -488,27 +494,40 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return try? JSONDecoder().decode(Episode.self, from: Data(json.utf8))
     }
 
-    func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
+    private func enqueueDelegateEvent(ifUnavailable: @escaping @MainActor () -> Void = {},
+                                      completion: @escaping @MainActor () -> Void = {},
+                                      _ action: @escaping @MainActor () async throws -> Void) {
         enqueue { [self] in
-            // After a failed restore leave staged audio for the next manifest to reconcile.
-            guard store != nil else { return }
-            // A pre-manifest background task may finish before allTasks reports it.
-            let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: taskID)
-            guard item.taskID == taskID else {
-                if case .success(let url) = result { try await files.remove(url) }
-                return
-            }
-            active[episode.id] = nil
-            switch result {
-            case .success(let url): try await verify([url], for: episode, item: item)
-            case .failure(let error): try await fail(episode, item: item, error: error)
-            }
+            defer { completion() }
+            guard store != nil else { return ifUnavailable() }
+            try await action()
+        }
+    }
+
+    func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
+        enqueueDelegateEvent(ifUnavailable: { [self] in
+            if case .success(let url) = result { deferredCompletions.append((episode, taskID, url)) }
+        }) { [self] in
+            try await complete(episode, taskID: taskID, result: result)
+        }
+    }
+
+    private func complete(_ episode: Episode, taskID: Int, result: Result<URL, Error>) async throws {
+        let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: taskID)
+        guard item.taskID == taskID else {
+            if case .success(let url) = result { try await files.remove(url) }
+            return
+        }
+        active[episode.id] = nil
+        switch result {
+        case .success(let url): try await verify([url], for: episode, item: item)
+        case .failure(let error): try await fail(episode, item: item, error: error)
         }
     }
 
     func progress(_ episode: Episode, taskID: Int, written: Int64, expected: Int64) {
-        enqueue { [self] in
-            guard store != nil, var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
+        enqueueDelegateEvent { [self] in
+            guard var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
                   written > item.receivedBytes else { return }
             let stride = expected > 0 ? max(1, expected / 100) : 1_048_576
             guard item.receivedBytes == 0 || written - item.receivedBytes >= stride || written == expected else { return }
@@ -547,9 +566,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         DispatchQueue.main.async {
-            self.enqueue {
-                defer { DownloadAppDelegate.finishEvents() }
-                guard self.store != nil else { return }
+            self.enqueueDelegateEvent(completion: DownloadAppDelegate.finishEvents) {
                 try await self.reconcile(tasks: self.tasks())
             }
         }
