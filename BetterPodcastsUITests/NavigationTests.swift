@@ -271,7 +271,19 @@ final class PostcardShellTests: XCTestCase {
     }
 
     func testScrolledSearchAndOffline() {
-        let app = localQueue(downloadAll: true)
+        // Prepare all three recordings in one operation. This test needs the
+        // downloads, and querying each lazy row while editing Up Next can stall XCTest.
+        let app = openBaselineCatalog(largeText: false)
+        app.buttons["show.1050462261"].tap()
+        tap(app.buttons["Make available offline"], in: app)
+        waitForOfflineProgress(app, ready: 0, total: 3)
+        let trip = app.scrollViews.containing(.progressIndicator, identifier: "Available offline").firstMatch
+        tap(trip.buttons["Make available offline"], in: app)
+        app.buttons["Prepare now"].tap()
+        waitForOfflineProgress(app, ready: 3, total: 3)
+        app.navigationBars["Prepare for a trip"].buttons["Done"].tap()
+        app.buttons["Offline"].firstMatch.tap()
+        toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -1723,8 +1735,14 @@ final class OfflineSwitchTests: XCTestCase {
         XCTAssertTrue(app.activityIndicators["Refreshing episodes"].exists)
         // A show view releases its check on disappearance. Play latest on the
         // uncached show keeps a publisher request running across the tab switch.
-        app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["show.394775318"].press(forDuration: 0.7)
+        let show = app.navigationBars["Show"]
+        show.buttons["BackButton"].tap()
+        XCTAssertTrue(show.waitForNonExistence(timeout: 10),
+                      "Back did not dismiss the Acquired show during refresh")
+        let otherShow = app.buttons["show.394775318"]
+        XCTAssertTrue(otherShow.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                      "99% Invisible did not become tappable on Discover")
+        otherShow.press(forDuration: 0.7)
         app.buttons["Play latest"].tap()
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)

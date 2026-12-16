@@ -25,10 +25,17 @@ jobs:
       matrix:
         include:
           - scheme: BetterPodcasts
-            check: BetterPodcasts (isolated)
+            lane: core
+            check: BetterPodcasts (core)
+            job_minutes: 110
+            test_minutes: 100
+          - scheme: BetterPodcasts
+            lane: library
+            check: BetterPodcasts (library UI)
             job_minutes: 110
             test_minutes: 100
           - scheme: BetterPodcastsDesign
+            lane: isolated
             check: BetterPodcastsDesign walkthroughs
             job_minutes: 30
             test_minutes: 25
@@ -50,16 +57,24 @@ jobs:
           path: ${{ runner.temp }}/tests/SourcePackages
           key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Run ${{ matrix.scheme }}
+        id: suite
         timeout-minutes: ${{ matrix.test_minutes }}
-        run: bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests"
+        run: |
+          status=0
+          bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests" "${{ matrix.lane }}" || status=$?
+          # Keep benchmark diagnostics on assertion failures. A timeout leaves an unfinished bundle.
+          if [[ $status == 0 || -f "$RUNNER_TEMP/tests/${{ matrix.scheme }}.xcresult/Info.plist" ]]; then
+            echo "export=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Require discovery regressions and report keyword timings
-        if: matrix.scheme == 'BetterPodcasts'
+        if: matrix.lane == 'core'
         run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --discovery
       - name: Require the offline search benchmark
-        if: ${{ !cancelled() && matrix.scheme == 'BetterPodcasts' }}
+        if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
         run: bash scripts/ci/export-search.sh "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" "$RUNNER_TEMP/search-baseline.json"
       - name: Save judged search results
-        if: ${{ !cancelled() && matrix.scheme == 'BetterPodcasts' }}
+        if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-baseline
@@ -77,11 +92,21 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.scheme }}-failure
+          name: ${{ matrix.scheme }}-${{ matrix.lane }}-failure
           retention-days: 3
           path: |
             ${{ runner.temp }}/tests/${{ matrix.scheme }}.log
             ${{ runner.temp }}/tests/${{ matrix.scheme }}.xcresult
+
+  # Preserve the required check name and fail it if any simulator job failed.
+  isolated:
+    name: BetterPodcasts (isolated)
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every simulator job to pass
+        run: test "${{ needs.tests.result }}" = success
 
   validation:
     name: Projects and ADRs

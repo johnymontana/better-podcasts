@@ -5,19 +5,25 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 
 | Check | What it covers |
 | --- | --- |
-| BetterPodcasts (isolated) | The iOS 17+ Swift 6 player, parser, persistence and navigation tests with [local fixtures](#isolated-player-tests). |
+| BetterPodcasts (isolated) | Requires both [isolated player jobs](#isolated-player-tests) and the design walkthroughs to pass. |
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
 | Projects and ADRs | XcodeGen regeneration of both projects, [offline starter verification](../StarterCatalog/README.md#offline-verification) and validation of the [decision graph](adr-vault.md). |
 
-The [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
-took 72 minutes 54 seconds. Allow 100 minutes for the test step to accommodate
-runner variation and 110 minutes for the job to leave time for failure reports.
-The design suite gets 25 minutes within a 30-minute job. Individual test limits
-are unchanged.
+The [single player job on PR #62](https://github.com/johnymontana/better-podcasts/actions/runs/49679948959/job/153028247386)
+hit the 100-minute test limit before Xcode could finalize its results. The
+player tests now run serially on each of two independent macOS runners.
+**BetterPodcasts (library UI)** runs the UI suites listed in
+[`library_suites`](../scripts/ci/test.sh), including offline, playback and queue journeys.
+**BetterPodcasts (core)** runs everything else, including new suites, discovery
+timings and the offline search benchmark. The same list selects tests on one
+runner and excludes them on the other. Each player job allows 100 minutes for
+testing and 10 more for setup and reporting.
 
-The two schemes run independently, including on changes to the mock. The mock uses fixtures
-for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
-disconnected operation through the [production release checks](Delivery.md#phase-3).
+The design walkthroughs run on a third runner with 25 minutes for testing in a
+30-minute job. Both schemes run on every change, including changes to the mock.
+The mock uses fixtures for [D1, L1 and L2](../DesignSpike/UserStories.md).
+Verify real playback, downloads and disconnected operation through the
+[production release checks](Delivery.md#phase-3).
 
 The isolated check also requires the [offline flight test and its forbidden
 request control](FlightTest.md#pull-request-smoke-test). Keep the [physical
@@ -63,11 +69,24 @@ The production test command verifies Relate 1.6.0 in `Package.resolved`, restric
 to the lockfile and fails on a rewrite. CI caches only `SourcePackages` by architecture,
 Xcode build and lockfile hash.
 
-Both commands unset `TEST_RUNNER_BP_LIVE_TESTS`. The summary lists the skipped
+The player command above runs the full suite. To reproduce the two CI jobs
+separately, use fresh result directories. An optional fourth argument selects
+a named iOS 26.5 simulator. Use different simulators for concurrent runs.
+
+```sh
+results=$(mktemp -d)
+bash scripts/ci/test.sh BetterPodcasts "$results/core" core
+bash scripts/ci/test.sh BetterPodcasts "$results/library" library
+```
+
+All isolated runs unset `TEST_RUNNER_BP_LIVE_TESTS`. The core and full runs list the skipped
 `LiveMediaTests/testDownloadAndPlayLocalEpisode` and `NavigationTests/testAddLiveEpisodeToPlaylist`
 separately. The [judged search baseline](SearchBenchmark.md) stays available as JSON
-for 14 days. On failure, CI also keeps the scheme’s summary log and `.xcresult`
-for three days. The log contains counts, timing, exit status and test identifiers. Verbose diagnostics are disabled.
+for 14 days. On failure, CI also keeps the job’s summary log and `.xcresult`
+for three days in `<scheme>-<lane>-failure`. The log contains counts, timing,
+exit status and test identifiers. If a timeout interrupts Xcode, the bundle
+can be incomplete. CI skips the search export in that case. Verbose diagnostics
+are disabled.
 Result bundles may include test screenshots, so use isolated test data.
 
 ## Isolated player tests
@@ -728,10 +747,11 @@ Use a disposable pull request and record its SHA, runner image, Xcode build, sim
 cache result, counts, skips and elapsed time for each run.
 
 1. Start with a cache miss. If a cache already exists, temporarily add a unique suffix
-   to the cache key on the rehearsal branch. Check all three results and the two live skips.
+   to the cache key on the rehearsal branch. Check all three required results and the two live skips in core.
 2. Re-run the same commit. Confirm a cache hit and compare counts and timings.
-3. Add `XCTFail("CI rehearsal")` to `FeedClientTests.testRSS()`. Confirm only the
-   production check fails. Inspect the failure log and result bundle, then revert the change.
+3. Add `XCTFail("CI rehearsal")` to `FeedClientTests.testRSS()`. Confirm the core job and
+   the combined isolated check fail while the library UI and design jobs pass.
+   Inspect the failure log and result bundle, then revert the change.
 4. Change the `REFERENCES` target in [ADR-0003](adr/0003-on-device-library.md)
    to `[[adr/9999-missing]]`. Confirm **Check ADR vault** fails in **Projects and ADRs**.
    Restore the reference.
