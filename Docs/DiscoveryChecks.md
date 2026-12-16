@@ -50,7 +50,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 
 ### Expected fixture results
 
-The [UI cases](../BetterPodcastsUITests/NavigationTests.swift) use
+The [UI cases](../BetterPodcastsUITests/EpisodeMentionJourneyTests.swift) use
 `BP_TEST_MODE=fixtures` and a fresh `BP_TEST_LIBRARY` UUID per case. Reuse it only
 to relaunch. With `BP_TEST_DISCUSSION=episodes`, the [synthetic review](../BetterPodcasts/Fixtures/FixtureEpisodeDiscussion.json)
 starts in Offline mode. Use `BP_TEST_FORBID_REQUESTS=1` for the strict journey.

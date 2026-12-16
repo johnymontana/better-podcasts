@@ -19,9 +19,6 @@ extension XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    var atlasLights: String { "episode.65fb261ceebec19907ed14c272ed23d4bd3ffc202a2544cafffb96affbf48c1b" }
-    var atlasNight: String { "episode.ee104b5016f1a3d16fa864152cb363d30780404b7f1e87a75c2dbe60461c5db9" }
-    var portLights: String { "episode.5dee078a0e964e41e72bf9ba186ed3e0ddce7dceca9a99166763959b1d8118ac" }
     var ferry: String { "episode.7d2bf7242bf99f5ea498d8187b057b914bff7640a8a69dff98811908144eef11" }
 
     func start(live: Bool = false) -> XCUIApplication {
@@ -32,13 +29,6 @@ private extension XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
         return app
-    }
-
-    func capture(_ title: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = title
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }
 
@@ -249,39 +239,6 @@ final class PostcardShellTests: XCTestCase {
 
 @MainActor
 private extension XCTestCase {
-    func openDiscover(
-        largeText: Bool = false, feed: String = "offline", download: String = "normal",
-        discussion: String? = nil, model: String? = nil, transcript: String? = nil, speech: String? = nil,
-        forbidRequests: Bool = false
-    ) -> XCUIApplication {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "BP_TEST_MODE": "fixtures",
-            "BP_TEST_LIBRARY": UUID().uuidString,
-            "BP_TEST_FEED": feed,
-            "BP_TEST_DOWNLOAD": download
-        ]
-        app.launchEnvironment["BP_TEST_DISCUSSION"] = discussion
-        app.launchEnvironment["BP_TEST_MODEL"] = model
-        app.launchEnvironment["BP_TEST_TRANSCRIPT"] = transcript
-        app.launchEnvironment["BP_TEST_SPEECH"] = speech
-        if forbidRequests { app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1" }
-        if largeText {
-            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        }
-        app.launch()
-        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
-        return app
-    }
-
-    func checkOfflineMode(_ app: XCUIApplication, on: Bool) {
-        let status = on ? "Only downloads can play. Network activity is paused."
-                        : "Turn on to prevent streaming and pause downloads."
-        XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.switches["Offline mode"].firstMatch.value as? String, on ? "1" : "0")
-    }
-
     func waitForOfflineProgress(_ app: XCUIApplication, ready: Int, total: Int) {
         // Match the value on each redraw. A hosted accessibility snapshot can take seven seconds.
         let expected = "\(ready) of \(total) ready"
@@ -294,17 +251,6 @@ private extension XCTestCase {
         let time = app.progressIndicators["Listening time"].firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 10))
         XCTAssertTrue((time.value as? String)?.hasSuffix("of \(minutes) minutes") == true)
-    }
-
-    func openNewPlaylistPicker(_ app: XCUIApplication, named name: String) {
-        app.buttons["Library"].firstMatch.tap()
-        app.buttons["Playlists"].tap()
-        app.buttons["New Playlist"].tap()
-        let alert = app.alerts.firstMatch
-        alert.textFields.firstMatch.typeText(name)
-        alert.buttons["Create"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
-        app.buttons["Add episodes"].tap()
     }
 
     func openPreparedPlaylist(_ app: XCUIApplication, named name: String) {
@@ -337,28 +283,6 @@ private extension XCTestCase {
         let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         let to = position.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
         from.press(forDuration: 0.3, thenDragTo: to)
-    }
-
-    func tapSwitch(_ control: XCUIElement) {
-        XCTAssertTrue(control.waitForExistence(timeout: 6))
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-    }
-
-    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
-        tapSwitch(app.switches["Offline mode"].firstMatch)
-        checkOfflineMode(app, on: on)
-    }
-
-    func tap(_ element: XCUIElement, in app: XCUIApplication) {
-        // At accessibility sizes a lazy row may not exist until its page scrolls.
-        for _ in 0..<3 {
-            if element.waitForExistence(timeout: 2), element.isHittable {
-                element.tap()
-                return
-            }
-            app.swipeUp()
-        }
-        XCTFail("Could not reach \(element)")
     }
 }
 
@@ -631,307 +555,6 @@ final class ThreadNavigationTests: XCTestCase {
         tap(online.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.'")).firstMatch, in: online)
         XCTAssertTrue(online.buttons["Read discussion"].waitForExistence(timeout: 5))
         XCTAssertTrue(online.buttons["Read discussion"].label.contains("Show only"))
-    }
-}
-
-@MainActor
-final class EpisodeMentionJourneyTests: XCTestCase {
-    private let firstTrip = "episode.81ce1c18b264a619b1ae098f859b12808799b250fabdc3759af3554907493fcc"
-
-    func testOfflineSaveQueueAndRestore() {
-        let app = openDiscover(discussion: "episodes", forbidRequests: true)
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode.'"))
-        func queue(_ action: String) {
-            tap(app.buttons["Episode options"], in: app)
-            app.buttons[action].tap()
-            app.navigationBars.buttons.firstMatch.tap()
-        }
-        func library(_ title: String) {
-            tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch, in: app)
-        }
-
-        capture("Discover with episode mentions")
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons.matching(identifier: atlasLights).count, 1)
-        XCTAssertEqual(app.buttons.matching(identifier: portLights).count, 1)
-        tap(app.buttons[atlasLights], in: app)
-        XCTAssertTrue(app.staticTexts["Offline mode · Audio unavailable"].waitForExistence(timeout: 5))
-        tap(app.buttons["Save Episode"], in: app)
-        XCTAssertTrue(app.buttons["Remove from Saved"].waitForExistence(timeout: 5))
-        tap(app.buttons["discussion.source.2"], in: app)
-        XCTAssertTrue(app.staticTexts["Item 2"].waitForExistence(timeout: 5))
-        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.identifier), [atlasLights, firstTrip])
-        tap(app.buttons["reply.3"], in: app)
-        XCTAssertTrue(app.staticTexts["Item 3"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["parent.2"].exists)
-        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
-        queue("Play Last")
-
-        XCTAssertTrue(app.staticTexts["Possible episodes"].waitForExistence(timeout: 5))
-        let night = app.buttons[atlasNight]
-        XCTAssertTrue(night.label.contains("The guest appeared twice."))
-        XCTAssertTrue(night.label.contains("Listing only"))
-        tap(night, in: app)
-        let single = app.buttons["Read discussion"]
-        XCTAssertTrue(single.waitForExistence(timeout: 5))
-        XCTAssertTrue(single.label.contains("Possible match"))
-        tap(single, in: app)
-        XCTAssertTrue(app.staticTexts["Item 3"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        queue("Play Next")
-        tap(app.buttons[firstTrip], in: app)
-        queue("Play Last")
-        XCTAssertFalse(app.buttons["Open player"].exists)
-
-        app.terminate()
-        app.launch()
-        tap(app.buttons["Offline"].firstMatch, in: app)
-        checkOfflineMode(app, on: true)
-        app.buttons["Library"].firstMatch.tap()
-        library("Up Next")
-        XCTAssertTrue(app.staticTexts["3 queued"].waitForExistence(timeout: 5))
-        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.identifier), [atlasNight, atlasLights, firstTrip])
-        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 3)
-        XCTAssertFalse(app.buttons["Remove download"].exists)
-        capture("Up Next after offline relaunch")
-        app.buttons["Play Night crossing"].tap()
-        let alert = app.alerts["Not downloaded"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["Stay offline"].tap()
-        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.identifier), [atlasNight, atlasLights, firstTrip])
-        app.navigationBars.buttons.firstMatch.tap()
-        library("Saved episodes")
-        XCTAssertTrue(app.buttons[atlasLights].waitForExistence(timeout: 5))
-        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.identifier), [atlasLights])
-        app.navigationBars.buttons.firstMatch.tap()
-        library("History")
-        XCTAssertTrue(app.staticTexts["No listening history"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Open player"].exists)
-    }
-
-    private func retryNightCrossing(queued: Bool) -> XCUIApplication {
-        let app = openDiscover(largeText: true, discussion: "episodes", forbidRequests: true)
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        let night = app.buttons[atlasNight]
-        XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
-        if queued {
-            tap(night, in: app)
-            tap(app.buttons["Episode options"], in: app)
-            app.buttons["Play Last"].tap()
-        }
-        app.terminate()
-        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
-        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
-        app.launch()
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 8))
-        tap(night, in: app)
-        XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["Episode options"].label, "More actions for Night crossing")
-        XCTAssertTrue(app.buttons["Save Episode"].exists)
-        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Read discussion"].label.contains("Possible match"))
-        capture("Night crossing before local retry")
-        tap(app.buttons["Try again"], in: app)
-        return app
-    }
-
-    func testOfflineRetryWithdrawsOpenEpisodeAndActions() {
-        let app = retryNightCrossing(queued: false)
-        XCTAssertTrue(app.staticTexts["Episode unavailable"].waitForExistence(timeout: 8))
-        capture("Withdrawn listing at Accessibility Large")
-        XCTAssertFalse(app.staticTexts["Night crossing"].exists)
-        for action in ["Episode options", "Save Episode", "Play Night crossing", "Download episode",
-                       "More like this", "Read discussion"] {
-            XCTAssertFalse(app.buttons[action].exists, action)
-        }
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons[portLights].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons[atlasNight].exists)
-    }
-
-    func testOfflineRetryKeepsQueuedEpisodeWithoutWithdrawnSource() {
-        let app = retryNightCrossing(queued: true)
-        let fallback = app.buttons["Read discussion"]
-        let showOnly = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Show only'")).firstMatch
-        XCTAssertTrue(showOnly.waitForExistence(timeout: 8))
-        XCTAssertFalse(fallback.label.contains("Possible match"))
-        XCTAssertTrue(app.staticTexts["Night crossing"].exists)
-        XCTAssertTrue(app.buttons["Save Episode"].exists)
-        capture("Queued listing after withdrawal")
-        tap(app.buttons["Episode options"], in: app)
-        XCTAssertTrue(app.buttons["Remove from Queue"].waitForExistence(timeout: 5))
-    }
-
-    func testOfflineRetryUpdatesFilteredShowDiscoverAndPicker() {
-        let app = openDiscover(discussion: "episodes", forbidRequests: true)
-        let trip = app.buttons[firstTrip]
-        XCTAssertTrue(trip.waitForExistence(timeout: 8))
-        app.terminate()
-        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
-        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
-        app.launch()
-        XCTAssertTrue(trip.waitForExistence(timeout: 8))
-        XCTAssertTrue(trip.label.contains("First trip of the day"))
-        tap(app.buttons["show.atlas"], in: app)
-        let field = app.textFields["Search episodes"]
-        tap(field, in: app)
-        field.typeText("Night\n")
-        XCTAssertTrue(app.buttons[atlasNight].waitForExistence(timeout: 5))
-        app.swipeDown()
-        tap(app.buttons["Try again"], in: app)
-        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
-        XCTAssertEqual(field.value as? String, "Night")
-        XCTAssertFalse(app.buttons[atlasNight].exists)
-        XCTAssertFalse(app.buttons["Play Night crossing"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(trip.waitForExistence(timeout: 5))
-        XCTAssertTrue(trip.label.contains("Episode from 2025-01-02"))
-        openNewPlaylistPicker(app, named: "Crossings")
-        let search = app.textFields["Episode or show"]
-        tap(search, in: app)
-        search.typeText("Night\n")
-        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Night crossing"].exists)
-        XCTAssertFalse(app.buttons["Add"].isEnabled)
-    }
-
-    func testOfflineRetryWithdrawalUpdatesSavedQueueAndOpenDetails() {
-        let app = openDiscover(discussion: "episodes", forbidRequests: true)
-        let trip = app.buttons[firstTrip]
-        let updated = "Episode from 2025-01-02 at 13:00 UTC"
-        let options = app.buttons["Episode options"]
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        tap(trip, in: app)
-        tap(app.buttons["Save Episode"], in: app)
-        tap(options, in: app)
-        app.buttons["Play Last"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
-
-        app.terminate()
-        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
-        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
-        app.launch()
-        tap(app.buttons["Library"].firstMatch, in: app)
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved episodes'")).firstMatch, in: app)
-        tap(trip, in: app)
-        XCTAssertTrue(app.staticTexts["First trip of the day"].waitForExistence(timeout: 5))
-        tap(app.buttons["Try again"], in: app)
-        XCTAssertTrue(app.staticTexts[updated].waitForExistence(timeout: 8))
-        XCTAssertEqual(options.label, "More actions for " + updated)
-        XCTAssertTrue(app.buttons["Remove from Saved"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(trip.waitForExistence(timeout: 5))
-        XCTAssertTrue(trip.label.contains(updated))
-        app.navigationBars.buttons.firstMatch.tap()
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
-        XCTAssertTrue(trip.waitForExistence(timeout: 5))
-        XCTAssertTrue(trip.label.contains(updated))
-        XCTAssertTrue(app.buttons["Play " + updated].exists)
-    }
-
-    func testEmptyCollectionPreservesDiscoverFilters() {
-        let app = openDiscover(discussion: "pair")
-        tap(app.buttons["Filter episodes, All topics"], in: app)
-        app.buttons["Business"].tap()
-        tap(app.buttons["On this device"], in: app)
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        XCTAssertTrue(app.staticTexts["No reviewed episode mentions yet"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Confirmed mentions"].exists)
-        XCTAssertFalse(app.staticTexts["Possible episodes"].exists)
-        tap(app.buttons["Back to shows"], in: app)
-        XCTAssertTrue(app.buttons["Filter episodes, Business"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["On this device"].isSelected)
-        XCTAssertTrue(app.staticTexts["No matching downloads"].exists)
-    }
-
-    func testRefreshThenRetryWithdrawalWithOpenSource() {
-        let app = openDiscover(feed: "normal", discussion: "episodes")
-        let lights = app.buttons[atlasLights]
-        let collection = app.buttons["Episodes mentioned on HN"]
-        let publisher = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
-        tap(collection, in: app)
-        tap(lights, in: app)
-        XCTAssertTrue(app.staticTexts["Lights at the harbor"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
-        toggleOfflineMode(app, on: false)
-        app.buttons["Discover"].firstMatch.tap()
-        tap(app.buttons["Atlas"], in: app)
-        XCTAssertTrue(publisher.waitForExistence(timeout: 8))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Same publisher title"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(lights.waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.label.contains("Same publisher title"))
-        XCTAssertTrue(app.buttons[atlasNight].label.contains("Evening ferry"))
-        XCTAssertTrue(app.buttons[atlasNight].label.contains("Possible match"))
-
-        // Keep the previous review visible until the listener retries inside item 2.
-        app.terminate()
-        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
-        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
-        app.launch()
-        tap(collection, in: app)
-        XCTAssertTrue(app.staticTexts["Couldn’t prepare the local discussion."].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].exists)
-        tap(lights, in: app)
-        tap(app.buttons["discussion.source.2"], in: app)
-        XCTAssertTrue(app.buttons["reply.3"].waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.exists)
-        tap(app.buttons["Try again"], in: app)
-        XCTAssertTrue(app.staticTexts["Deleted comment"].waitForExistence(timeout: 8))
-        XCTAssertFalse(lights.exists)
-        tap(app.buttons["reply.3"], in: app)
-        XCTAssertTrue(app.staticTexts["Item 3"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons[atlasNight].exists)
-        XCTAssertFalse(lights.exists)
-        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
-        let fallback = app.buttons["Read discussion"]
-        XCTAssertTrue(fallback.waitForExistence(timeout: 5))
-        XCTAssertTrue(fallback.label.contains("Show only"))
-        XCTAssertFalse(app.buttons["discussion.source.3"].exists)
-        tap(app.buttons["Atlas"], in: app)
-        app.pullToRefreshShow()
-        XCTAssertTrue(publisher.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(fallback.waitForExistence(timeout: 5))
-        XCTAssertTrue(fallback.label.contains("Show only"))
-        tap(fallback, in: app)
-        XCTAssertTrue(app.staticTexts["Deleted comment"].waitForExistence(timeout: 5))
-        XCTAssertFalse(lights.exists)
-        for _ in 0..<2 { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssertTrue(app.buttons[portLights].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Possible episodes"].exists)
-        XCTAssertFalse(lights.exists)
-    }
-
-    func testLabelsAtAccessibilityLarge() {
-        let app = openDiscover(largeText: true, discussion: "episodes", forbidRequests: true)
-        tap(app.buttons["Episodes mentioned on HN"], in: app)
-        let lights = app.buttons[atlasLights]
-        XCTAssertTrue(lights.waitForExistence(timeout: 8))
-        XCTAssertTrue(lights.label.contains("Listing only"))
-        capture("Stacked episode actions")
-        let possible = app.buttons[atlasNight]
-        for _ in 0..<8 where !possible.isHittable { app.swipeUp() }
-        XCTAssertTrue(possible.isHittable)
-        XCTAssertTrue(possible.label.contains("Possible match"))
-        XCTAssertFalse(app.buttons["More episodes"].exists)
-        for _ in 0..<8 where !lights.isHittable { app.swipeDown() }
-        tap(lights, in: app)
-        let source = app.buttons["discussion.source.3"]
-        XCTAssertTrue(source.waitForExistence(timeout: 5))
-        XCTAssertTrue(source.label.contains("Possible match"))
-        XCTAssertTrue(source.label.contains("Item 3"))
-        XCTAssertTrue(source.label.contains("The guest appeared twice."))
-        app.swipeUp()
-        capture("Sources at Accessibility Large")
-        tap(source, in: app)
-        XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.label.contains("Possible match"))
-        XCTAssertFalse(lights.label.contains("This episode"))
-        capture("Reply at Accessibility Large")
     }
 }
 
