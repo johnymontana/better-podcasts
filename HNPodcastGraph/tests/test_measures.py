@@ -6,7 +6,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from hn_podcast_graph.contracts import (
-    Candidate, Capture, Correction, Extraction, Hypothesis, Item, Mention, Pair,
+    Candidate, CandidateOutcome, Capture, Correction, Extraction, Hypothesis, Item, Mention, Pair,
     Projection, Resolution, Target, stable_id,
 )
 from hn_podcast_graph.measures import (
@@ -83,10 +83,12 @@ def thread(example, rows):
             )
             mentions.append(span)
             for j, hypothesis in enumerate(span.hypotheses):
+                outcome = CandidateOutcome.HEADLINE
+                if symbol == "~":
+                    outcome = CandidateOutcome.AMBIGUOUS if j else CandidateOutcome.BROADER_ONLY
                 candidates.append(Candidate(
                     mention_id=template.mention_id(n, span), hypothesis_index=j,
-                    target_id=hypothesis.name, status="ambiguous" if symbol == "~" else "resolved",
-                    headline=symbol != "~", broader=j == 0,
+                    target_id=hypothesis.name, outcome=outcome,
                 ))
         extractions.append(Extraction(hn_id=n, status="ok" if text else "unavailable", mentions=mentions))
     capture = Capture.model_validate(template.model_dump() | {"items": items})

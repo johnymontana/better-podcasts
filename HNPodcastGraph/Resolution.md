@@ -75,9 +75,12 @@ probability calibration.
   establish episode parentage or promote a series. A null selection
   excludes the mention.
 
-Each hypothesis gets one outcome before the resolver merges targets for
-display. The graph keeps the same three properties on each `CANDIDATE`
-edge. Reading an export rejects combinations outside this table.
+Each hypothesis gets one `CandidateOutcome` before the resolver merges
+targets for display. In Python, construct a candidate with
+`outcome=CandidateOutcome.HEADLINE` or another decision. Read the derived
+`status`, `headline` and `broader` properties on the candidate. Saved JSON
+and `CANDIDATE` edges keep these three properties. Decoding rejects
+combinations outside this table and requires actual booleans.
 
 | Outcome | `status` | `headline` | `broader` |
 |---|---|---|---|
@@ -94,8 +97,10 @@ Duplicate or foreign choices and out-of-range indexes fail validation.
 
 ## Resolver entry points
 
-All four operations take `capture, extractions, run_dir`. They share the
-same matching rules. Only live resolution can make requests or save data.
+Python callers of the removed `resolve` function now choose an operation
+from `hn_podcast_graph.resolve` and omit the `replay` flag. All take
+`capture, extractions, run_dir` and share the same matching rules.
+Only live resolution can make requests or save data.
 
 - `resolve_live(..., corrections=None)` binds choices in
   `resolve/revision.json` to the capture, normalization and ordered
@@ -104,6 +109,9 @@ same matching rules. Only live resolution can make requests or save data.
 - `resolve_original(...)` requires the saved binding and all requested
   observations. On sealed runs it also checks the manifest's correction
   digest. Missing, invalid or stale bindings fail.
+- `resolve_preview(..., corrections=choices)` replaces pre-seal
+  `replay=True` calls with a list of corrections. It requires the saved
+  extraction binding and tries the replacements without saving them.
 - `resolve_reviewed(..., review=revision, baseline=study.resolution)`
   accepts a `Revision` and the original resolution after the pipeline
   verifies the baseline. It checks the original binding, validates
@@ -112,9 +120,10 @@ same matching rules. Only live resolution can make requests or save data.
   spans with only the supplied choices. It skips the binding and requires
   all requested observations.
 
-The compatibility entry point `resolve` still honors the seal even with
-`replay=False`. Direct correction lists, including `[]`, are rejected on a
-sealed run. Use reviewed replay to publish a separate result.
+For a sealed run use `resolve_original` to restore the saved choices.
+Both `resolve_live` and `resolve_preview` reject sealed runs, even with
+`corrections=[]`. To publish a revision, pass it to the pipeline for
+baseline verification. The `run`, `resume` and `replay` CLI is unchanged.
 
 ## Reviewing omissions
 

@@ -13,6 +13,7 @@ source starts at item 50876124.
 | `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
 | `resolve.py` | `resolve_live(capture, extractions, run_dir, *, corrections=None) -> Resolution` | Fetch or reuse publisher evidence and bind original choices before sealing |
 | `resolve.py` | `resolve_original(capture, extractions, run_dir) -> Resolution` | Reproduce original choices using frozen observations |
+| `resolve.py` | `resolve_preview(capture, extractions, run_dir, *, corrections: list[Correction]) -> Resolution` | Try replacement choices for the saved extraction before sealing without writing |
 | `resolve.py` | `resolve_reviewed(capture, extractions, run_dir, *, review: Revision, baseline: Resolution) -> Resolution` | Apply review using only observations attested by the verified baseline |
 | `resolve.py` | `resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None) -> Resolution` | In-memory preview from cached observations with only the supplied choices |
 | `pipeline.py` | `async run(directory: Path, *, mode: str, model: str \| None = None, budget: Budget \| None = None, corrections: list[Correction] \| Revision \| None = None) -> Path` | Run, resume, verified replay and publication |
@@ -70,6 +71,8 @@ cannot fit. A cache hit requires no new reservation.
   Keep series references at show level, outside both sets.
 - `NODE_PROPERTIES`, `EDGE_PROPERTIES` and `PATTERNS` define the graph.
   Preserve the hypothesis index when writing candidate relationships.
+  Set `Candidate.outcome` to one `CandidateOutcome`. JSON records and graph
+  edges store its [three derived fields](Resolution.md) unchanged.
   Write one headline pair per sorted show ID pair. Use `projection.digest()`
   for provenance and `gds_run.validate_against(projection)` to check coverage
   including isolates.
@@ -77,11 +80,12 @@ cannot fit. A cache hit requires no new reservation.
 
 ## Review provenance
 
-The top-level `manifest.json` seals the run. The compatibility entry point
-`resolve` then enforces
-the original binding and correction digest even with `replay=False`. Direct
-correction lists are only for unsealed runs. Use `resolve_frozen` to preview
-changes without reading or writing the binding.
+Python callers should replace `resolve(..., replay=...)` with the
+[operation for their inputs](Resolution.md#resolver-entry-points).
+The top-level `manifest.json` seals the run and closes `resolve_live` and
+the bound `resolve_preview`. Use `resolve_original` to check the binding
+and replay saved choices. Use `resolve_frozen` for a read-only preview
+independent of the binding.
 
 `await pipeline.run(directory, mode="replay", corrections=revision)` verifies the
 baseline and passes its resolution into the single matching pass. Read the

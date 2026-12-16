@@ -7,8 +7,8 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from hn_podcast_graph.contracts import (
-    Addition, Budget, Capture, Correction, Extraction, GDSResult, GDSRun, Hypothesis, Pair, Projection,
-    Resolution, Revision, RunProvenance, stable_id, validate_extractions,
+    Addition, Budget, Candidate, CandidateOutcome, Capture, Correction, Extraction, GDSResult, GDSRun,
+    Hypothesis, Pair, Projection, Resolution, Revision, RunProvenance, stable_id, validate_extractions,
 )
 
 
@@ -127,31 +127,50 @@ def test_invalid_resolution_references(capture, extractions, resolution):
     with pytest.raises(ValueError, match="correction"):
         resolution.validate_against(mentions)
     resolution.corrections.clear()
-    choice.headline = choice.broader = True
-    with pytest.raises(ValueError, match="headline"):
-        resolution.validate_against(mentions)
     choice.target_id = "unknown"
     with pytest.raises(ValueError, match="reference"):
         resolution.validate_against(mentions)
 
 
-def test_only_supported_candidate_encodings_round_trip(resolution):
-    allowed = {
-        ("resolved", True, True),
-        ("ambiguous", False, True),
-        ("ambiguous", False, False),
-        ("provisional", False, False),
-        ("rejected", False, False),
-    }
-    data = resolution.model_dump(mode="json")
-    for status, headline, broader in product(
-            ["resolved", "ambiguous", "provisional", "rejected"], [False, True], [False, True]):
-        data["candidates"][0].update(status=status, headline=headline, broader=broader)
-        if (status, headline, broader) in allowed:
-            assert Resolution.model_validate_json(json.dumps(data)).model_dump(mode="json") == data
-        else:
-            with pytest.raises(ValidationError, match="combination"):
-                Resolution.model_validate_json(json.dumps(data))
+@pytest.mark.parametrize("field", ["status", "headline", "broader"])
+def test_candidate_properties_are_read_only(resolution, field):
+    choice = resolution.candidates[0]
+    with pytest.raises(AttributeError):
+        setattr(choice, field, getattr(choice, field))
+
+
+def test_candidate_requires_an_actual_decision(resolution):
+    choice = resolution.candidates[0]
+    with pytest.raises(ValidationError):
+        choice.outcome = CandidateOutcome.HEADLINE.value
+    assert choice.outcome is CandidateOutcome.HEADLINE
+
+
+@pytest.mark.parametrize("status, headline, broader", [
+    fields for fields in product(["resolved", "ambiguous", "provisional", "rejected"],
+                                 [False, True], [False, True])
+    if fields not in {outcome.value for outcome in CandidateOutcome}
+] + [
+    ("resolved", 1, True), ("ambiguous", False, 0), ("rejected", "false", False),
+    ("unknown", False, False), (None, False, False),
+])
+def test_invalid_candidate_encoding(status, headline, broader):
+    data = dict(mention_id="m", hypothesis_index=0, target_id="t",
+                status=status, headline=headline, broader=broader)
+    with pytest.raises(ValidationError):
+        Candidate.model_validate_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("failure", ["unverified", "competing"])
+def test_eligibility_requires_verified_unique_selection(capture, extractions, resolution, failure):
+    first, second = resolution.candidates[-2:]
+    first.outcome = CandidateOutcome.BROADER_ONLY
+    if failure == "unverified":
+        next(t for t in resolution.targets if t.id == first.target_id).checks.clear()
+    else:
+        second.outcome = CandidateOutcome.HEADLINE
+    with pytest.raises(ValueError, match="ineligible or competing"):
+        resolution.validate_against(validate_extractions(capture, extractions))
 
 
 def test_projection_and_gds_coverage():

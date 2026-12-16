@@ -11,7 +11,8 @@ from enum import Enum
 from typing import Annotated, Literal, Self
 
 from pydantic import (
-    AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, NonNegativeInt, PositiveInt, model_validator,
+    AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, NonNegativeInt, PositiveInt,
+    ValidationInfo, computed_field, model_validator,
 )
 
 Text = Annotated[str, Field(pattern=r"\S")]
@@ -283,22 +284,42 @@ class CandidateOutcome(Enum):
     REJECTED = ("rejected", False, False)
 
 
-class Candidate(Record):
+class Candidate(Record, validate_assignment=True):
     mention_id: Text
     hypothesis_index: NonNegativeInt  # frozen order, never sorted by confidence
     target_id: Text
-    status: Literal["resolved", "provisional", "ambiguous", "rejected"]
-    headline: bool
-    broader: bool
+    outcome: CandidateOutcome = Field(exclude=True)
     support_note: Text | None = None
 
-    @model_validator(mode="after")
-    def check_outcome(self) -> Self:
-        try:
-            CandidateOutcome((self.status, self.headline, self.broader))
-        except ValueError as error:
-            raise ValueError("invalid candidate status, headline and broader combination") from error
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def decode_outcome(cls, data, info: ValidationInfo):
+        """Graph edges and saved JSON use the same three properties."""
+        if info.mode != "json" or not isinstance(data, dict):
+            return data
+        status = data.pop("status", None)
+        headline = data.pop("headline", None)
+        broader = data.pop("broader", None)
+        # Enum lookup alone also accepts integers equal to True or False.
+        if "outcome" in data or type(headline) is not bool or type(broader) is not bool:
+            raise ValueError("invalid candidate properties")
+        data["outcome"] = CandidateOutcome((status, headline, broader))
+        return data
+
+    @computed_field
+    @property
+    def status(self) -> str:
+        return self.outcome.value[0]
+
+    @computed_field
+    @property
+    def headline(self) -> bool:
+        return self.outcome.value[1]
+
+    @computed_field
+    @property
+    def broader(self) -> bool:
+        return self.outcome.value[2]
 
 
 class Resolution(Review):
@@ -327,7 +348,6 @@ class Resolution(Review):
             mention = mentions[c.mention_id]
             if (target.kind == "episode") != (mention.kind == "episode"):
                 raise ValueError("candidate kind mismatch")
-            c.check_outcome()
             if c.broader:
                 if (c.mention_id in selected or mention.kind == "series"
                         or not any(t.outcome == "verified" for t in target.checks)):
