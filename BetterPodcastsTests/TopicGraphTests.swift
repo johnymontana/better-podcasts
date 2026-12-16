@@ -208,14 +208,9 @@ final class TopicGraphTests: EpisodeFixtureTests {
 
     @MainActor
     func testTopicChoicesFollowReviewPublicationAndLocalRetryWithSameStarter() async throws {
-        let services = AppServices(environment: ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": UUID().uuidString,
-                                                 "BP_TEST_DISCUSSION": "episodes"])
+        let services = episodeFixture("episodes")
         let path = try XCTUnwrap(services.databaseURL)
         try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        addTeardownBlock {
-            services.preferences.removePersistentDomain(forName: services.sessionID)
-            try FileManager.default.removeItem(at: path.deletingLastPathComponent())
-        }
         let seed = try await EpisodeRepository.Seed.bundled(services: services)
         let starter = try XCTUnwrap(seed)
         let review = try await DiscussionRepository.Seed.bundled(services: services)
