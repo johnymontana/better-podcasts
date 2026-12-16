@@ -70,7 +70,14 @@ actor AudioFiles {
         let taskID: Int
 
         private static let key = "com.johnymontana.BetterPodcasts.transfer.v1"
-        var stageName: String { ".\(episode.id).\(taskID)" }
+        var stageName: String { Self.stageName(episode.id, taskID) }
+        static func stageName(_ id: String, _ taskID: Int) -> String { ".\(id).\(taskID)" }
+
+        static func stageIdentity(_ name: String) -> (id: String, taskID: Int)? {
+            guard name.hasPrefix("."), let dot = name.lastIndex(of: "."), dot > name.startIndex,
+                  let taskID = Int(name[name.index(after: dot)...]) else { return nil }
+            return (String(name[..<dot].dropFirst()), taskID)
+        }
 
         func attach(to url: URL) throws {
             let data = try JSONEncoder().encode(self)
@@ -112,15 +119,41 @@ actor AudioFiles {
     }
 
     struct Inventory: Sendable {
-        var files: [String: [URL]] = [:]
-        var transfers: [String: [Candidate]] = [:]
-        var unreadable: [String: URL] = [:]
+        fileprivate var files: [String: [URL]] = [:]
+        fileprivate var unreadable: [String: [URL]] = [:]
+        fileprivate var blockedTasks: [String: Int] = [:]
+        fileprivate(set) var transfers: [String: [Candidate]] = [:]
+
+        var hasErrors: Bool { !unreadable.isEmpty }
+        func finals(_ id: String) -> [URL] { files[id] ?? [] }
+        func stage(_ id: String, taskID: Int?) -> URL? {
+            taskID.flatMap { files[Transfer.stageName(id, $0)]?.first }
+        }
+        func blockedStage(_ id: String, taskID: Int?) -> URL? {
+            taskID.flatMap { unreadable[Transfer.stageName(id, $0)]?.first }
+        }
+        func blockedFinal(_ id: String, audio: VerifiedAudio?) -> URL? {
+            unreadable[id]?.first { audio == nil || $0.pathExtension == audio?.ext }
+        }
+
+        // An unreadable identity can defer adoption, never authorize it.
+        func defersAdoption(_ id: String, taskID: Int? = nil) -> Bool {
+            if unreadable[id] != nil { return true }
+            guard let blocked = blockedTasks[id] else { return false }
+            return taskID.map { blocked >= $0 } ?? true
+        }
+
+        func hasTransfer(_ id: String, taskID: Int) -> Bool {
+            stage(id, taskID: taskID) != nil || blockedStage(id, taskID: taskID) != nil ||
+                unreadable[id] != nil || transfers[id]?.contains { $0.transfer.taskID == taskID } == true
+        }
     }
 
-    func inventory(committed: [String: VerifiedAudio]) throws -> Inventory {
+    func inventory(committed: [String: VerifiedAudio], for id: String? = nil) throws -> Inventory {
         var result = Inventory()
         for url in try contents() {
             let name = url.deletingPathExtension().lastPathComponent
+            if let id, name != id, Transfer.stageIdentity(name)?.id != id { continue }
             do {
                 // A commit may have succeeded just before metadata cleanup.
                 if let audio = committed[name], audio.ext == url.pathExtension,
@@ -133,14 +166,17 @@ actor AudioFiles {
                     result.files[name, default: []].append(url)
                 }
             } catch {
-                result.unreadable[name] = url
+                result.unreadable[name, default: []].append(url)
+                if let (id, task) = Transfer.stageIdentity(name) {
+                    result.blockedTasks[id] = max(result.blockedTasks[id] ?? task, task)
+                }
             }
         }
         return result
     }
 
     func stagedFile(for episode: Episode, taskID: Int) throws -> URL? {
-        let name = ".\(episode.id).\(taskID)"
+        let name = Transfer.stageName(episode.id, taskID)
         guard let url = try contents().first(where: { $0.deletingPathExtension().lastPathComponent == name })
         else { return nil }
         // An absent attribute is valid for a legacy stage. A conflict is not.
