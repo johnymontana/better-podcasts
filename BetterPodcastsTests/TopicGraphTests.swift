@@ -95,6 +95,82 @@ final class TopicGraphTests: EpisodeFixtureTests {
         }
     }
 
+    func testReviewedTopicsOutsideTheFeedWindowSurviveCorrectionsAndRebuild() async throws {
+        let url = try temporaryStore()
+        let catalog = try catalog()
+        // The added Acquired listing from item 50877348, with synthetic publisher data.
+        var visa = episode("38dfc25e9a08dccf6566c807276580c9519a7a11d9422b5855cb189ce27ff3f3",
+                           title: "How Visa built its payment network")
+        var possible = episode("possible")
+        let starter = try seed([visa, possible], addedListings: 2)
+        let review = try reviewSeed("both", catalog: catalog, starter: starter,
+                                    entries: [reviewed(visa), reviewed(possible, possible: true)])
+
+        func assertDirect(_ repo: EpisodeRepository, _ item: Episode, _ topic: String) async throws {
+            let evidence = try await repo.topics(for: item.id)
+            XCTAssertEqual(evidence.map(\.topic.id), [topic])
+            XCTAssertEqual(evidence.map(\.source), ["Episode.category"])
+            XCTAssertEqual(evidence.map(\.inherited), [false])
+            let matches = try await repo.discover(topicID: topic)
+            XCTAssertEqual(matches.episodes.map(\.id), [item.id])
+        }
+
+        do {
+            let store = try await LibraryStore.open(at: url)
+            let (shows, _) = try await store.load(catalog: catalog)
+            let acquired = try XCTUnwrap(shows.first { $0.id == show })
+            let repo = EpisodeRepository(store: store)
+            try await DiscussionRepository(store: store).importSeed(review, starter: starter)
+            let newer = (0..<100).map { episode("new\($0)", time: 200) }
+            visa.publisherTags = ["Science"]
+            possible.publisherTags = ["Tech", "Technology"]
+            var update = try await repo.publish(newer + [visa, possible], for: acquired, status: FeedStatus(checked: .now))
+            try await assertDirect(repo, visa, "science")
+            try await assertDirect(repo, possible, "technology")
+            let business = try await repo.discover(topicID: "business", limit: 100)
+            XCTAssertEqual(business.episodes.count, 100)
+            XCTAssertNil(business.next)
+
+            visa.publisherTags = ["History"]
+            update = try await repo.publish([visa], for: acquired, status: update.status)
+            let old = try await repo.discover(topicID: "science")
+            XCTAssertTrue(old.episodes.isEmpty)
+            try await assertDirect(repo, visa, "history")
+            _ = try await repo.publish([episode("newest", time: 300)], for: acquired, status: update.status)
+            try await store.checkpoint()
+        }
+
+        let store = try await LibraryStore.open(at: url)
+        let (shows, _) = try await store.load(catalog: catalog)
+        let acquired = try XCTUnwrap(shows.first { $0.id == show })
+        let repo = EpisodeRepository(store: store)
+        let discussion = DiscussionRepository(store: store)
+        try await assertDirect(repo, visa, "history")
+        try await store.rebuildTopics()
+        try await assertDirect(repo, visa, "history")
+        try await assertDirect(repo, possible, "technology")
+        let retained = try await store.db.read("MATCH (e:Episode) WHERE e.inFeed = false RETURN e.id AS id")
+        XCTAssertEqual(try Set(retained.map { try $0.get("id", as: String.self) }), [visa.id, possible.id])
+        let mentions = try await discussion.mentionedEpisodes()
+        XCTAssertEqual(mentions.items.map(\.certainty), [.confirmed, .possible])
+
+        visa.publisherTags = ["Unknown"]
+        _ = try await repo.publish([visa], for: acquired, status: repo.feedStatus(acquired))
+        let inherited = try await repo.topics(for: visa.id)
+        XCTAssertEqual(inherited.map(\.topic.id), ["business"])
+        XCTAssertEqual(inherited.map(\.inherited), [true])
+        let history = try await repo.discover(topicID: "history")
+        XCTAssertTrue(history.episodes.isEmpty)
+
+        let withdrawn = try reviewSeed("none", catalog: catalog, starter: starter, entries: [])
+        try await discussion.importSeed(withdrawn, starter: starter)
+        let technology = try await repo.discover(topicID: "technology")
+        XCTAssertTrue(technology.episodes.isEmpty)
+        let remaining = try await repo.discover(limit: 100)
+        XCTAssertEqual(remaining.episodes.count, 100)
+        XCTAssertNil(remaining.next)
+    }
+
     func testTagOnlyCorrectionsAndUnmappedPublisherValues() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         let (shows, _) = try await store.load(catalog: catalog())

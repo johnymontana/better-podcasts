@@ -90,7 +90,9 @@ extension LibraryStore {
             let after = last
             let ids = try await db.write { tx in
                 let rows = try tx.run("""
-                    MATCH (e:Episode) WHERE e.inFeed = true AND e.publisherTags IS NOT NULL AND e.id > \(after)
+                    MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                    WHERE p.catalog = s.catalog AND p.id = e.showID AND e.publisherTags IS NOT NULL
+                        AND e.id > \(after) AND \(EpisodeRepository.isListed)
                     RETURN e.id AS id, e.publisherTags AS tags ORDER BY id LIMIT 128
                     """)
                 let tags = try rows.map { try ($0.get("id", as: String.self), $0.get("tags", as: [String].self)) }
@@ -113,7 +115,7 @@ extension LibraryStore {
         try tx.run("""
             UNWIND \(links) AS link MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: link.id}),
                 (t:Topic {id: link.topic})
-            WHERE p.catalog = s.catalog AND e.inFeed = true
+            WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isListed)
             CREATE (e)-[:ABOUT {source: 'Episode.category', revision: \(taxonomy.revision)}]->(t)
             """)
     }
