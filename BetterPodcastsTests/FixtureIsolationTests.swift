@@ -143,6 +143,89 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         XCTAssertEqual(guests.discussionRevision, revision + "-deleted")
     }
 
+    func testGuestFixtureRejectsMissingSecondListingBeforeInstallingCredits() async throws {
+        try await checkGuestRollback(fault: """
+            MATCH (:Podcast {id: 'port'})-[r:PUBLISHED]->(:Episode {title: 'Lights at the harbor'}) DELETE r
+            """, prior: [], repair: """
+            MATCH (p:Podcast {id: 'port'}), (e:Episode {showID: 'port', title: 'Lights at the harbor'})
+            MERGE (p)-[:PUBLISHED]->(e)
+            """)
+    }
+
+    func testGuestFixtureRollsBackFirstCreditWhenSecondUpdateFails() async throws {
+        try await checkGuestRollback(fault: """
+            MATCH (e:Episode {showID: 'port', title: 'Lights at the harbor'})
+            CREATE (e)-[:FEATURES {evidence: 'malformed'}]->(:Person {id: 'prior'})
+            """, prior: ["malformed"], repair: "MATCH (n:Person {id: 'prior'}) DETACH DELETE n")
+    }
+
+    private func checkGuestRollback(fault: Statement, prior: [String], repair: Statement) async throws {
+        let services = testServices(discussion: "episodes", feed: "guests")
+        let path = try XCTUnwrap(services.databaseURL)
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let catalog = try await services.catalogData()
+        do {
+            let store = try await LibraryStore.open(at: path)
+            _ = try await store.load(catalog: catalog)
+            let review = try await DiscussionRepository.Seed.bundled(services: services)
+            let starter = try await EpisodeRepository.Seed.bundled(services: services)
+            try await DiscussionRepository(store: store).importSeed(review, starter: starter)
+            try await store.db.write(fault)
+            try await store.checkpoint()
+        }
+        do {
+            let app = AppModel(services: services)
+            await app.load()
+            XCTAssertNil(app.snapshotError)
+            XCTAssertNotNil(app.startupError)
+            XCTAssertTrue(app.library.following.isEmpty)
+            await app.checkpoint()
+        }
+        do {
+            let store = try await LibraryStore.open(at: path)
+            let (_, library) = try await store.load(catalog: catalog)
+            XCTAssertTrue(library.following.isEmpty)
+            // A single leaked credit would be invisible in the shared guest directory.
+            let rows = try await store.db.read("""
+                MATCH (e:Episode)-[r:FEATURES]->(n:Person)
+                RETURN e.showID AS id, n.id AS profile, r.evidence AS evidence
+                """)
+            XCTAssertEqual(try rows.map { try $0.get("evidence", as: String.self) }, prior)
+            for row in rows {
+                XCTAssertEqual(try row.get("id", as: String.self), "port")
+                XCTAssertEqual(try row.get("profile", as: String.self), "prior")
+            }
+            try await store.db.write(repair)
+            try await store.checkpoint()
+        }
+        // Retry after repair, then relaunch to verify installation is idempotent.
+        for _ in 0..<2 {
+            let app = AppModel(services: services)
+            await app.load()
+            XCTAssertNil(app.startupError)
+            XCTAssertEqual(app.library.following, ["atlas", "port"])
+            await app.checkpoint()
+            let store = try XCTUnwrap(app.episodes).store
+            let rows = try await store.db.read("""
+                MATCH (e:Episode)-[r:FEATURES]->(n:Person)
+                RETURN e.showID AS id, e.title AS title, n.id AS profile, r.role AS role,
+                       r.verified AS verified, r.evidence AS evidence ORDER BY id
+                """)
+            XCTAssertEqual(try rows.map { try $0.get("id", as: String.self) }, ["atlas", "port"])
+            XCTAssertEqual(try rows.map { try $0.get("title", as: String.self) }, ["Night crossing", "Lights at the harbor"])
+            for row in rows {
+                XCTAssertTrue(try row.get("verified"))
+                XCTAssertEqual(try row.get("role", as: String.self), "guest")
+                let profile = "https://fixtures.invalid/people/ari"
+                XCTAssertEqual(try row.get("profile", as: String.self), profile)
+                let json: String = try row.get("evidence")
+                let credit = try JSONDecoder().decode(FeedCredits.Credit.self, from: Data(json.utf8))
+                XCTAssertEqual(credit, .init(name: "Ari West", attributes: ["role": "guest", "href": profile]))
+            }
+        }
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
     func testDiscussionReadFailsOncePerInjectedReview() async throws {
         let episodes = testServices(discussion: "episodes", failRead: true)
         let withdrawal = testServices(discussion: "withdrawal", failRead: true)

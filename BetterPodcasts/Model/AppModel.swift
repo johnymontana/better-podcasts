@@ -780,17 +780,15 @@ extension AppModel {
         let credit = FeedCredits.Credit(name: "Ari West", attributes: [
             "role": "guest", "href": "https://fixtures.invalid/people/ari"
         ])
-        for show in catalog {
-            let title = show.id == "atlas" ? "Night crossing" : "Lights at the harbor"
-            guard let item = starter.episodes.first(where: { $0.showID == show.id && $0.title == title })
+        let targets = [("atlas", "Night crossing"), ("port", "Lights at the harbor")]
+        let listings = try targets.map { id, title in
+            guard let show = catalog.first(where: { $0.id == id }),
+                  let item = starter.episodes.first(where: { $0.showID == id && $0.title == title })
             else { throw CocoaError(.fileReadCorruptFile) }
-            try await episodes.store.db.write { tx in
-                var update = FeedUpdate(status: .init())
-                try EpisodeRepository.updateCredits(.init(episodes: [item.id: [credit]]), for: show,
-                                                    items: [item], update: &update, tx: tx)
-            }
+            return (show: show, episode: item)
         }
-        library.following = Set(catalog.map(\.id))
+        try await episodes.installGuestCredits(credit, for: listings)
+        library.following = Set(listings.map(\.show.id))
     }
 
     func withdrawGuestFixture() async throws {
