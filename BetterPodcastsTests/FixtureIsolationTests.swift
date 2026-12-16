@@ -30,14 +30,14 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
     func testUnitHostAndLibraryIdentities() throws {
         let host = AppServices.current
         XCTAssertNotNil(host.databaseURL)
-        XCTAssertEqual(host.catalogName, "FixtureCatalog")
+        XCTAssertEqual(host.resources.catalog, "FixtureCatalog")
         XCTAssertEqual(try XCTUnwrap(host.fixtures).blocked, [:])
 
         let first = testServices()
         let second = testServices()
         let live = testServices(mode: "live")
         XCTAssertNil(live.fixtures)
-        XCTAssertEqual(live.catalogName, "Catalog")
+        XCTAssertEqual(live.resources.catalog, "Catalog")
         let all = [first, second, live, host]
         XCTAssertTrue(all.allSatisfy { $0.localModel is FixtureModel })
         XCTAssertEqual(Set(all.compactMap(\.databaseURL)).count, all.count)
@@ -60,7 +60,7 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         let withdrawal = testServices(discussion: "withdrawal")
         let pair = testServices(discussion: "pair")
         let ordinary = testServices()
-        let baseline = testServices(mode: "baseline", discussion: "episodes")
+        let baselines = ["episodes", "withdrawal"].map { testServices(mode: "baseline", discussion: $0) }
         let live = testServices(mode: "live", discussion: "withdrawal")
 
         XCTAssertEqual(episodes.resources, .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureEpisodeDiscussion",
@@ -71,26 +71,43 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
                                                    starterManifest: "FixtureWithdrawalStarterManifest"))
         XCTAssertEqual(pair.resources, .init(catalog: "FixturePairCatalog", discussion: "FixturePairDiscussion",
                                              starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest"))
-        XCTAssertEqual(baseline.resources, ordinary.resources)
-        XCTAssertEqual(testServices(mode: "baseline", discussion: "pair").resources, pair.resources)
+        for review in ["pair", "retracted"] {
+            XCTAssertEqual(testServices(mode: "baseline", discussion: review).resources, pair.resources)
+        }
         XCTAssertEqual(live.resources, AppServices(environment: [:]).resources)
         XCTAssertNil(live.fixtures)
-        XCTAssertTrue(baseline.policy.allowsNetwork)
-        let catalog = try await baseline.catalogData()
-        XCTAssertEqual(try JSONDecoder().decode([Podcast].self, from: catalog).count, 324)
-        let starter = try await EpisodeRepository.Seed.bundled(services: baseline)
-        XCTAssertEqual(starter?.episodes.count, 324 * 3)
+        for baseline in baselines {
+            XCTAssertEqual(baseline.resources, ordinary.resources)
+            XCTAssertTrue(baseline.policy.allowsNetwork)
+            let catalog = try await baseline.catalogData()
+            XCTAssertEqual(try JSONDecoder().decode([Podcast].self, from: catalog).count, 324)
+            let starter = try await EpisodeRepository.Seed.bundled(services: baseline)
+            XCTAssertEqual(starter?.episodes.count, 972)
+        }
 
+        let feed = URL(string: "https://example.org/atlas.rss")!
+        let art = URL(string: "https://example.org/art.jpg")!
         let audio = URL(string: "https://example.org/atlas/old.mp3")!
         for services in [episodes, withdrawal] {
             let fixtures = try XCTUnwrap(services.fixtures)
-            XCTAssertTrue(try fixtures.audio(from: audio, for: .playerItem).isFileURL)
             XCTAssertFalse(services.policy.allowsNetwork)
+            _ = try await fixtures.feed(from: feed)
+            _ = try await fixtures.artwork(from: art, response: nil)
+            XCTAssertTrue(try fixtures.audio(from: audio, for: .playerItem).isFileURL)
+            XCTAssertEqual(fixtures.blocked, [:])
         }
-        for services in [pair, ordinary, baseline] {
+        for services in [pair, ordinary] + baselines {
             let spy = FixtureServices(variant: try XCTUnwrap(services.fixtures).variant) { _ in }
+            do {
+                _ = try await spy.feed(from: feed)
+                XCTFail("Unexpected episode feed")
+            } catch FixtureServices.Service.feed {}
+            do {
+                _ = try await spy.artwork(from: art, response: nil)
+                XCTFail("Unexpected episode artwork")
+            } catch FixtureServices.Service.artwork {}
             XCTAssertThrowsError(try spy.audio(from: audio, for: .playerItem))
-            XCTAssertEqual(spy.blocked, [.playerItem: 1])
+            XCTAssertEqual(spy.blocked, [.feed: 1, .artwork: 1, .playerItem: 1])
         }
     }
 
@@ -168,8 +185,8 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         XCTAssertFalse(services.policy.allowsNetwork)
         await services.policy.confirmOffline()
         let fixtures = try XCTUnwrap(services.fixtures)
-        let url = try XCTUnwrap(Bundle.main.url(forResource: services.catalogName, withExtension: "json"))
-        let shows = try JSONDecoder().decode([Podcast].self, from: Data(contentsOf: url))
+        let catalog = try await services.catalogData()
+        let shows = try JSONDecoder().decode([Podcast].self, from: catalog)
         let starter = try await EpisodeRepository.Seed.bundled(services: services)
         let review = try await DiscussionRepository.Seed.bundled(services: services)
         XCTAssertEqual(try XCTUnwrap(starter).revision, review.starterSHA256)
@@ -189,7 +206,7 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         XCTAssertTrue(AppServices(environment: environment).policy.allowsNetwork)
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "episodes"])
         XCTAssertNil(live.fixtures)
-        XCTAssertEqual(live.catalogName, "Catalog")
+        XCTAssertEqual(live.resources.catalog, "Catalog")
     }
 
     func testPairedRetryRequiresDiscussionEvenForPublishedStarter() async throws {
@@ -325,8 +342,7 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         let port = try XCTUnwrap(starter?.episodes.first { $0.showID == "port" })
         let corrected = Episode(id: port.id, showID: port.showID, title: "Publisher correction", summary: "Notes",
                                 audioURL: port.audioURL, published: port.published, duration: 123)
-        let catalogURL = try XCTUnwrap(Bundle.main.url(forResource: original.catalogName, withExtension: "json"))
-        let data = try Data(contentsOf: catalogURL)
+        let data = try await original.catalogData()
         let path = try XCTUnwrap(upgrade.databaseURL)
         try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         do {
@@ -363,8 +379,7 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         let original = testServices(discussion: "episodes")
         let upgrade = testServices(discussion: "withdrawal")
         let store = try await LibraryStore.open(at: temporaryStore())
-        let url = try XCTUnwrap(Bundle.main.url(forResource: original.catalogName, withExtension: "json"))
-        let (shows, empty) = try await store.load(catalog: Data(contentsOf: url))
+        let (shows, empty) = try await store.load(catalog: original.catalogData())
         let review = try await DiscussionRepository.Seed.bundled(services: original)
         let starter = try await EpisodeRepository.Seed.bundled(services: original)
         try await DiscussionRepository(store: store).importSeed(review, starter: starter)

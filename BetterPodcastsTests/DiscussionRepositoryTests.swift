@@ -174,7 +174,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
     func testGeneratedCollectionBothDirectionsAndWithdrawalOnReopen() async throws {
         let url = try temporaryStore()
         let services = episodeFixture("episodes")
-        let catalog = try catalog(services.catalogName)
+        let catalog = try await services.catalogData()
         let seed = try await DiscussionRepository.Seed.bundled(services: services)
         let starter = try await EpisodeRepository.Seed.bundled(services: services)
         let withdrawn = episodeFixture("withdrawal")

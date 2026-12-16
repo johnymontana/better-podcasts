@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
-    let services: AppServices
+    private let services: AppServices
     var policy: NetworkPolicy { services.policy }
     var embeddings: (any EmbeddingProvider)? { services.embeddings }
     private let summaries: SummaryCache
@@ -766,3 +766,43 @@ final class AppModel {
         downloads.start(episode, pin: pins?.first ?? .manual)
     }
 }
+
+#if DEBUG
+// Attach explicit credits to review-only listings without making them feed listings.
+extension AppModel {
+    var canWithdrawGuestFixture: Bool { services.fixtures?.variant.isGuestReview == true }
+
+    private func installGuestFixtureIfNeeded() async throws {
+        guard canWithdrawGuestFixture else { return }
+        guard let episodes,
+              let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let credit = FeedCredits.Credit(name: "Ari West", attributes: [
+            "role": "guest", "href": "https://fixtures.invalid/people/ari"
+        ])
+        for show in catalog {
+            let title = show.id == "atlas" ? "Night crossing" : "Lights at the harbor"
+            guard let item = starter.episodes.first(where: { $0.showID == show.id && $0.title == title })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            try await episodes.store.db.write { tx in
+                var update = FeedUpdate(status: .init())
+                try EpisodeRepository.updateCredits(.init(episodes: [item.id: [credit]]), for: show,
+                                                    items: [item], update: &update, tx: tx)
+            }
+        }
+        library.following = Set(catalog.map(\.id))
+    }
+
+    func withdrawGuestFixture() async throws {
+        guard canWithdrawGuestFixture, let discussion else { return }
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        var replacement = try await DiscussionRepository.Seed.bundled(services: services)
+        replacement.revision += "-deleted"
+        // Only the reply supplies Night crossing. Its parent and the Port credit survive.
+        guard let reply = replacement.posts.firstIndex(where: { $0.id == 3 })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        replacement.posts[reply].state = .deleted
+        try await discussion.importSeed(replacement, starter: starter)
+    }
+}
+#endif

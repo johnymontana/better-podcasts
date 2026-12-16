@@ -221,7 +221,7 @@ final class TopicGraphTests: EpisodeFixtureTests {
         target.publisherTags = ["Science"]
         do {
             let store = try await LibraryStore.open(at: path)
-            let (shows, _) = try await store.load(catalog: catalog(services.catalogName))
+            let (shows, _) = try await store.load(catalog: services.catalogData())
             let show = try XCTUnwrap(shows.first { $0.id == target.showID })
             let discussion = DiscussionRepository(store: store)
             try await discussion.importSeed(review, starter: starter)

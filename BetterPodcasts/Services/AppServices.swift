@@ -24,7 +24,6 @@ struct AppServices: Sendable {
     }
 
     let resources: Resources
-    var catalogName: String { resources.catalog }
     private let artworkSession: URLSession
 
     #if DEBUG
