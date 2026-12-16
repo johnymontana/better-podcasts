@@ -93,11 +93,11 @@ final class TextSearchTests: EpisodeFixtureTests {
         var revised = original
         revised.revision = "withdrawn"
         revised.posts[1].state = .deleted
-        let previouslyVisible = await store.discussionPublication.revision
+        let previouslyVisible = await store.publication.current?.discussion
         XCTAssertEqual(previouslyVisible, original.revision)
         let published = try await discussion.importBatch(revised, limit: 64)
         XCTAssertTrue(published)
-        let visible = await store.discussionPublication.revision
+        let visible = await store.publication.current?.discussion
         XCTAssertEqual(visible, revised.revision)
         let removed = try await search.search("listener")
         let thread = try await discussion.thread(id: 50876509)

@@ -104,7 +104,10 @@ extension LibraryStore {
             guard ids.count == 128, let id = ids.last else { break }
             last = id
         }
-        try await db.write("MATCH (s:Player) SET s.taxonomy = \(taxonomy.revision)")
+        try await updatePublication { tx in
+            try tx.run("MATCH (s:Player) SET s.taxonomy = \(taxonomy.revision)")
+            return true
+        }
     }
 
     private func linkEpisodes(_ entries: [(String, [String])], tx: Transaction) throws {
@@ -135,11 +138,11 @@ extension LibraryStore {
     static func selectableTopicIDs(in tx: Transaction) throws -> Set<String> {
         let rows = try tx.run("""
             MATCH (s:Player), (p:Podcast)-[:ABOUT]->(t:Topic)
-            WHERE p.catalog = s.catalog
+            WHERE s.taxonomy IS NOT NULL AND p.catalog = s.catalog
             RETURN DISTINCT t.id AS id
             UNION ALL
             MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)-[:ABOUT]->(t:Topic)
-            WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isListed)
+            WHERE s.taxonomy IS NOT NULL AND p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isListed)
             RETURN DISTINCT t.id AS id
             """)
         return try Set(rows.map { try $0.get("id", as: String.self) })
@@ -147,7 +150,7 @@ extension LibraryStore {
 
     @MainActor
     func selectableTopics() -> [Topic] {
-        let ids = discussionPublication.topicIDs
+        let ids = publication.topicIDs
         return taxonomy.topics.filter { ids.contains($0.id) }
     }
 }

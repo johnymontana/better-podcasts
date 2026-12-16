@@ -1,11 +1,86 @@
 import CryptoKit
 import Foundation
+import Observation
+import os
 import Relate
 
 struct LibraryStore: Sendable {
     let db: Database
     let taxonomy: TopicTaxonomy
-    let discussionPublication = DiscussionRepository.Publication()
+    let publication = Publication()
+
+    struct Revision: Hashable, Sendable {
+        let catalog: String
+        let starter: String?
+        let feed: String?
+        let discussion: String?
+        let coupled: Bool
+
+        init(in tx: Transaction) throws {
+            guard let row = try tx.run("""
+                MATCH (s:Player)
+                RETURN s.catalog AS catalog, s.seed AS starter, s.feedRevision AS feed,
+                       s.discussion AS discussion, s.discussionStarter AS expectedStarter,
+                       s.discussionCatalog AS expectedCatalog LIMIT 1
+                """).first else { throw CocoaError(.fileReadCorruptFile) }
+            catalog = try row.get("catalog")
+            starter = try row.get("starter")
+            feed = try row.get("feed")
+            let expectedStarter: String? = try row.get("expectedStarter")
+            let expectedCatalog: String? = try row.get("expectedCatalog")
+            coupled = expectedStarter != nil || expectedCatalog != nil
+            guard !coupled || (expectedStarter != nil && expectedStarter == starter && expectedCatalog == catalog)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            discussion = try row.get("discussion")
+        }
+    }
+
+    struct Snapshot: Sendable {
+        let revision: Revision
+        let topicIDs: Set<String>
+        fileprivate let order: Int
+    }
+
+    @MainActor @Observable
+    final class Publication {
+        private var snapshot: Snapshot?
+        var current: Revision? { snapshot?.revision }
+        var topicIDs: Set<String> { snapshot?.topicIDs ?? [] }
+        nonisolated init() {}
+
+        func install(_ next: Snapshot) {
+            guard next.order > (snapshot?.order ?? 0) else { return }
+            snapshot = next
+        }
+    }
+
+    // Number snapshots on Relate's serial writer. A failed commit can skip a
+    // number, but a late continuation can never replace a newer publication.
+    private let order = OSAllocatedUnfairLock(initialState: 0)
+
+    func capturePublication(in tx: Transaction) throws -> Snapshot {
+        precondition(!tx.isReadOnly)
+        let revision = try Revision(in: tx)
+        let topicIDs = try Self.selectableTopicIDs(in: tx)
+        let sequence = order.withLock {
+            $0 += 1
+            return $0
+        }
+        return Snapshot(revision: revision, topicIDs: topicIDs, order: sequence)
+    }
+
+    // Read at startup or with the final import batch. Only a successful commit
+    // reaches the nonthrowing main actor install, even if the caller cancelled.
+    @discardableResult
+    func updatePublication(_ batch: @escaping @Sendable (Transaction) throws -> Bool = { _ in true }) async throws -> Bool {
+        let snapshot = try await db.write { tx -> Snapshot? in
+            guard try batch(tx) else { return nil }
+            return try capturePublication(in: tx)
+        }
+        guard let snapshot else { return false }
+        await publication.install(snapshot)
+        return true
+    }
 
     private init(db: Database, taxonomy: TopicTaxonomy) {
         self.db = db
@@ -55,7 +130,8 @@ struct LibraryStore: Sendable {
         let oldTaxonomy = try current.first?.get("taxonomy", as: Int?.self)
         if changed {
             let shows = try JSONDecoder().decode([Podcast].self, from: catalog)
-            try await db.write { tx in
+            // Withdraw incompatible sources even if the later topic rebuild is interrupted.
+            try await updatePublication { tx in
                 try tx.run("""
                     UNWIND \(try CypherValue(encoding: shows)) AS show
                     MERGE (p:Podcast {id: show.id}) SET p += show, p.catalog = \(revision)
@@ -65,10 +141,14 @@ struct LibraryStore: Sendable {
                     MATCH (s:Player) WHERE s.discussionCatalog <> s.catalog
                     REMOVE s.discussion, s.discussionCatalog, s.discussionStarter
                     """)
+                return true
             }
         }
-        if changed || oldTaxonomy != taxonomy.revision { try await rebuildTopics() }
-        try await discussionPublication.reload(from: db)
+        if changed || oldTaxonomy != taxonomy.revision {
+            try await rebuildTopics()
+        } else {
+            try await updatePublication()
+        }
         return try await db.read { tx in
             var library = Library()
             for row in try tx.run("MATCH (p:Podcast) WHERE p.followed = true RETURN p.id AS id") {

@@ -1,3 +1,4 @@
+import Observation
 import os
 import Relate
 import XCTest
@@ -365,6 +366,65 @@ final class FeedRefreshTests: XCTestCase {
         XCTAssertTrue(library.records[old.id]?.downloaded == true)
         XCTAssertNil(library.records[try XCTUnwrap(latest?.id)])
         XCTAssertEqual(library.playlists.first?.episodeIDs, [other.id])
+    }
+
+    @MainActor
+    func testPublicationReadFailureRollsBackCorrectionBeforeRetryAnd304() async throws {
+        let services = try location()
+        let store = try await LibraryStore.open(at: services.databaseURL)
+        let (shows, library) = try await store.load(catalog: JSONEncoder().encode([show]))
+        let repo = EpisodeRepository(store: store)
+        let edited = Publisher.Reply(headers: ["ETag": "new"], xml: rss(item("a", "Corrected", "new.mp3")))
+        let server = Publisher([
+            .init(headers: ["ETag": "old"], xml: rss(item("a", "Before"))),
+            edited, edited, .init(code: 304)
+        ])
+        let app = AppModel(services: services, feeds: feeds(server))
+        app.install(library, catalog: shows, store: store)
+        let first = try await app.refresh(show, manual: true)
+        let original = try XCTUnwrap(first.changed.first)
+        app.bookmark(original)
+        await app.checkpoint()
+
+        func check(_ episode: Episode, revision: String?, etag: String) async throws {
+            let page = try await repo.page(showID: show.id)
+            let status = try await repo.feedStatus(show)
+            XCTAssertEqual(page.episodes, [episode])
+            XCTAssertEqual(app.library.records[episode.id]?.episode, episode)
+            XCTAssertEqual(app.library.records[episode.id]?.saved, true)
+            XCTAssertEqual(status.validators.etag, etag)
+            XCTAssertEqual(page.revision?.id, revision)
+            XCTAssertEqual(app.listingVersion?.feed, revision)
+            XCTAssertEqual(app.feedRevision, revision)
+        }
+
+        // Break only the coupling check in the publication read, after merging the body.
+        try await repo.store.db.write("MATCH (s:Player) SET s.discussionStarter = 'mismatch'")
+        do {
+            _ = try await app.refresh(show, manual: true)
+            XCTFail("An incompatible publication must roll back the feed transaction")
+        } catch CocoaError.fileReadCorruptFile {}
+        try await check(original, revision: first.revision, etag: "old")
+        let failed = try await repo.feedStatus(show)
+        XCTAssertEqual(failed.generation, first.status.generation)
+
+        try await repo.store.db.write("MATCH (s:Player) REMOVE s.discussionStarter")
+        // A view can disappear when the new publication invalidates its rows.
+        // Cancel exactly then, after the commit but before the refresh returns.
+        let request = Task { [show] in try await app.refresh(show, manual: true) }
+        withObservationTracking { _ = app.listingVersion } onChange: { request.cancel() }
+        let retry = try await request.value
+        XCTAssertTrue(request.isCancelled)
+        let corrected = try XCTUnwrap(retry.changed.first)
+        XCTAssertEqual(corrected.title, "Corrected")
+        XCTAssertNotEqual(first.revision, retry.revision)
+        try await check(corrected, revision: retry.revision, etag: "new")
+        let unchanged = try await app.refresh(show, manual: true)
+        XCTAssertNil(unchanged.revision)
+        XCTAssertTrue(unchanged.changed.isEmpty)
+        try await check(corrected, revision: retry.revision, etag: "new")
+        let requests = await server.requests
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "If-None-Match") }, [nil, "old", "old", "new"])
     }
 
     func testFailedCommitRollsBackAndCanRetry() async throws {

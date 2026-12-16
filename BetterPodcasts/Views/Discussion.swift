@@ -151,7 +151,7 @@ struct DiscussionSource: View {
     let show: Podcast
     var episodeID: String?
     @State private var sources: [DiscussionRepository.Source] = []
-    @State private var version: DiscussionRepository.Revision?
+    @State private var version: LibraryStore.Revision?
     @State private var failed = false
 
     var body: some View {
