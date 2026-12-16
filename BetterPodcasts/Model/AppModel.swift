@@ -136,7 +136,7 @@ final class AppModel {
             #if DEBUG
             try await services.prepareTestLibrary()
             #endif
-            let database = try await LibraryStore.open(at: services.databaseURL)
+            let database = try await LibraryStore.open(at: services.databaseURL, embeddings: embeddings != nil)
             let data = try await Self.catalogData(at: url)
             let (podcasts, loaded) = try await database.load(catalog: data)
             let text = TranscriptRepository(store: database, services: services)
@@ -270,21 +270,12 @@ final class AppModel {
         }
     }
 
-    private enum SearchSchema { case pending, checkpointRequested, ready }
-    @ObservationIgnored private var searchSchema = SearchSchema.pending
-
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false
         let repository = SearchRepository(store: store)
         do {
-            try await repository.prepare {
-                let requested = self.searchSchema == .checkpointRequested
-                self.searchSchema = .ready
-                // The index transaction committed. A cancelled backfill must
-                // not cancel the scene’s outstanding checkpoint as well.
-                if requested { await Task { await self.checkpoint() }.value }
-            }
+            try await repository.prepare()
             search = repository
             await preparePassages(selected: [])
             do {
@@ -361,9 +352,6 @@ final class AppModel {
         await saving?.value
         await downloads.waitForIdle()
         await saving?.value
-        // Save now, then coalesce any early scene requests into one follow-up
-        // after the search indexes are committed on the same writer.
-        if searchSchema == .pending { searchSchema = .checkpointRequested }
         do { try await store?.checkpoint() }
         catch {
             self.error = "Couldn’t finish saving the library. Check device storage and try again. (\(LibraryStore.OpenFailure(error).rawValue))"

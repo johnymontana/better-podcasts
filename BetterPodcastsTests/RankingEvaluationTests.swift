@@ -65,7 +65,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
     // language assets. Observe actual stored Float32 rows before publication.
     @MainActor
     func testOverlappingVectorRevisions() async throws {
-        let store = try await LibraryStore.open(at: temporaryStore())
+        let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
         _ = try await store.load(catalog: BaselineFixture.catalog())
         try await Self.fill(store, seed: BaselineFixture.seed(), count: 1_000)
         try await SearchRepository(store: store).prepare()
@@ -104,7 +104,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
             let services = offlineServices()
             services.policy.setOffline(true)
             await services.policy.confirmOffline()
-            let store = try await LibraryStore.open(at: temporaryStore())
+            let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
             let (_, library) = try await store.load(catalog: BaselineFixture.catalog())
             let seed = try BaselineFixture.seed()
             try await EpisodeRepository(store: store).importSeed(seed)
@@ -197,7 +197,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         var sample = Sample(library: kind, passages: count)
         do {
             let start = DispatchTime.now()
-            let store = try await LibraryStore.open(at: url)
+            let store = try await LibraryStore.open(at: url, embeddings: true)
             let (shows, state) = try await store.load(catalog: catalog)
             sample.openMS = milliseconds(start)
             XCTAssertEqual(shows.count, 324)
@@ -221,7 +221,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         }
 
         let reopen = DispatchTime.now()
-        let store = try await LibraryStore.open(at: url)
+        let store = try await LibraryStore.open(at: url, embeddings: true)
         let (shows, library) = try await store.load(catalog: catalog)
         sample.reopenMS = milliseconds(reopen)
         XCTAssertEqual(library, expected)

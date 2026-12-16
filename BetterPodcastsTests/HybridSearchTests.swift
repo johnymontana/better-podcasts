@@ -14,7 +14,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
 
     @MainActor
     func testFilteredTopOneAndDuplicateSamePostSupport() async throws {
-        let (corpus, search, library, downloads) = try await searchBenchmark()
+        let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let provider = KnownEmbeddings()
         try await prepare(search, using: provider)
         let closest = try CypherValue(vector: [Float(1)] + Array(repeating: 0, count: 511))
@@ -57,7 +57,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
 
     @MainActor
     func testIndexedWindowRefillsPastRepeatedPassages() async throws {
-        let (_, search, library, downloads) = try await searchBenchmark()
+        let (_, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let provider = KnownEmbeddings()
         try await prepare(search, using: provider)
         let closest = try CypherValue(vector: [Float(1)] + Array(repeating: 0, count: 511))
@@ -89,7 +89,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
 
     @MainActor
     func testIndependentUnionExactNamesFusionAndEvidence() async throws {
-        let (_, search, library, downloads) = try await searchBenchmark()
+        let (_, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let provider = KnownEmbeddings()
         try await prepare(search, using: provider)
         var query = SearchRepository.Query(term: "payment networks", topicIDs: ["technology"], seedShowID: show)
@@ -126,7 +126,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
 
     @MainActor
     func testEncoderFallbackKeepsProductionRanking() async throws {
-        let (_, search, library, downloads) = try await searchBenchmark()
+        let (_, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let query = SearchRepository.Query(term: "payment networks", seedShowID: show, localOnly: true)
         try await prepare(search, using: KnownEmbeddings())
         let baseline = try await search.ranked(query, library: library, downloads: downloads)
@@ -143,7 +143,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
 
     @MainActor
     func testConcurrentRefreshKeepsOneRevision() async throws {
-        let (corpus, search, library, downloads) = try await searchBenchmark()
+        let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let provider = KnownEmbeddings()
         try await prepare(search, using: provider)
         let query = SearchRepository.Query(term: "payment networks", seedShowID: show)
@@ -190,7 +190,7 @@ final class HybridSearchTests: EpisodeFixtureTests {
             let version, sha256, encoder: String
             var modes: [String: SearchBenchmark.Ranking] = [:]
         }
-        let (corpus, search, library, downloads) = try await searchBenchmark()
+        let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: true)
         let provider = SentenceEmbeddings()
         try await prepare(search, using: provider)
         let progress = try await IndexJob(store: search.store).progress()

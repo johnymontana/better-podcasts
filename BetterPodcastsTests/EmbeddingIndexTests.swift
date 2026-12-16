@@ -75,7 +75,7 @@ final class EmbeddingIndexTests: EpisodeFixtureTests {
         saved.rate = 1.5
         let pin = DownloadManifest(state: .pending, pins: [.manual], taskID: 42)
         do {
-            let store = try await LibraryStore.open(at: url)
+            let store = try await LibraryStore.open(at: url, embeddings: true)
             _ = try await store.load(catalog: catalog())
             try await store.save(saved, replacing: Library())
             try await store.saveDownload(pin, for: bank)
@@ -100,7 +100,7 @@ final class EmbeddingIndexTests: EpisodeFixtureTests {
             try await store.checkpoint()
         }
         for reopen in 1...2 {
-            let store = try await LibraryStore.open(at: url)
+            let store = try await LibraryStore.open(at: url, embeddings: true)
             let (_, library) = try await store.load(catalog: catalog())
             XCTAssertEqual(library, saved)
             let manifest = try await store.downloadManifest()
@@ -130,7 +130,7 @@ final class EmbeddingIndexTests: EpisodeFixtureTests {
     }
 
     func testHashReuseFeedCorrectionAndStaleGeneration() async throws {
-        let store = try await LibraryStore.open(at: temporaryStore())
+        let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
         let (shows, _) = try await store.load(catalog: catalog())
         let publisher = try XCTUnwrap(shows.first { $0.id == show })
         let repo = EpisodeRepository(store: store)
@@ -192,7 +192,7 @@ final class EmbeddingIndexTests: EpisodeFixtureTests {
     }
 
     func testNonEnglishCorrectionAndReservedPassageLeaveTextUsable() async throws {
-        let store = try await LibraryStore.open(at: temporaryStore())
+        let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
         let (shows, _) = try await store.load(catalog: catalog())
         let publisher = try XCTUnwrap(shows.first { $0.id == show })
         let repo = EpisodeRepository(store: store)

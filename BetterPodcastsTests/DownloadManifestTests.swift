@@ -8,7 +8,7 @@ import XCTest
 func openDownloads(_ services: AppServices, catalog: Data) async throws -> (LibraryStore, Downloads) {
     let url = try XCTUnwrap(services.databaseURL)
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let store = try await LibraryStore.open(at: url)
+    let store = try await LibraryStore.open(at: url, embeddings: services.embeddings != nil)
     let (_, library) = try await store.load(catalog: catalog)
     let downloads = Downloads(services: services)
     try await downloads.restore(store: store, library: library)

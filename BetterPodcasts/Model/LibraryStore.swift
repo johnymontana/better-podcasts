@@ -12,7 +12,7 @@ struct LibraryStore: Sendable {
         self.taxonomy = taxonomy
     }
 
-    struct NewerLibrary: Error {}
+    typealias NewerLibrary = LibrarySchema.NewerLibrary
 
     // Relate groups checkpoint mismatches with other storage failures. Never
     // infer a cause from the diagnostic, which can contain private data.
@@ -33,19 +33,13 @@ struct LibraryStore: Sendable {
         }
     }
 
-    static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed) async throws -> LibraryStore {
+    static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed,
+                     embeddings: Bool = false) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
-        let db = try Database(url: url)
+        let db = try await LibrarySchema.shared.open(at: url, embeddings: embeddings)
         var migrator = Migrator()
-        migrator.schema = [
-            "CREATE CONSTRAINT show_id IF NOT EXISTS FOR (p:Podcast) REQUIRE p.id IS UNIQUE",
-            "CREATE CONSTRAINT person_id IF NOT EXISTS FOR (n:Person) REQUIRE n.id IS UNIQUE",
-            "CREATE CONSTRAINT topic_id IF NOT EXISTS FOR (t:Topic) REQUIRE t.id IS UNIQUE",
-            "CREATE CONSTRAINT episode_id IF NOT EXISTS FOR (e:Episode) REQUIRE e.id IS UNIQUE",
-            "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE",
-            "CREATE INDEX interacted IF NOT EXISTS FOR (e:Episode) ON (e.interacted)"
-        ]
         migrator.register(version: 1, [])
+        migrator.register(version: LibrarySchema.revision, [])
         let version = try migrator.currentVersion(db.connect())
         guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
         guard version <= migrator.latestVersion else { throw NewerLibrary() }
@@ -211,7 +205,7 @@ struct LibraryStore: Sendable {
     }
 
     #if DEBUG
-    enum LaunchStep { case checkpoint, checkpointed, creatingIndexes, createdIndexes }
+    enum LaunchStep { case checkpoint, checkpointed, searchBackfill }
     var onLaunchStep: (@MainActor @Sendable (LaunchStep) async throws -> Void)?
     #endif
 

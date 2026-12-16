@@ -242,9 +242,11 @@ final class PassageSearchTests: XCTestCase {
     }
 
     func testOnlyCompatibleEmbeddingsReturnPassages() async throws {
-        let (app, episode) = try await openPassageLibrary(offlineServices())
-        try await app.saveTranscript(episode, language: "en")
         let provider = KnownEmbeddings()
+        var services = offlineServices()
+        services.embeddings = provider
+        let (app, episode) = try await openPassageLibrary(services)
+        try await app.saveTranscript(episode, language: "en")
         let search = try XCTUnwrap(app.search)
         let job = IndexJob(store: search.store, cap: 5, batchSize: 1, embeddings: provider)
         var stage = try await job.start(selected: [episode.id], manual: [], pinned: [])

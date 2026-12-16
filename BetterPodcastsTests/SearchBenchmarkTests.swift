@@ -111,13 +111,14 @@ struct SearchBenchmark: Decodable {
 
 extension EpisodeFixtureTests {
     @MainActor
-    func searchBenchmark() async throws -> (SearchBenchmark, SearchRepository, Library, Downloads) {
+    func searchBenchmark(embeddings: Bool = false) async throws -> (SearchBenchmark, SearchRepository, Library, Downloads) {
         let bundle = Bundle(for: SearchBenchmarkTests.self)
         let url = try XCTUnwrap(bundle.url(forResource: "SearchCorpusV1", withExtension: "json"))
         let data = try Data(contentsOf: url)
         XCTAssertEqual(data.sha256Hex, SearchBenchmark.digest)
         let corpus = try JSONDecoder().decode(SearchBenchmark.self, from: data)
-        let services = offlineServices()
+        var services = offlineServices()
+        if embeddings { services.embeddings = KnownEmbeddings() }
         let catalog = try JSONEncoder().encode(corpus.catalog)
         let (store, downloads) = try await openDownloads(services, catalog: catalog)
         try await EpisodeRepository(store: store).importSeed(seed(corpus.episodes))
