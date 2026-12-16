@@ -6,17 +6,18 @@ import ipaddress
 import re
 import socket
 import time
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Self
+from typing import NamedTuple, Self
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import AwareDatetime, ConfigDict
 
-from .contracts import PublisherCheck, Record, Resolution
+from .contracts import PublisherCheck, Record
 from .persistence import save_checkpoint
 
 DIRECTORY = "itunes.apple.com"
@@ -54,6 +55,28 @@ class Observation(Record):
         return PublisherCheck(url=self.url, retrieved_at=self.retrieved_at, digest=self.digest,
                               outcome=outcome, reason=prefix + reason)
 
+    def redirect(self, destination: str = "") -> PublisherCheck:
+        if destination:
+            return self.check("inconclusive", f"Redirect to {destination}")
+        return self.check("failed", "Invalid, repeated or excessive redirect")
+
+    def attest(self, check: PublisherCheck) -> None:
+        if self.digest != check.digest or self.retrieved_at != check.retrieved_at:
+            raise ValueError("Frozen metadata differs from baseline")
+        if self.status in REDIRECTS:
+            # A valid destination may still have exceeded a particular traversal's limits.
+            if check not in (self.redirect(), self.redirect(metadata_url(self.location))):
+                raise ValueError("Frozen redirect differs from baseline")
+        elif self.error or self.status != 200:
+            if not self.error or check != self.check("failed", self.error):
+                raise ValueError("Frozen lookup failure differs from baseline")
+
+
+class Attempt(NamedTuple):
+    observation: Observation
+    retry: bool = False
+    delay: float = 0
+
 
 def _retry_after(header: str) -> float:
     if header.isdecimal() and len(header) <= 10:
@@ -64,7 +87,7 @@ def _retry_after(header: str) -> float:
         return 0
 
 
-def _request(url: str) -> tuple[Observation, float]:
+def _request(url: str) -> Attempt:
     """Pin a public address for this one connection, retaining the TLS and HTTP host."""
     record = Observation(url=url, retrieved_at=datetime.now(UTC))
     try:
@@ -74,7 +97,7 @@ def _request(url: str) -> tuple[Observation, float]:
                for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
         if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
             record.error = "Non-public destination"
-            return record, 0
+            return Attempt(record)
         ips.sort(key=lambda ip: ip.version)
         # A new client per hop prevents IP-based connection or cookie reuse across hosts.
         headers = {"Host": host, "Accept-Encoding": "identity",
@@ -87,10 +110,11 @@ def _request(url: str) -> tuple[Observation, float]:
             record.status = response.status_code
             if record.status in REDIRECTS:
                 record.location = metadata_url(response.headers.get("location", ""), url)
-                return record, 0
+                return Attempt(record)
             if record.status != 200:
                 record.error = "Metadata unavailable"
-                return record, _retry_after(response.headers.get("retry-after", ""))
+                retry = record.status == 429 or record.status >= 500
+                return Attempt(record, retry, _retry_after(response.headers.get("retry-after", "")))
             mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
             size = response.headers.get("content-length", "0")
             if (mime not in {"text/html", "text/plain", "text/xml", "text/javascript",
@@ -105,19 +129,20 @@ def _request(url: str) -> tuple[Observation, float]:
                 for chunk in response.iter_raw():
                     if time.monotonic() > deadline or len(data) + len(chunk) > MAX_BYTES:
                         record.error = "Metadata time or size limit"
-                        return record, 0
+                        return Attempt(record)
                     data.extend(chunk)
                 record.body = bytes(data)
                 record.digest = hashlib.sha256(record.body).hexdigest()
     except (OSError, httpx.HTTPError, ValueError) as error:
         record.error = type(error).__name__
-    return record, 0
+        return Attempt(record, retry=record.status is None)
+    return Attempt(record)
 
 
 class Client:
     """One serial resolver per run. Persist the terminal observation of every URL."""
 
-    def __init__(self, folder: Path, request: Callable[[str], tuple[Observation, float]] | None = None):
+    def __init__(self, folder: Path, request: Callable[[str], Attempt] | None = None):
         self.folder = folder
         self.request = request
         self.next_visit: dict[str, float] = {}
@@ -128,24 +153,17 @@ class Client:
         return cls(folder, _request)
 
     @classmethod
-    def reviewed(cls, folder: Path, baseline: Resolution) -> Self:
+    def reviewed(cls, folder: Path, checks: Iterable[PublisherCheck]) -> Self:
         """Only observations attested by the original graph can support a new lead."""
-        checks = {check.url: check for t in baseline.targets for check in t.checks}
+        by_url = defaultdict(list)
+        for check in checks:
+            by_url[check.url].append(check)
         client = cls(folder)
-        client.frozen = set(checks)
-        for url, check in checks.items():
+        client.frozen = set(by_url)
+        for url, attestations in by_url.items():
             record = client.read(url)
-            if record.digest != check.digest or record.retrieved_at != check.retrieved_at:
-                raise ValueError("Frozen metadata differs from baseline")
-            if record.status in REDIRECTS:
-                if check not in (
-                    record.check("inconclusive", f"Redirect to {record.location}"),
-                    record.check("failed", "Invalid, repeated or excessive redirect"),
-                ):
-                    raise ValueError("Frozen redirect differs from baseline")
-            elif record.error or record.status != 200:
-                if not record.error or check != record.check("failed", record.error):
-                    raise ValueError("Frozen lookup failure differs from baseline")
+            for check in attestations:
+                record.attest(check)
         return client
 
     def read(self, url: str) -> Observation:
@@ -169,9 +187,8 @@ class Client:
             if wait > 0:
                 time.sleep(wait)
             self.next_visit[host] = time.monotonic() + (3.2 if host == DIRECTORY else 0.25)
-            result, delay = self.request(url)
-            if not (result.status == 429 or (result.status or 0) >= 500
-                    or result.status is None and result.error != "Non-public destination"):
+            result, retry, delay = self.request(url)
+            if not retry:
                 break
             self.next_visit[host] = max(self.next_visit[host], time.monotonic() + max(1, delay))
             if delay > 30:
@@ -189,9 +206,9 @@ class Client:
             if result.status in REDIRECTS:
                 url = metadata_url(result.location)
                 if not url or url in visited or len(visited) > 3:
-                    checks.append(result.check("failed", "Invalid, repeated or excessive redirect"))
+                    checks.append(result.redirect())
                     return None
-                checks.append(result.check("inconclusive", f"Redirect to {url}"))
+                checks.append(result.redirect(url))
             elif result.error:
                 checks.append(result.check("failed", result.error))
                 return None
