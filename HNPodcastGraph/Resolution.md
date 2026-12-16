@@ -1,6 +1,6 @@
 # How the resolver checks publisher evidence
 
-[Stage interfaces](STAGES.md) · [Resolver](hn_podcast_graph/resolve.py) · [Synthetic examples](tests/test_resolve.py)
+[Stage interfaces](STAGES.md) · [Resolver](hn_podcast_graph/resolve.py) · [Publisher client](hn_podcast_graph/_publisher.py) · [Synthetic examples](tests/test_resolve.py)
 
 Under [ADR 0035](../Docs/adr/0035-hn-research-graph.md), a candidate
 describes what an HN author might mean. A publisher check
@@ -75,19 +75,46 @@ probability calibration.
   establish episode parentage or promote a series. A null selection
   excludes the mention.
 
+Each hypothesis gets one outcome before the resolver merges targets for
+display. The graph keeps the same three properties on each `CANDIDATE`
+edge. Reading an export rejects combinations outside this table.
+
+| Outcome | `status` | `headline` | `broader` |
+|---|---|---|---|
+| Headline | resolved | true | true |
+| Broader only | ambiguous | false | true |
+| Ambiguous outside both sets | ambiguous | false | false |
+| Missing publisher support | provisional | false | false |
+| Rejected by review | rejected | false | false |
+
 Each optional `Correction` needs a capture-specific `mention_id`, zero-based
 `hypothesis_index` or null, and a nonempty `reason`. The optional
 `stance` is an override for analysis. The original stance stays intact.
 Duplicate or foreign choices and out-of-range indexes fail validation.
 
-Before sealing, `resolve` binds choices in `resolve/revision.json` to the
-capture, normalization and complete ordered extraction. Resume restores
-those choices. Once the run has a top-level `manifest.json`, even a direct
-`resolve` call with `replay=False` reads only frozen observations and checks
-the binding against the manifest's correction digest. Missing, invalid or
-stale bindings fail. The resolver rejects direct correction lists, including
-`[]`, on sealed runs. Use `resolve_frozen` for an in-memory preview or
-reviewed replay to publish a separate result.
+## Resolver entry points
+
+All four operations take `capture, extractions, run_dir`. They share the
+same matching rules. Only live resolution can make requests or save data.
+
+- `resolve_live(..., corrections=None)` binds choices in
+  `resolve/revision.json` to the capture, normalization and ordered
+  extraction. Resume restores those choices unless replacements are
+  supplied. A top-level `manifest.json` closes this path.
+- `resolve_original(...)` requires the saved binding and all requested
+  observations. On sealed runs it also checks the manifest's correction
+  digest. Missing, invalid or stale bindings fail.
+- `resolve_reviewed(..., review=revision, baseline=study.resolution)`
+  accepts a `Revision` and the original resolution after the pipeline
+  verifies the baseline. It checks the original binding, validates
+  observations and applies the new review in memory.
+- `resolve_frozen(..., corrections=None)` previews original or reviewed
+  spans with only the supplied choices. It skips the binding and requires
+  all requested observations.
+
+The compatibility entry point `resolve` still honors the seal even with
+`replay=False`. Direct correction lists, including `[]`, are rejected on a
+sealed run. Use reviewed replay to publish a separate result.
 
 ## Reviewing omissions
 
@@ -129,13 +156,8 @@ record. It contains the URL, retrieval time, HTTP status when available,
 redirect destination or error, and the base64-encoded metadata and
 SHA-256 digest when read. Feed snapshots can contain other items. Only
 matching evidence enters the graph. Missing, inconclusive and failed
-observations survive resume. With `replay=True` the resolver requires
-the frozen observations and checks their URLs and digests without DNS or
-network requests.
-
-For original or reviewed spans, `resolve_frozen(capture, extractions,
-run_dir, *, corrections=None)` applies the same matching rules to a
-validated set of extractions. It reads only frozen observations, fails
-on a missing observation and applies only the supplied corrections. It
-leaves the original revision and saved choices untouched. Use
-`resolve(..., replay=True)` to enforce the original revision binding.
+observations survive resume. The publisher client checks frozen URLs
+and digests without DNS or network requests. Reviewed replay requires
+every observation attested by the original graph, even if a new rule
+no longer uses it. Other URLs cannot supply new evidence, even if a file
+for the URL happens to exist in the cache.

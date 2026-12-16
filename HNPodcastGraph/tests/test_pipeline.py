@@ -14,13 +14,13 @@ import pytest
 import relate
 from pydantic import TypeAdapter
 
-from hn_podcast_graph import capture, gds, pipeline, resolve
+from hn_podcast_graph import _publisher, capture, gds, pipeline, resolve
 from hn_podcast_graph.__main__ import main
 from hn_podcast_graph.contracts import Addition, Correction, Extraction, GDSResult, GDSRun, Mention, Revision
 from hn_podcast_graph.pipeline import OUTPUT, compare, verify
 from hn_podcast_graph.store import RelateWriter, query
 from test_extract import provider, response
-from test_resolve import feed, guess, hit, network
+from test_resolve import Route, feed, guess, hit, network
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAID = ["--model", "fixture-2026-01-01", "--max-usd", "1",
@@ -43,7 +43,7 @@ def services(tmp_path, provider, network, monkeypatch):
     ]
     provider.side_effect = replies
     routes, directory, visits = network
-    routes["https://a.example/"] = (404, {}, "")
+    routes["https://a.example/"] = Route(404, {}, "")
     for index, name in enumerate("ABC", 1):
         url = f"https://publisher.example/{name}"
         directory[name.lower()] = [hit(name, index, url)]
@@ -354,7 +354,7 @@ def test_recover_empty_post_and_replay_changed_resolver(services, tmp_path, monk
     path.write_text(review.model_dump_json())
     monkeypatch.delenv("OPENAI_API_KEY")
     services.hn.side_effect = services.provider.side_effect = AssertionError("Unexpected requests")
-    monkeypatch.setattr(resolve, "_request", lambda url: pytest.fail("publisher request"))
+    monkeypatch.setattr(_publisher, "_request", lambda url: pytest.fail("publisher request"))
     # Simulate attribution drift since the baseline was published.
     supported = resolve._supported_name
     monkeypatch.setattr(resolve, "_supported_name",

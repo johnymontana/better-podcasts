@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,25 @@ def test_invalid_resolution_references(capture, extractions, resolution):
     choice.target_id = "unknown"
     with pytest.raises(ValueError, match="reference"):
         resolution.validate_against(mentions)
+
+
+def test_only_supported_candidate_encodings_round_trip(resolution):
+    allowed = {
+        ("resolved", True, True),
+        ("ambiguous", False, True),
+        ("ambiguous", False, False),
+        ("provisional", False, False),
+        ("rejected", False, False),
+    }
+    data = resolution.model_dump(mode="json")
+    for status, headline, broader in product(
+            ["resolved", "ambiguous", "provisional", "rejected"], [False, True], [False, True]):
+        data["candidates"][0].update(status=status, headline=headline, broader=broader)
+        if (status, headline, broader) in allowed:
+            assert Resolution.model_validate_json(json.dumps(data)).model_dump(mode="json") == data
+        else:
+            with pytest.raises(ValidationError, match="combination"):
+                Resolution.model_validate_json(json.dumps(data))
 
 
 def test_projection_and_gds_coverage():
