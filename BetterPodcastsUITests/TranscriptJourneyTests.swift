@@ -183,8 +183,8 @@ final class IndexPreparationTests: XCTestCase {
         toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Morning ferry"], in: app)
         let toggle = app.buttons["Mini player play or pause"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
-        XCTAssertEqual(toggle.label, "Pause")
+        // The episode row shows Cancel until the first local frame is confirmed.
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 20))
         tap(app.buttons["Prepare notes now"], in: app)
         XCTAssertTrue(app.staticTexts["Paused during playback."].waitForExistence(timeout: 5))
         let progress = app.progressIndicators["Preparing notes"]

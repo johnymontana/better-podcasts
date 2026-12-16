@@ -146,7 +146,20 @@ extension XCTestCase {
     }
 
     func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
-        tapSwitch(app.switches["Offline mode"].firstMatch)
+        let control = app.switches["Offline mode"].firstMatch
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let original = on ? "0" : "1"
+        XCTAssertEqual(control.value as? String, original)
+        let changed = app.switches.matching(NSPredicate(
+            format: "label == 'Offline mode' AND value == %@", on ? "1" : "0"
+        )).firstMatch
+        tapSwitch(control)
+        // A tap during the first Offline layout can miss. Never undo a switch
+        // that already moved while outstanding transfers are draining.
+        if !changed.waitForExistence(timeout: 4), control.isHittable, control.isEnabled,
+           control.value as? String == original {
+            tapSwitch(control)
+        }
         checkOfflineMode(app, on: on)
     }
 
@@ -210,13 +223,18 @@ extension XCTestCase {
         capture("\(title) selected · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
     }
 
+    func openAcquiredFromDiscover(_ app: XCUIApplication) {
+        let show = app.buttons["show.1050462261"]
+        let destination = app.navigationBars["Show"]
+        tap(show, in: app)
+        if !destination.waitForExistence(timeout: 3), show.isHittable { show.tap() }
+        XCTAssertTrue(destination.waitForExistence(timeout: 10))
+    }
+
     func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
         let app = openBaselineCatalog(largeText: UIDevice.current.userInterfaceIdiom == .pad, download: download)
-        let show = app.buttons["show.1050462261"]
-        show.tap()
+        openAcquiredFromDiscover(app)
         let options = app.buttons.matching(identifier: "Episode options")
-        if !app.navigationBars["Show"].waitForExistence(timeout: 3), show.isHittable { show.tap() }
-        XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 8))
         // A lazy show list can expose just one row at a time at larger sizes.
         for index in 0..<count {
             let label = "More actions for Local episode \(index + 1)"

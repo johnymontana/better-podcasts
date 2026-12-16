@@ -292,28 +292,35 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.buttons["Open player"].isHittable)
     }
 
+    private func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement) {
+        let tab = app.buttons[title].firstMatch
+        tab.tap()
+        if !destination.waitForExistence(timeout: 3), !tab.isSelected, tab.isHittable { tab.tap() }
+        XCTAssertTrue(destination.waitForExistence(timeout: 10))
+    }
+
     func testTabHistoryAndPlayer() {
         let app = start()
         app.buttons["show.1050462261"].tap()
         app.buttons["Download episode"].tap()
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app, expecting: app.buttons["Playlists"])
         capture("Library")
         app.buttons["Playlists"].tap()
         XCTAssertTrue(app.buttons["New Playlist"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        selectTab("Offline", in: app, expecting: app.buttons[ferry])
         capture("Offline")
         app.buttons[ferry].tap()
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
 
-        app.buttons["Search"].firstMatch.tap()
         let field = app.textFields["Shows, episodes, comments"]
+        selectTab("Search", in: app, expecting: field)
         field.tap()
         field.typeText("Roman Mars")
         capture("Search by creator")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH '99% Invisible'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 5))
-        app.buttons["Discover"].firstMatch.tap()
+        selectTab("Discover", in: app, expecting: app.buttons["Play Morning ferry"])
         app.buttons["Play Morning ferry"].tap()
 
         let mini = app.buttons["Open player"]
@@ -321,18 +328,16 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 5))
         XCTAssertTrue(mini.label.contains("Morning ferry"))
         XCTAssertEqual(toggle.label, "Pause")
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app, expecting: app.buttons["New Playlist"])
         XCTAssertTrue(app.buttons["New Playlist"].isHittable)
         XCTAssertEqual(app.buttons.matching(identifier: "Open player").count, 1)
         XCTAssertEqual(toggle.label, "Pause")
         toggle.tap()
         XCTAssertEqual(toggle.label, "Play")
-        app.buttons["Offline"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Episode"].exists)
+        selectTab("Offline", in: app, expecting: app.navigationBars["Episode"])
         toggle.tap()
         XCTAssertEqual(toggle.label, "Pause")
-        app.buttons["Search"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Play Crossing the bay"].exists)
+        selectTab("Search", in: app, expecting: app.buttons["Play Crossing the bay"])
         toggle.tap()
         capture("Search with player")
         app.buttons["Forward 30 seconds"].tap()

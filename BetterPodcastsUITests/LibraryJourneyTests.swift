@@ -8,8 +8,8 @@ final class LibraryJourneyTests: XCTestCase {
         app.launchEnvironment = ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline", "BP_TEST_FEED": "offline"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
-        app.buttons["show.1050462261"].tap()
-        app.buttons["Follow"].tap()
+        openAcquiredFromDiscover(app)
+        tap(app.buttons["Follow"], in: app)
         openNewPlaylistPicker(app, named: "Long queue")
         // Play the first selection to leave ten in Up Next and one in History.
         let next = app.buttons.matching(NSPredicate(
