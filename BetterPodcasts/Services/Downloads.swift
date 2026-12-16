@@ -109,9 +109,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     @discardableResult
     func restore(store: LibraryStore, library: Library) async throws -> ListeningRecords {
+        manifest = try await store.downloadManifest()
         self.store = store
         records = library.records
-        manifest = try await store.downloadManifest()
         readyByShow = [:]
         for (id, item) in manifest where item.state == .ready {
             if let episode = records[id]?.episode { indexAudio(item, for: episode) }
@@ -122,8 +122,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             if library.storedTrips != nil { await reconcileTripPins(library) }
         }
         work = Task { _ = await restoring.result }
-        try await restoring.value
-        return records
+        do {
+            try await restoring.value
+            return records
+        } catch {
+            // The next load must be able to take a fresh read lease.
+            self.store = nil
+            throw error
+        }
     }
 
     func setTransfersAllowed(_ permitted: Bool) {

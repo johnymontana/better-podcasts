@@ -13,122 +13,74 @@ extension XCTestCase {
 
 final class LibraryStoreTests: XCTestCase {
     @MainActor
-    func testInterruptedSchemaPublicationPreservesOfflineListenerOnRetry() async throws {
-        for version in 0...1 {
-            let fixture = try await ReopenFixture(offlineServices())
-            if version == 1 {
-                // The previous release could checkpoint before creating its search indexes.
-                let db = try Database(url: fixture.url)
-                try await db.write([
-                    "MATCH (e:Episode) SET e.interacted = true",
-                    "CREATE (:RelateMigration {key:'schema_version', version:1})"
-                ])
-                try await db.checkpointInBackground()
+    func testCancellationBeforePublishingLegacySchemaPreservesOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
+        try await checkInterruptedPublication(fixture, failure: CancellationError())
+    }
+
+    @MainActor
+    func testOutOfSpaceBeforePublishingRevisionOneUpgradePreservesOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
+        // The previous release could checkpoint before creating its search indexes.
+        do {
+            let db = try Database(url: fixture.url)
+            try await db.write([
+                "MATCH (e:Episode) SET e.interacted = true",
+                "CREATE (:RelateMigration {key:'schema_version', version:1})"
+            ])
+            try await db.checkpointInBackground()
+        }
+        try await checkInterruptedPublication(fixture, failure: CocoaError(.fileWriteOutOfSpace))
+    }
+
+    @MainActor
+    private func checkInterruptedPublication(_ fixture: ReopenFixture, failure: any Error) async throws {
+        let original = try Data(contentsOf: fixture.url)
+        let reached = XCTestExpectation(description: "Verified candidate reached publication")
+        do {
+            _ = try await LibrarySchema.shared.open(at: fixture.url, embeddings: false) {
+                reached.fulfill()
+                throw failure
             }
-            let original = try Data(contentsOf: fixture.url)
-            do {
-                _ = try await LibrarySchema.shared.open(at: fixture.url, embeddings: false) {
-                    if version == 0 { throw CancellationError() }
-                    throw CocoaError(.fileWriteOutOfSpace)
-                }
-                XCTFail("Published an interrupted upgrade")
-            } catch is CancellationError where version == 0 {
-            } catch CocoaError.fileWriteOutOfSpace where version == 1 {}
-            XCTAssertTrue(try Data(contentsOf: fixture.url) == original)
-
-            do {
-                let app = try await fixture.open()
-                await app.prepareSnapshot()
-                try await fixture.checkPreparedSnapshot(app)
-                await fixture.checkSearch(app)
-            }
-            try await fixture.verifyReopens()
+            XCTFail("Published an interrupted upgrade")
+        } catch {
+            XCTAssertEqual(error as NSError, failure as NSError)
         }
+        let result = await XCTWaiter.fulfillment(of: [reached], timeout: 1)
+        XCTAssertEqual(result, .completed)
+        XCTAssertTrue(try Data(contentsOf: fixture.url) == original)
+        do {
+            let app = try await fixture.open()
+            await app.prepareSnapshot()
+            try await fixture.checkPreparedSnapshot(app)
+            await fixture.checkSearch(app)
+        }
+        try await fixture.verifyReopens()
     }
 
-    func testVectorOptInStagesOnlyOnceAndKeepsListenerEdits() async throws {
-        let url = try temporaryStore()
-        let fixture = try await LegacyLibraryFixture.write(to: url)
+    @MainActor
+    func testRetryAfterManifestReadFailureReleasesWriterAndRestoresOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
         do {
-            let store = try await LibraryStore.open(at: url)
-            let (_, original) = try await store.load(catalog: fixture.catalog)
-            var edited = original
-            edited.rate = 1.75
-            try await store.save(edited, replacing: original)
+            let store = try await LibraryStore.open(at: fixture.url)
+            try await store.db.write("MATCH (e:Episode {id: \(fixture.id)}) SET e.media = '{'")
             try await store.checkpoint()
         }
-        let before = try Data(contentsOf: url)
+        let app = AppModel(services: fixture.services)
+        await app.load()
+        XCTAssertNotNil(app.startupError)
+        XCTAssertNil(app.transcripts)
+        XCTAssertNil(app.episodes)
+        XCTAssertTrue(app.selectableTopics.isEmpty)
+        // Opening an independent writer proves the failed startup released its lease.
         do {
-            _ = try await LibrarySchema.shared.open(at: url, embeddings: true) { throw CancellationError() }
-            XCTFail("Published an interrupted opt-in")
-        } catch is CancellationError {}
-        XCTAssertTrue(try Data(contentsOf: url) == before)
-        do {
-            let store = try await LibraryStore.open(at: url, embeddings: true)
-            var expected = fixture.library
-            expected.rate = 1.75
-            let (_, actual) = try await store.load(catalog: fixture.catalog)
-            XCTAssertEqual(actual, expected)
+            let db = try Database(url: fixture.url)
+            try await db.write("MATCH (e:Episode {id: \(fixture.id)}) REMOVE e.media")
         }
-        let db = try await LibrarySchema.shared.open(at: url, embeddings: true) {
-            XCTFail("Restaged a complete schema")
-        }
-        let indexes = try await db.read("SHOW INDEXES")
-        XCTAssertTrue(indexes.contains { $0["name"] == "english_v1" })
-    }
-
-    func testUnreadablePrimaryIsNeverReplacedByAnEmptyLibrary() async throws {
-        let url = try temporaryStore()
-        let original = Data("unreadable fixture".utf8)
-        try original.write(to: url)
-        for _ in 0..<2 {
-            do {
-                _ = try await LibraryStore.open(at: url)
-                XCTFail("Opened an invalid library")
-            } catch {
-                XCTAssertEqual(LibraryStore.OpenFailure(error), .storage)
-            }
-            XCTAssertEqual(try Data(contentsOf: url), original)
-        }
-    }
-
-    func testAbandonedStageIsNeverUsedForAHealthyCurrentLibrary() async throws {
-        let url = try temporaryStore()
-        let abandoned = url.deletingLastPathComponent().appending(component: ".test.rl.schema-stage.rl")
-        let fixture = try await LegacyLibraryFixture.write(to: url)
-        do {
-            let store = try await LibraryStore.open(at: url)
-            try await store.checkpoint()
-        }
-        // A different but valid store must never win over the active one.
-        do {
-            let empty = try await LibraryStore.open(at: abandoned)
-            try await empty.checkpoint()
-        }
-        let store = try await LibraryStore.open(at: url)
-        let (_, state) = try await store.load(catalog: fixture.catalog)
-        XCTAssertEqual(state, fixture.library)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.path))
-    }
-
-    func testFirstCheckpointAlreadyHasTheFinalSearchSchema() async throws {
-        let url = try temporaryStore()
-        let fixture = try await LegacyLibraryFixture.write(to: url)
-        do {
-            let store = try await LibraryStore.open(at: url)
-            try await store.checkpoint()
-            let before = try await store.db.read("SHOW INDEXES").map { try $0.get("name", as: String.self) }
-            let required = Set(["shows_v1", "episodes_v1", "notes_v1", "mentions_v1"])
-            XCTAssertTrue(required.isSubset(of: before))
-            XCTAssertFalse(before.contains("english_v1"))
-            try await SearchRepository(store: store).prepare()
-            let after = try await store.db.read("SHOW INDEXES").map { try $0.get("name", as: String.self) }
-            XCTAssertEqual(Set(before), Set(after))
-            try await store.checkpoint()
-        }
-        let reopened = try await LibraryStore.open(at: url)
-        let (_, state) = try await reopened.load(catalog: fixture.catalog)
-        XCTAssertEqual(state, fixture.library)
+        await app.load()
+        XCTAssertNil(app.startupError)
+        try await fixture.checkPreparedSnapshot(app)
+        XCTAssertEqual(fixture.services.fixtures?.dispatched, [:])
     }
 
     @MainActor

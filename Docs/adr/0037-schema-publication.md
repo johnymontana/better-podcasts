@@ -32,14 +32,17 @@ whole bundle, including its write-ahead log, to a private sibling. For a new
 library start with an empty sibling. Apply the library constraints and
 [ADR-0012](./0012-local-text-search.md) text indexes there. Include the
 [ADR-0022](./0022-local-embeddings.md) vector schema only on explicit opt-in.
-Checkpoint, close and reopen the candidate read-only through Relate. Verify
-the version and catalog before atomically publishing it at the original path.
+Checkpoint, close and reopen the candidate read-only through Relate. Compare
+both the version and the complete catalog definitions with the requested
+schema before atomically publishing it at the original path. A matching
+name alone cannot establish uniqueness, index type or vector compatibility.
 
 Keep the resumable listener migration from
 [ADR-0004](./0004-library-migration.md). Publish revision two after the
 schema is durable and listener migration is complete. The active writer
-performs data changes only, including deferred search backfill. Stage future
-schema changes the same way. Leave audio and media metadata in place.
+performs data changes only, including deferred search backfill. Only a
+library opened with verified vector support can publish embeddings. Stage
+future schema changes the same way. Leave audio and media metadata in place.
 
 ## Alternatives considered
 
@@ -52,7 +55,10 @@ listener changes. Editing bundle internals would bypass engine validation.
 Every launch checks the source read-only before taking the writer lease.
 An upgrade also needs temporary space. Older builds that support only
 revision one will refuse an upgraded library. On failure, retry from the
-authoritative path. A leftover staging file is never a recovery source.
+authoritative path. Release the writer after a failed startup so retry can
+take a read lease. A leftover staging file is never a recovery source.
+An inaccessible staging path blocks an upgrade but must leave an already
+complete library usable.
 If the original already fails verification, preserve it and surface the
 bounded error. The Swift binding has no supported repair for such a bundle.
 Test interrupted publication and retry, including verified offline audio,

@@ -6,8 +6,21 @@ import Relate
 // a disposable sibling may cross that boundary (ADR-0037).
 actor LibrarySchema {
     static let shared = LibrarySchema()
-    static let revision = 2
     struct NewerLibrary: Error {}
+
+    static let migrator: Migrator = {
+        var migrations = Migrator()
+        migrations.register(version: 1, [])
+        migrations.register(version: 2, [])
+        return migrations
+    }()
+
+    static func checkedVersion(of db: Database) throws -> Int {
+        let version = try migrator.currentVersion(db.connect())
+        guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+        guard version <= migrator.latestVersion else { throw NewerLibrary() }
+        return version
+    }
 
     private init() {}
 
@@ -34,6 +47,58 @@ actor LibrarySchema {
         """
     ]
 
+    // Derive the required catalog once per configuration from the same DDL
+    // we install. Relate renders canonical definitions including entity,
+    // properties, index type and vector settings. IF NOT EXISTS checks only names.
+    private struct Plan {
+        let statements: [Statement]
+        let required: Set<String>
+
+        init(_ statements: [Statement]) throws {
+            let reference = try Database.inMemory()
+            try Self.install(statements, in: reference)
+            self.statements = statements
+            required = try Self.catalog(reference)
+        }
+
+        private static func catalog(_ db: Database) throws -> Set<String> {
+            let connection = try db.connect()
+            let indexes = try connection.run("""
+                SHOW INDEXES YIELD type, state, createStatement
+                WHERE type <> 'LOOKUP' AND state = 'ONLINE' RETURN createStatement
+                """)
+            let constraints = try connection.run("SHOW CONSTRAINTS YIELD createStatement")
+            return try Set((Array(indexes) + Array(constraints)).map { try $0.get("createStatement", as: String.self) })
+        }
+
+        func complete(_ db: Database) throws -> Bool {
+            try required.isSubset(of: Self.catalog(db))
+        }
+
+        private static func install(_ statements: [Statement], in db: Database) throws {
+            let connection = try db.connect()
+            for statement in statements {
+                try Task.checkCancellation()
+                try connection.run(statement)
+            }
+        }
+
+        func build(at url: URL) throws {
+            let db = try Database(url: url)
+            try Self.install(statements, in: db)
+            try db.checkpoint()
+        }
+    }
+
+    private var plans: [Bool: Plan] = [:]
+
+    private func plan(embeddings: Bool) throws -> Plan {
+        if let cached = plans[embeddings] { return cached }
+        let plan = try Plan(embeddings ? Self.base + Self.vectors : Self.base)
+        plans[embeddings] = plan
+        return plan
+    }
+
     // No suspension between inspecting the source, publishing the candidate
     // and taking the writer lease. Never open an unverified source writable:
     // even releasing a writable handle can trigger an automatic checkpoint.
@@ -49,22 +114,22 @@ actor LibrarySchema {
         try files.createDirectory(at: parent, withIntermediateDirectories: true)
         let source = try hasBundle(at: url) ? Database(url: url, readOnly: true) : nil
         defer { withExtendedLifetime(source) {} }
-        let version = try source.map { try Migrator().currentVersion($0.connect()) } ?? 0
-        guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
-        guard version <= Self.revision else { throw NewerLibrary() }
-        // A killed upgrade can leave this private scratch file. It is never
-        // authoritative. Clean it up even when the next launch skips vectors.
+        let version = try source.map(Self.checkedVersion) ?? 0
+        let plan = try plan(embeddings: embeddings)
         let candidate = parent.appending(component: ".\(url.lastPathComponent).schema-stage.rl")
-        if try hasBundle(at: candidate) { try files.removeItem(at: candidate) }
-        if let source, version == Self.revision, try complete(source, embeddings: embeddings) { return }
+        if let source, version == Self.migrator.latestVersion, try plan.complete(source) {
+            // An inaccessible scratch path cannot invalidate a healthy library.
+            try? discardStage(at: candidate)
+            return
+        }
 
-        defer { try? files.removeItem(at: candidate) }
+        try discardStage(at: candidate)
+        defer { try? discardStage(at: candidate) }
         if source != nil { try files.copyItem(at: url, to: candidate) }
-        try build(at: candidate, embeddings: embeddings)
+        try plan.build(at: candidate)
         do {
             let verified = try Database(url: candidate, readOnly: true)
-            guard try Migrator().currentVersion(verified.connect()) == version,
-                  try complete(verified, embeddings: embeddings) else {
+            guard try Self.checkedVersion(of: verified) == version, try plan.complete(verified) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
@@ -91,22 +156,7 @@ actor LibrarySchema {
         }
     }
 
-    private func build(at url: URL, embeddings: Bool) throws {
-        let db = try Database(url: url)
-        let connection = try db.connect()
-        for statement in Self.base + (embeddings ? Self.vectors : []) {
-            try Task.checkCancellation()
-            try connection.run(statement)
-        }
-        try db.checkpoint()
-    }
-
-    private func complete(_ db: Database, embeddings: Bool) throws -> Bool {
-        let connection = try db.connect()
-        let indexes = try Set(connection.run("SHOW INDEXES").map { try $0.get("name", as: String.self) })
-        let constraints = try Set(connection.run("SHOW CONSTRAINTS").map { try $0.get("name", as: String.self) })
-        return indexes.isSuperset(of: ["interacted", "shows_v1", "episodes_v1", "notes_v1", "mentions_v1"])
-            && constraints.isSuperset(of: ["show_id", "person_id", "topic_id", "episode_id", "playlist_id"])
-            && (!embeddings || (indexes.contains("english_v1") && constraints.contains("english_id")))
+    private func discardStage(at url: URL) throws {
+        if try hasBundle(at: url) { try FileManager.default.removeItem(at: url) }
     }
 }

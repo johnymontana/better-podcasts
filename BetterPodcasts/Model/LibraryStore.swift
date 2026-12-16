@@ -7,7 +7,10 @@ struct LibraryStore: Sendable {
     let taxonomy: TopicTaxonomy
     let discussionPublication = DiscussionRepository.Publication()
 
-    private init(db: Database, taxonomy: TopicTaxonomy) {
+    let supportsEmbeddings: Bool
+
+    private init(db: Database, taxonomy: TopicTaxonomy, supportsEmbeddings: Bool) {
+        self.supportsEmbeddings = supportsEmbeddings
         self.db = db
         self.taxonomy = taxonomy
     }
@@ -37,12 +40,7 @@ struct LibraryStore: Sendable {
                      embeddings: Bool = false) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
         let db = try await LibrarySchema.shared.open(at: url, embeddings: embeddings)
-        var migrator = Migrator()
-        migrator.register(version: 1, [])
-        migrator.register(version: LibrarySchema.revision, [])
-        let version = try migrator.currentVersion(db.connect())
-        guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
-        guard version <= migrator.latestVersion else { throw NewerLibrary() }
+        let version = try LibrarySchema.checkedVersion(of: db)
         if version == 0 {
             // No imports or edits can run until open returns. Committed batches
             // are skipped on retry if the app stops before publishing the version.
@@ -54,8 +52,8 @@ struct LibraryStore: Sendable {
                 if batch.isEmpty { break }
             }
         }
-        try await migrator.migrate(db)
-        return LibraryStore(db: db, taxonomy: taxonomy)
+        try await LibrarySchema.migrator.migrate(db)
+        return LibraryStore(db: db, taxonomy: taxonomy, supportsEmbeddings: embeddings)
     }
 
     // Keep older show nodes for saved episodes even if a future catalog drops a feed.

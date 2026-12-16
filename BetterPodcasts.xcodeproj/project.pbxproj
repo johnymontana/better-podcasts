@@ -36,6 +36,7 @@
 		309456362EB1BA707461DAB8 /* IntentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AAE12EF6B9C50BCB5F8E06C /* IntentTests.swift */; };
 		32BDFE20A79594A297F72805 /* EmbeddingIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4E722B80FCB08793318963 /* EmbeddingIndexTests.swift */; };
 		331624BDA1866322753D302A /* SimilarEpisodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0710DA19AC0A2A890012EEA7 /* SimilarEpisodeTests.swift */; };
+		38CE709960DCA54BB386D3B3 /* LibrarySchemaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA00FD6A597F7D040536028 /* LibrarySchemaTests.swift */; };
 		43197C504B54AEB1F5AFD93D /* HybridSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F69149A4A3272FBE9D76BC /* HybridSearch.swift */; };
 		43DCEA2EF743B98EAE810343 /* Offline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92BB6D9A9A392251EA02B26 /* Offline.swift */; };
 		456DD845E64E23D10BF7C97D /* FlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC5F188DC799984FBCD2B43 /* FlightTests.swift */; };
@@ -225,6 +226,7 @@
 		6F2509AE327C20DDECB6B355 /* GenerationBudgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationBudgetTests.swift; sourceTree = "<group>"; };
 		6F510464DD7E7006195163A6 /* StarterManifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = StarterManifest.json; sourceTree = "<group>"; };
 		6F75B6B60F385DAF33B0D897 /* PlaylistEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistEditingTests.swift; sourceTree = "<group>"; };
+		6FA00FD6A597F7D040536028 /* LibrarySchemaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySchemaTests.swift; sourceTree = "<group>"; };
 		7D3978FC17FD3FFE4DFF2290 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		7EC279C577D75AC7B248BB0A /* LaunchTimings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchTimings.swift; sourceTree = "<group>"; };
 		801AEBC42BA2E8F022BA2345 /* SharedRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedRecommendationTests.swift; sourceTree = "<group>"; };
@@ -349,6 +351,7 @@
 				5CFB0FB8B820B724F86BF74B /* IndexJobTests.swift */,
 				0AAE12EF6B9C50BCB5F8E06C /* IntentTests.swift */,
 				21D9D17376969EDABAF5D5C3 /* LaunchBaselineTests.swift */,
+				6FA00FD6A597F7D040536028 /* LibrarySchemaTests.swift */,
 				51E941C07385B202288A048E /* LibraryStoreTests.swift */,
 				DF7026F6D344800FB227005D /* LiveMediaTests.swift */,
 				9E1E99EFEBB0ABE9E0081AF7 /* LocalModelTests.swift */,
@@ -811,6 +814,7 @@
 				309456362EB1BA707461DAB8 /* IntentTests.swift in Sources */,
 				074C8FA9DCB104C1BC75FCA0 /* LaunchBaselineTests.swift in Sources */,
 				92A1135F4B41E4A99BB80E98 /* LaunchTimings.swift in Sources */,
+				38CE709960DCA54BB386D3B3 /* LibrarySchemaTests.swift in Sources */,
 				C1D7FA0C75025339192BE3E5 /* LibraryStoreTests.swift in Sources */,
 				B6080525D260495896BC9EEF /* LiveMediaTests.swift in Sources */,
 				5812AAE6946353324C876DAB /* LocalModelTests.swift in Sources */,

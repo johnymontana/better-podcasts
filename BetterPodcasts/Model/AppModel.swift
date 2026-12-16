@@ -137,20 +137,23 @@ final class AppModel {
             try await services.prepareTestLibrary()
             #endif
             let database = try await LibraryStore.open(at: services.databaseURL, embeddings: embeddings != nil)
-            let data = try await Self.catalogData(at: url)
+            let data = try await Self.catalogData(at: url, services: services)
             let (podcasts, loaded) = try await database.load(catalog: data)
             let text = TranscriptRepository(store: database, services: services)
             do { try await text.reconcile() }
             catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
-            transcripts = text
-            selectableTopics = try await database.selectableTopics()
-            snapshot = try await EpisodeRepository(store: database).publishedRevision()
+            let topics = try await database.selectableTopics()
+            let revision = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
             downloads.onError = { [weak self] message in self?.error = message }
             state.records = try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
+            // Publish repositories only after the last throwing restore step.
+            transcripts = text
+            selectableTopics = topics
+            snapshot = revision
             install(state, catalog: podcasts, store: database)
             #if DEBUG
             if library.queue.episodeIDs.isEmpty {
@@ -183,9 +186,9 @@ final class AppModel {
     }
 
     @concurrent
-    private static func catalogData(at url: URL) async throws -> Data {
+    private static func catalogData(at url: URL, services: AppServices) async throws -> Data {
         #if DEBUG
-        if AppServices.current.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
+        if services.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
         #endif
         return try Data(contentsOf: url)
     }

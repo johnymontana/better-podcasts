@@ -190,9 +190,12 @@ replaying later writes. This explains a repeatable failure mode. The exact
 timing of the original incident is unknown.
 
 [ADR-0037](adr/0037-schema-publication.md) describes the publication rule.
-The hosted regression tests cover cancellation and insufficient space before
-publication, two reopens with verified audio, optional vector preparation and
-refusal of invalid stores. A primary bundle already failing verification
+The [schema tests](../BetterPodcastsTests/LibrarySchemaTests.swift) check
+conflicting same-name rules, optional vector preparation and a blocked staging
+path. The [store tests](../BetterPodcastsTests/LibraryStoreTests.swift)
+confirm cancellation and insufficient space at the publication boundary,
+two reopens with verified audio and retry on the same app model after a
+manifest read failure. A primary bundle already failing verification
 still needs engine-supported recovery. Two retries of each mismatched large
 fixture left its bytes unchanged. Never substitute a staging copy on retry.
 

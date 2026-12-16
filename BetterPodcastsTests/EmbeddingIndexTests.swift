@@ -129,6 +129,27 @@ final class EmbeddingIndexTests: EpisodeFixtureTests {
         XCTAssertEqual(texts.filter { $0 != "payment networks" }, [crossing, bank.summary, "Arts"])
     }
 
+    func testBaseLibraryRejectsVectorWorkEvenWithProvider() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, _) = try await store.load(catalog: catalog())
+        let publisher = try XCTUnwrap(shows.first { $0.id == show })
+        _ = try await EpisodeRepository(store: store).publish([note("a")], for: publisher, status: .init())
+        try await SearchRepository(store: store).prepare()
+        let provider = KnownEmbeddings()
+        let job = IndexJob(store: store, cap: 2, embeddings: provider)
+        let start = try await job.start(selected: [], manual: [], pinned: [])
+        XCTAssertNil(start.vectorTotal)
+        _ = try await stage(job, from: start)
+        let inputs = await provider.inputs
+        XCTAssertTrue(inputs.isEmpty)
+        let indexes = try await store.db.read("SHOW INDEXES")
+        XCTAssertFalse(indexes.contains { $0["name"] == "english_v1" })
+        let vectors = try await store.db.read("MATCH (v:EnglishVector) RETURN v.id")
+        XCTAssertTrue(vectors.isEmpty)
+        let published = try await store.db.read("MATCH (s:Player) WHERE s.embeddingRevision IS NOT NULL RETURN s.embeddingRevision")
+        XCTAssertTrue(published.isEmpty)
+    }
+
     func testHashReuseFeedCorrectionAndStaleGeneration() async throws {
         let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
         let (shows, _) = try await store.load(catalog: catalog())
