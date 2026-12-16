@@ -141,6 +141,13 @@ extension EpisodeFixtureTests {
         for episode in corpus.episodes where corpus.deleted.contains(episode.id) {
             try FileManager.default.removeItem(at: XCTUnwrap(downloads.localURL(for: episode)))
         }
+        if let embeddings {
+            XCTAssertTrue(store.supportsEmbeddings)
+            let job = IndexJob(store: store, embeddings: embeddings)
+            var progress = try await job.start(selected: [], manual: [], pinned: [])
+            for _ in 0..<20 where !progress.complete { progress = try await job.advance(progress) }
+            XCTAssertTrue(progress.complete)
+        }
         return (corpus, search, library, downloads)
     }
 }

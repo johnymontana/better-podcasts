@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import CryptoKit
+import Relate
 import XCTest
 @testable import BetterPodcasts
 
@@ -45,6 +46,44 @@ final class DownloadManifestTests: XCTestCase {
         let task = session.downloadTask(with: episode.audioURL)
         task.taskDescription = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
         return task
+    }
+
+    func testQueuedCompletionAfterReconciliationFailurePreservesRetryPins() async throws {
+        let services = try sandbox()
+        let downloads = Downloads(services: services)
+        let url = try XCTUnwrap(services.databaseURL)
+        // Losing the parent show makes reconciliation fail when it marks task 6 interrupted.
+        do {
+            let store = try await LibraryStore.open(at: url)
+            try await store.db.write("CREATE (:Podcast {id: \(episode.showID)})")
+            try await store.saveDownload(.init(state: .pending, taskID: 6), for: episode)
+            try await store.db.write("MATCH (p:Podcast) DETACH DELETE p")
+            var library = Library()
+            library.remember(episode)
+            do {
+                try await downloads.restore(store: store, library: library)
+                XCTFail("Reconciliation needed a parent show")
+            } catch CocoaError.fileWriteUnknown {}
+        }
+
+        let store = try await LibraryStore.open(at: url)
+        _ = try await store.load(catalog: catalog)
+        let pending = DownloadManifest(state: .pending, pins: [.playlist("queue")], taskID: 7)
+        try await store.saveDownload(pending, for: episode)
+        let (_, library) = try await store.load(catalog: catalog)
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let staged = try await files.stageFixture(clip, episode: episode, taskID: 7)
+        // The stale manifest would discard task 7's file. Only Retry knows its pins.
+        downloads.onError = { XCTFail($0) }
+        downloads.received(episode, taskID: 7, result: .success(staged))
+        let records = try await downloads.restore(store: store, library: library)
+        await downloads.waitForIdle()
+        let persisted = try await store.downloadManifest()
+        XCTAssertEqual(records[episode.id]?.downloaded, true)
+        XCTAssertNotNil(downloads.localURL(for: episode))
+        XCTAssertEqual(persisted[episode.id]?.state, .ready)
+        XCTAssertEqual(persisted[episode.id]?.pins, pending.pins)
+        XCTAssertEqual(downloads.manifest, persisted)
     }
 
     func testFilenameAloneCannotRestoreReadiness() async throws {

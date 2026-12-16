@@ -5,18 +5,9 @@ import XCTest
 
 final class HybridSearchTests: EpisodeFixtureTests {
     @MainActor
-    private func prepare(_ search: SearchRepository, using provider: any EmbeddingProvider) async throws {
-        let job = IndexJob(store: search.store, embeddings: provider)
-        var progress = try await job.start(selected: [], manual: [], pinned: [])
-        for _ in 0..<20 where !progress.complete { progress = try await job.advance(progress) }
-        XCTAssertTrue(progress.complete)
-    }
-
-    @MainActor
     func testFilteredTopOneAndDuplicateSamePostSupport() async throws {
         let provider = KnownEmbeddings()
         let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: provider)
-        try await prepare(search, using: provider)
         let closest = try CypherValue(vector: [Float(1)] + Array(repeating: 0, count: 511))
         let next = try CypherValue(vector: [Float(0.8), 0.6] + Array(repeating: 0, count: 510))
         try await search.store.db.write([
@@ -59,7 +50,6 @@ final class HybridSearchTests: EpisodeFixtureTests {
     func testIndexedWindowRefillsPastRepeatedPassages() async throws {
         let provider = KnownEmbeddings()
         let (_, search, library, downloads) = try await searchBenchmark(embeddings: provider)
-        try await prepare(search, using: provider)
         let closest = try CypherValue(vector: [Float(1)] + Array(repeating: 0, count: 511))
         let debit = try CypherValue(vector: [Float(0.8), 0.6] + Array(repeating: 0, count: 510))
         let chip = try CypherValue(vector: [Float(0.6), 0.8] + Array(repeating: 0, count: 510))
@@ -91,7 +81,6 @@ final class HybridSearchTests: EpisodeFixtureTests {
     func testIndependentUnionExactNamesFusionAndEvidence() async throws {
         let provider = KnownEmbeddings()
         let (_, search, library, downloads) = try await searchBenchmark(embeddings: provider)
-        try await prepare(search, using: provider)
         var query = SearchRepository.Query(term: "payment networks", topicIDs: ["technology"], seedShowID: show)
         let pair = try await search.evaluate(query, mode: .hybrid, using: provider, library: library, downloads: downloads)
         let chip = try XCTUnwrap(pair.first)
@@ -129,7 +118,6 @@ final class HybridSearchTests: EpisodeFixtureTests {
         let provider = KnownEmbeddings()
         let (_, search, library, downloads) = try await searchBenchmark(embeddings: provider)
         let query = SearchRepository.Query(term: "payment networks", seedShowID: show, localOnly: true)
-        try await prepare(search, using: provider)
         let baseline = try await search.ranked(query, library: library, downloads: downloads)
         XCTAssertEqual(baseline.map(\.id), ["chip", "gate"])
         for provider in [KnownEmbeddings(fault: .missing), KnownEmbeddings(revision: 2)] {
@@ -146,7 +134,6 @@ final class HybridSearchTests: EpisodeFixtureTests {
     func testConcurrentRefreshKeepsOneRevision() async throws {
         let provider = KnownEmbeddings()
         let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: provider)
-        try await prepare(search, using: provider)
         let query = SearchRepository.Query(term: "payment networks", seedShowID: show)
         let encoded = await EmbeddingIndex.Request(query.term, using: provider)
         let request = try XCTUnwrap(encoded)
@@ -193,7 +180,6 @@ final class HybridSearchTests: EpisodeFixtureTests {
         }
         let provider = SentenceEmbeddings()
         let (corpus, search, library, downloads) = try await searchBenchmark(embeddings: provider)
-        try await prepare(search, using: provider)
         let progress = try await IndexJob(store: search.store).progress()
         var report = Report(version: corpus.version, sha256: SearchBenchmark.digest,
                             encoder: progress?.space ?? "baseline fallback")

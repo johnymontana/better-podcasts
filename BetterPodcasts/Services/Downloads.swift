@@ -109,6 +109,22 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     @discardableResult
     func restore(store: LibraryStore, library: Library) async throws -> ListeningRecords {
+        // Retry must wait for earlier delegate work. Release a failed writer
+        // before any queued completion can inspect the partially restored state.
+        try await withCheckedThrowingContinuation { continuation in
+            enqueue { [self] in
+                do {
+                    try await restoreManifest(store: store, library: library)
+                    continuation.resume(returning: records)
+                } catch {
+                    self.store = nil
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func restoreManifest(store: LibraryStore, library: Library) async throws {
         manifest = try await store.downloadManifest()
         self.store = store
         records = library.records
@@ -116,20 +132,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         for (id, item) in manifest where item.state == .ready {
             if let episode = records[id]?.episode { indexAudio(item, for: episode) }
         }
-        // Install the barrier before attaching the delegate. No callbacks can overtake restore.
-        let restoring = Task {
-            try await reconcile(tasks: tasks())
-            if library.storedTrips != nil { await reconcileTripPins(library) }
-        }
-        work = Task { _ = await restoring.result }
-        do {
-            try await restoring.value
-            return records
-        } catch {
-            // The next load must be able to take a fresh read lease.
-            self.store = nil
-            throw error
-        }
+        try await reconcile(tasks: tasks())
+        if library.storedTrips != nil { await reconcileTripPins(library) }
     }
 
     func setTransfersAllowed(_ permitted: Bool) {
@@ -486,6 +490,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func received(_ episode: Episode, taskID: Int, result: Result<URL, Error>) {
         enqueue { [self] in
+            // After a failed restore leave staged audio for the next manifest to reconcile.
+            guard store != nil else { return }
             // A pre-manifest background task may finish before allTasks reports it.
             let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: taskID)
             guard item.taskID == taskID else {
@@ -502,7 +508,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func progress(_ episode: Episode, taskID: Int, written: Int64, expected: Int64) {
         enqueue { [self] in
-            guard var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
+            guard store != nil, var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
                   written > item.receivedBytes else { return }
             let stride = expected > 0 ? max(1, expected / 100) : 1_048_576
             guard item.receivedBytes == 0 || written - item.receivedBytes >= stride || written == expected else { return }
@@ -543,6 +549,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         DispatchQueue.main.async {
             self.enqueue {
                 defer { DownloadAppDelegate.finishEvents() }
+                guard self.store != nil else { return }
                 try await self.reconcile(tasks: self.tasks())
             }
         }
