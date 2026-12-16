@@ -467,7 +467,10 @@ final class ThreadNavigationTests: XCTestCase {
         tap(lights, in: app)
         let possible = app.buttons["discussion.source.3"]
         XCTAssertTrue(possible.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["discussion.source.2"].label.contains("This episode"))
+        let confirmed = app.buttons["discussion.source.2"]
+        XCTAssertTrue(confirmed.label.contains("This episode"))
+        XCTAssertTrue(confirmed.label.contains("Item 2"))
+        XCTAssertTrue(possible.label.contains("Item 3"))
         XCTAssertTrue(possible.label.contains("Possible match"))
         XCTAssertTrue(possible.label.contains("The guest appeared twice."))
         capture("Two sources with different certainty")
@@ -480,7 +483,11 @@ final class ThreadNavigationTests: XCTestCase {
         tap(night, in: app)
         XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Read discussion"].label.contains("The guest appeared twice."))
+        let single = app.buttons["Read discussion"]
+        XCTAssertTrue(single.label.contains("From Hacker News"))
+        XCTAssertTrue(single.label.contains("Read discussion"))
+        XCTAssertTrue(single.label.contains("The guest appeared twice."))
+        capture("Single source · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         for _ in 0..<3 { app.navigationBars.buttons.firstMatch.tap() }
         let unavailable = app.buttons["unavailable.port.4"]
         XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
