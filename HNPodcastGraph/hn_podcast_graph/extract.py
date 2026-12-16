@@ -5,7 +5,7 @@ import json
 import sqlite3
 from collections import Counter
 from collections.abc import Callable
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib.metadata import version
@@ -324,7 +324,7 @@ class _Result(DataModel):
 class ExtractMentions(Component):
     """A GraphRAG task for one post. Only the item ID is a pipeline input."""
 
-    def __init__(self, capture: Capture, ledger: _AttemptLedger, model: str, replay: bool):
+    def __init__(self, capture: Capture, ledger: _AttemptLedger | None, model: str, replay: bool):
         self.items = {item.hn_id: item for item in capture.items}
         self.ledger = ledger
         self.model = model
@@ -337,7 +337,7 @@ class ExtractMentions(Component):
         data = _json(window)
         for stage in self.stages:
             key = _digest(_json([stage.versions, data]))
-            cached = self.ledger.cached(key)
+            cached = self.ledger.cached(key) if self.ledger is not None else None
             if cached and cached[0] == "ok":
                 return cached[1]
             # Only grounding rejections advance. Retry the final stage on exhaustion.
@@ -357,6 +357,7 @@ class ExtractMentions(Component):
         if input_bound > 65536:
             raise _Failure("input_too_large")
 
+        assert self.ledger is not None  # Only live requests can reach dispatch.
         with self.ledger.reserve(request, input_bound) as attempt:
             if self.llm is None:
                 # Neither layer may retry behind the ledger. Resume retries failed windows.
@@ -406,14 +407,8 @@ async def extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget
     """Resume the run, or read cached evidence only. Any failed item blocks publication."""
     if not model.strip():
         raise ValueError("an OpenAI model is required")
-    if replay and not _AttemptLedger.path(run_dir).is_file():
-        return [
-            Extraction(hn_id=item.hn_id, status="failed", mentions=[], error="cache_miss")
-            if item.state == "available"
-            else Extraction(hn_id=item.hn_id, status="unavailable", mentions=[])
-            for item in capture.items
-        ]
-    with _AttemptLedger.open(run_dir, budget, replay=replay) as ledger:
+    missing = replay and not _AttemptLedger.path(run_dir).exists()
+    with nullcontext() if missing else _AttemptLedger.open(run_dir, budget, replay=replay) as ledger:
         task = ExtractMentions(capture, ledger, model, replay)
         pipe = Pipeline()
         pipe.add_component(task, "extract")

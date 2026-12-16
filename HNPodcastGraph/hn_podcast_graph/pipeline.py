@@ -23,7 +23,8 @@ from .measures import Measures, measure
 from .persistence import save_checkpoint
 from .resolve import correction_digest, resolve_live, resolve_original, resolve_reviewed
 from .store import (
-    RelateWriter, add_analysis, build_graph, canonical, evidence, evidence_manifest, read_graph, read_metrics,
+    EvidenceManifest, RelateWriter, add_analysis, build_graph, canonical, evidence, evidence_manifest,
+    load_manifest, read_graph, read_metrics,
 )
 
 OUTPUT = "hn-podcasts-2026.rl"
@@ -184,15 +185,23 @@ def _load_plan(path: Path, model: str | None, budget: Budget | None, *, replay: 
 
 
 @dataclass(frozen=True)
-class _PreparedRun:
+class _Live:
     plan: _Plan
-    target: Path
-    manifest: dict | None = None
-    review: tuple[Revision, Study] | None = None
 
-    @property
-    def frozen(self) -> bool:
-        return self.manifest is not None
+
+@dataclass(frozen=True)
+class _Frozen:
+    plan: _Plan
+    manifest: EvidenceManifest
+
+
+@dataclass(frozen=True)
+class _Reviewed(_Frozen):
+    review: Revision
+    baseline: Study
+
+
+type _PreparedRun = _Live | _Frozen | _Reviewed
 
 
 def _prepare(directory: Path, mode: str, model: str | None, budget: Budget | None,
@@ -205,7 +214,7 @@ def _prepare(directory: Path, mode: str, model: str | None, budget: Budget | Non
         plan = _make_plan(directory.name, model, budget)
         directory.mkdir(parents=True, mode=0o700)
         save_checkpoint(path, plan.model_dump_json(indent=2).encode())
-        return _PreparedRun(plan, directory)
+        return _Live(plan)
 
     seal = directory / "manifest.json"
     frozen = seal.is_file()
@@ -213,13 +222,13 @@ def _prepare(directory: Path, mode: str, model: str | None, budget: Budget | Non
         raise ValueError("Missing frozen manifest. Resume the interrupted run first.")
     plan = _load_plan(path, model, budget, replay=replay)
     if not frozen:
-        return _PreparedRun(plan, directory)
+        return _Live(plan)
 
-    manifest = json.loads(seal.read_bytes())
-    if not isinstance(manifest, dict):
-        raise ValueError("Invalid frozen manifest")
+    manifest = load_manifest(seal)
+    if "revision_digest" in manifest:
+        raise ValueError("Expected the original frozen manifest")
     if corrections is None:
-        return _PreparedRun(plan, directory, manifest)
+        return _Frozen(plan, manifest)
 
     baseline = verify(directory / OUTPUT)
     review = corrections if isinstance(corrections, Revision) else Revision(
@@ -228,12 +237,11 @@ def _prepare(directory: Path, mode: str, model: str | None, budget: Budget | Non
     )
     if review.baseline_digest != baseline.evidence_digest:
         raise ValueError("Stale baseline digest")
-    target = directory / "revisions" / review.digest()
-    return _PreparedRun(plan, target, manifest, (review, baseline))
+    return _Reviewed(plan, manifest, review, baseline)
 
 
 def _seal(directory: Path, prepared: _PreparedRun, thread: Capture, results: list[Extraction],
-          cost: Cost) -> Neo4jGraph:
+          cost: Cost) -> tuple[Path, Neo4jGraph]:
     plan = prepared.plan
 
     def assemble(resolved: Resolution, review: Revision | None = None) -> Neo4jGraph:
@@ -246,24 +254,26 @@ def _seal(directory: Path, prepared: _PreparedRun, thread: Capture, results: lis
         )
         return build_graph(thread, results, resolved, provenance)
 
-    if prepared.review is not None:
+    if isinstance(prepared, _Reviewed):
         # Authenticate original decisions before applying today's matching algorithm.
-        review, baseline = prepared.review
+        review, baseline = prepared.review, prepared.baseline
         original = evidence_manifest(assemble(baseline.resolution))
         if original != prepared.manifest or original["evidence_digest"] != baseline.evidence_digest:
             raise ValueError("Frozen inputs or manifest differ from baseline")
         resolved = resolve_reviewed(thread, results, directory, review=review, baseline=baseline.resolution)
         graph = assemble(resolved, review)
-        prepared.target.mkdir(parents=True, exist_ok=True, mode=0o700)
-        save_checkpoint(prepared.target / "review.json", review.canonical())
-    elif prepared.frozen:
+        target = directory / "revisions" / review.digest()
+        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+        save_checkpoint(target / "review.json", review.canonical())
+        return target, graph
+    if isinstance(prepared, _Frozen):
         graph = assemble(resolve_original(thread, results, directory))
         if evidence_manifest(graph) != prepared.manifest:
             raise ValueError("Frozen evidence differs from the run manifest")
     else:
         graph = assemble(resolve_live(thread, results, directory))
         save_checkpoint(directory / "manifest.json", json.dumps(evidence_manifest(graph), indent=2).encode())
-    return graph
+    return directory, graph
 
 
 async def run(directory: Path, *, mode: str, model: str | None = None, budget: Budget | None = None,
@@ -271,15 +281,16 @@ async def run(directory: Path, *, mode: str, model: str | None = None, budget: B
     """Capture once per run directory. Once sealed, only frozen inputs are allowed."""
     prepared = _prepare(directory, mode, model, budget, corrections)
     plan = prepared.plan
-    thread = capture(directory, replay=prepared.frozen)
+    replay = isinstance(prepared, _Frozen)
+    thread = capture(directory, replay=replay)
     if any(item.state == "failed" for item in thread.items):
         raise ValueError("Incomplete retrieval")
-    results = await extract(thread, directory, model=plan.model, budget=plan.budget, replay=prepared.frozen)
+    results = await extract(thread, directory, model=plan.model, budget=plan.budget, replay=replay)
     validate_extractions(thread, results)
     failures = Counter(e.error for e in results if e.status == "failed")
     if failures:
         raise ValueError(f"Incomplete extraction {dict(failures)}")
 
     # Freeze before Docker startup so an interrupted analysis costs no extra requests.
-    graph = _seal(directory, prepared, thread, results, read_cost(directory, plan.budget))
-    return await _publish(prepared.target, graph)
+    target, graph = _seal(directory, prepared, thread, results, read_cost(directory, plan.budget))
+    return await _publish(target, graph)
