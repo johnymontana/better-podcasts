@@ -333,18 +333,22 @@ def _episode(evidence: _Evidence, rows: list[_Listing], show: Target,
              checks: list[PublisherCheck], provisional: Target) -> _PublisherDecision:
     """Identify an installment only within the established show."""
     page = evidence.page
-    matches = [item for row in rows for item in row.episodes]
-    linked = [item for item in matches if item.kind == "feed_link"]
+    items = [item for row in rows for item in row.episodes]
+    linked = [item for item in items if item.kind == "feed_link"]
     typed = page.show and _norm(page.show) == _norm(show.name)
     reciprocal = page.apple and any(r.apple == page.apple and r.publisher_page for r in rows)
     if linked:
-        matches = linked
+        matches, support = linked, "linked"
     elif page.episode and evidence.page_check and (typed or reciprocal):
         # A title shared with a different URL in the feed does not establish a GUID.
         check = evidence.page_check.model_copy(update={
             "outcome": "verified", "reason": "Publisher episode page with explicit show attribution",
         })
         matches = [_Installment(("url", page.canonical), page.episode, "page", check)]
+        support = "linked"
+    else:
+        matches = [item for item in items if item.kind == "title"]
+        support = "verified"
 
     by_identity = defaultdict(list)
     for item in matches:
@@ -353,14 +357,14 @@ def _episode(evidence: _Evidence, rows: list[_Listing], show: Target,
         return _unmatched(evidence, checks, provisional, bool(by_identity), show)
 
     (scheme, value), sources = next(iter(by_identity.items()))
-    best = min(sources, key=lambda item: item.title)
+    name = min(item.title for item in sources)
     episode_id = stable_id("episode", show.id, scheme, value)
-    episode = Target(id=episode_id, kind="episode", name=best.title, show_id=show.id)
+    episode = Target(id=episode_id, kind="episode", name=name, show_id=show.id)
     _merge_checks(episode, checks + [
         item.check.model_copy(update={"reason": f"{item.check.reason}. Episode {scheme} {value}"})
         for item in sources
     ])
-    return _PublisherDecision(episode, "verified" if best.kind == "title" else "linked", show)
+    return _PublisherDecision(episode, support, show)
 
 
 def _identify(evidence: _Evidence, publishers: _Publishers,

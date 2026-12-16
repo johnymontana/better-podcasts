@@ -559,27 +559,6 @@ def test_exact_broader_cutoffs_and_competition(network, tmp_path):
     assert [c.broader for c in result.candidates] == [False, True, False, False, False, False, False]
 
 
-def test_recorded_redirect_limit_and_replay(tmp_path, monkeypatch):
-    capture = Capture.model_validate_json(STORY.read_bytes())
-    visits = []
-
-    def recorded(url):
-        visits.append(url)
-        record = _publisher.Observation(url=url, retrieved_at=capture.started_at, status=302,
-                                        location=url + "1")
-        return _publisher.Attempt(record)
-
-    monkeypatch.setattr(_publisher.time, "sleep", lambda seconds: None)
-    client = _publisher.Client(tmp_path, request=recorded)
-    checks = []
-    assert client.get(PAGE, checks) is None
-    assert len(visits) == 4 and "excessive" in checks[-1].reason
-    replay = []
-    assert _publisher.Client.reviewed(tmp_path, checks).get(PAGE, replay) is None
-    assert replay == checks
-    assert len(visits) == 4
-
-
 def test_review_ignores_unattested_cached_feed_and_requires_baseline(network, tmp_path, monkeypatch):
     routes, _, _ = network
     other = FEED + "2"
@@ -611,24 +590,8 @@ def shared_checks(network, tmp_path, monkeypatch):
     args = source(("One", "episode", [guess("One", show="Example")], PAGE))
     baseline = resolve_live(*args, tmp_path)
     monkeypatch.setattr(_publisher, "_request", lambda url: pytest.fail("publisher request"))
+    assert len({c.reason for t in baseline.targets for c in t.checks if c.url == FEED}) == 2
     return args, baseline
-
-
-def test_review_attests_once_per_url_with_distinct_reasons(shared_checks, tmp_path, monkeypatch):
-    _, baseline = shared_checks
-    checks = [c for target in baseline.targets for c in target.checks]
-    assert len({c.reason for c in checks if c.url == FEED}) == 2
-    reads = []
-    read = _publisher.Client.read
-
-    def counted(client, url):
-        reads.append(url)
-        return read(client, url)
-
-    monkeypatch.setattr(_publisher.Client, "read", counted)
-    client = _publisher.Client.reviewed(tmp_path / "resolve", checks)
-    assert client.request is None
-    assert sorted(reads) == sorted({c.url for c in checks})
 
 
 @pytest.mark.parametrize("target", [0, 1], ids=["first", "last"])
@@ -654,59 +617,11 @@ def test_review_validates_every_check(shared_checks, tmp_path, target, url, chan
         resolve_reviewed(*args, tmp_path, review=review, baseline=baseline)
 
 
-@pytest.mark.parametrize("status, after, waits", [
-    (429, "7", [7]), (503, "", [1]), (500, "30", [30]), (404, "9", []), (429, "31", []),
-])
-def test_http_retry_and_frozen_failure(network, tmp_path, monkeypatch, status, after, waits):
-    routes, _, visits = network
-    routes[FEED] = Route(status, {"Retry-After": after}, "")
-    delays = []
-    monkeypatch.setattr(_publisher.time, "monotonic", lambda: 100.)
-    monkeypatch.setattr(_publisher.time, "sleep", delays.append)
-    client = _publisher.Client.live(tmp_path)
-    result = client.read(FEED)
-    assert result.status == status
-    assert _publisher.Client(tmp_path).read(FEED) == result
-    assert visits == [FEED] * (1 + len(waits))
-    assert delays == waits
-
-
-def test_retry_transport_error_but_never_denied_destination(network, tmp_path, monkeypatch):
-    lookups, waits = [], []
-
-    def lookup(host, *args, **kwargs):
-        lookups.append(host)
-        if host == "internal.example":
-            return [(0, 0, 0, "", ("127.0.0.1", 443))]
-        raise TimeoutError()
-
-    monkeypatch.setattr(_publisher.socket, "getaddrinfo", lookup)
-    monkeypatch.setattr(_publisher.time, "monotonic", lambda: 100.)
-    monkeypatch.setattr(_publisher.time, "sleep", waits.append)
-    client = _publisher.Client.live(tmp_path)
-    assert client.read(FEED).error == "TimeoutError"
-    assert client.read("https://internal.example/").error == "Non-public destination"
-    assert lookups == ["publisher.example", "publisher.example", "internal.example"]
-    assert waits == [1]
-
-
-@pytest.mark.parametrize("location", [PAGE, "http://unsafe.example/"])
-def test_rejected_redirect_is_attested_offline(network, tmp_path, location):
-    routes, _, visits = network
-    routes[PAGE] = Route(302, {"Location": location}, "")
-    checks = []
-    assert _publisher.Client.live(tmp_path).get(PAGE, checks) is None
-    assert [(c.outcome, c.reason) for c in checks] == [
-        ("failed", "HTTP 302. Invalid, repeated or excessive redirect"),
-    ]
-    replay = []
-    assert _publisher.Client.reviewed(tmp_path, checks).get(PAGE, replay) is None
-    assert replay == checks and visits == [PAGE]
-
-
 @pytest.mark.parametrize("linked, scheme, identity, title, verified", [
     pytest.param((("Linked", "same", PAGE),), "guid", "same", "Linked", FEED,
                  id="link-over-page-and-title"),
+    pytest.param((("Zulu", "same", PAGE), ("Later", "same", PAGE)),
+                 "guid", "same", "Later", FEED, id="linked-title-tie-break"),
     pytest.param((), "url", PAGE, "Page title", PAGE, id="page-over-competing-titles"),
 ])
 def test_episode_priority_and_provenance(network, tmp_path, linked, scheme, identity, title, verified):

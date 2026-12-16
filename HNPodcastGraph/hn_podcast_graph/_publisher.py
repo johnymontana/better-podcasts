@@ -74,8 +74,7 @@ class Observation(Record):
 
 class Attempt(NamedTuple):
     observation: Observation
-    retry: bool = False
-    delay: float = 0
+    retry_delay: float | None = None
 
 
 def _retry_after(header: str) -> float:
@@ -113,8 +112,9 @@ def _request(url: str) -> Attempt:
                 return Attempt(record)
             if record.status != 200:
                 record.error = "Metadata unavailable"
-                retry = record.status == 429 or record.status >= 500
-                return Attempt(record, retry, _retry_after(response.headers.get("retry-after", "")))
+                if record.status == 429 or record.status >= 500:
+                    return Attempt(record, _retry_after(response.headers.get("retry-after", "")))
+                return Attempt(record)
             mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
             size = response.headers.get("content-length", "0")
             if (mime not in {"text/html", "text/plain", "text/xml", "text/javascript",
@@ -135,7 +135,7 @@ def _request(url: str) -> Attempt:
                 record.digest = hashlib.sha256(record.body).hexdigest()
     except (OSError, httpx.HTTPError, ValueError) as error:
         record.error = type(error).__name__
-        return Attempt(record, retry=record.status is None)
+        return Attempt(record, 0 if record.status is None else None)
     return Attempt(record)
 
 
@@ -187,8 +187,8 @@ class Client:
             if wait > 0:
                 time.sleep(wait)
             self.next_visit[host] = time.monotonic() + (3.2 if host == DIRECTORY else 0.25)
-            result, retry, delay = self.request(url)
-            if not retry:
+            result, delay = self.request(url)
+            if delay is None:
                 break
             self.next_visit[host] = max(self.next_visit[host], time.monotonic() + max(1, delay))
             if delay > 30:
