@@ -447,8 +447,10 @@ private struct SearchResults: View {
     }
 
     private func loadResults() async {
-        guard query.episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
+        // Use one filter snapshot for passages and the matching result page.
         var lookup = query
+        let episodeOnly = lookup.episodeOnly
+        guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
         lookup.term = term
         do {
             if page.next == nil && page.episodes.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
@@ -457,7 +459,7 @@ private struct SearchResults: View {
             try Task.checkCancellation()
             passages = Array(found.prefix(size))
             hasMore = found.count > size
-            if query.episodeOnly {
+            if episodeOnly {
                 let hits = try await ranking.run(lookup) { bounded in
                     try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
                 }
@@ -465,7 +467,7 @@ private struct SearchResults: View {
                 page.episodes = Array(hits.prefix(size))
                 hasMore = hasMore || hits.count > size
             } else if page.next != nil || size == 20 {
-                let result = try await repository.search(term, topicID: topicID, after: page.next)
+                let result = try await repository.search(lookup.term, topicID: lookup.topicIDs.first, after: page.next)
                 try Task.checkCancellation()
                 if page.next == nil { page = result }
                 else {
