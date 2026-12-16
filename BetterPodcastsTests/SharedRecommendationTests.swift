@@ -13,7 +13,7 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
 
     func testPairFixtureCannotSupplyVotesToTheLiveCatalog() async throws {
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "retracted"])
-        XCTAssertEqual(live.catalogName, "Catalog")
+        XCTAssertEqual(live.resources.catalog, "Catalog")
         let seed = try await DiscussionRepository.Seed.bundled(services: live)
         let release = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
         XCTAssertEqual(seed.revision, release.revision)

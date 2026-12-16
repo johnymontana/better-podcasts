@@ -48,8 +48,7 @@ extension XCTestCase {
 @MainActor
 final class OfflinePolicyTests: XCTestCase {
     private func prepare(_ services: AppServices, episode: Episode) async throws -> Library {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: services.catalogName, withExtension: "json"))
-        let (store, _) = try await openDownloads(services, catalog: Data(contentsOf: url))
+        let (store, _) = try await openDownloads(services, catalog: services.catalogData())
         var state = Library()
         state.remember(episode)
         state.records[episode.id]?.position = 12.5
