@@ -209,18 +209,22 @@ the bundled positions, and withdraw references before and after feed refresh.
    Compare Acquired → From Hacker News → Read discussion with the
    [show](../DesignSpike/Previews/show.png), [thread](../DesignSpike/Previews/thread.png)
    and [episode](../DesignSpike/Previews/episode.png) on iPhone and iPad.
-   Open the original post, go back and follow the first reply. Morning ferry
-   stands in for the mock Visa route. On its detail, **This episode** returns
+   Open the original post, go back and follow the first reply. The fixture
+   links to **Morning ferry**. On its detail, **This episode** returns
    to the reply. Verify **Shows mentioned** leads to the matching catalog show.
 2. Follow the removed comment and its surviving reply. Use Back to return to
    Acquired. With large text, dark appearance, VoiceOver and Reduce Motion,
    check that the parent, indented replies, missing content, verified episode
    and optional external action remain distinguishable. Avoid the website in
    fixture mode. Relaunch with the same UUID and repeat.
+   The [synthetic evidence check](DiscoveryChecks.md#review-the-evidence)
+   rejects a question about Visa at 50877348. It uses separate test data.
 3. On a fresh production install in Airplane Mode, navigate to item 50876509
-   from Acquired. Check the parent 50876124 and reply 50877348. The
-   [audited snapshot](../Data/Discussion/README.md) withholds text and the
-   unverified Visa reference. Expect **Show only** on cached episode details.
+   from Acquired before refreshing any feeds. Check the parent 50876124
+   and open reply 50877348. The [approved snapshot](../Data/Discussion/2026-12-15/Review.md)
+   withholds comment text. Open the confirmed **How Visa built its payment network**
+   listing and tap **This episode** to return to reply 50877348. Expect
+   **Show only** on unrelated Acquired episodes with no episode reference.
    Record physical device results and outstanding issues in
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
 
