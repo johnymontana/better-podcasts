@@ -1,0 +1,32 @@
+[project]
+name = "hn-podcast-graph"
+version = "0.1.0"
+description = "Study podcast recommendations and discussion in Ask HN"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "beautifulsoup4",
+    "defusedxml",
+    "httpx",
+    "neo4j==6.4.1",
+    "neo4j-graphrag[openai]==1.24.0",
+    "openai==3.69.1",
+    "pydantic==2.14.4",
+    "relate-db==1.6.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel",
+    "matplotlib",
+    "nbclient",
+    "nbconvert",
+    "nbformat",
+    "pandas",
+    "pytest",
+    "pytest-asyncio",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

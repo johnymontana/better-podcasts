@@ -1,0 +1,87 @@
+{
+  "1": {
+    "by": "Mod",
+    "type": "story",
+    "title": "What are you listening to?",
+    "kids": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      8
+    ],
+    "descendants": 8,
+    "id": 1,
+    "time": 1767225600
+  },
+  "2": {
+    "by": "Ada",
+    "text": "I recommend A and B.",
+    "parent": 1,
+    "id": 2,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "3": {
+    "by": "Ada",
+    "text": "🎙️ I recommend A and B again.",
+    "parent": 1,
+    "id": 3,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "4": {
+    "by": "Bea",
+    "text": "I like <a href=\"https://a.example/\">A</a>.",
+    "parent": 1,
+    "id": 4,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "5": {
+    "by": "Bea",
+    "text": "I also like B.",
+    "parent": 1,
+    "id": 5,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "6": {
+    "by": "Cal",
+    "text": "I dislike B but recommend C.",
+    "parent": 1,
+    "kids": [
+      7
+    ],
+    "id": 6,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "7": {
+    "by": "Dee",
+    "text": "I loved that interview!",
+    "parent": 6,
+    "id": 7,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "8": {
+    "deleted": true,
+    "parent": 1,
+    "kids": [
+      9
+    ],
+    "id": 8,
+    "time": 1767225600,
+    "type": "comment"
+  },
+  "9": {
+    "by": "Eve",
+    "text": "Thanks for asking!",
+    "parent": 8,
+    "id": 9,
+    "time": 1767225600,
+    "type": "comment"
+  }
+}
