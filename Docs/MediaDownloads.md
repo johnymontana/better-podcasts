@@ -31,6 +31,15 @@ ready transaction. Reopening twice must yield a single playable file, the
 same history and the same elapsed time. The replacement test changes PCM
 samples under the same episode identity and checks the new SHA-256 revision.
 
+[ADR-0038](adr/0038-transfer-recovery.md) covers a background transfer
+that finishes before the first episode or manifest write. Its episode and
+task ID travel with the audio until the ready manifest commits. Relaunch
+offline after a failed library open or an interrupted move. A blocked
+destination must leave the staged file, Saved status and elapsed time
+intact. After unblocking it, reopen twice and check that the verified file
+plays. Cancellation and a newer task take precedence over an older file.
+The app cannot identify an older orphan file without any episode metadata.
+
 ## Offline mode
 
 [3A · #13](https://github.com/johnymontana/better-podcasts/issues/13) covers

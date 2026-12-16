@@ -63,6 +63,86 @@ actor AudioFiles {
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     }
 
+    // ADR-0038. The attribute stays on the same file when verification
+    // moves it. It describes a candidate, never a pin or a playable file.
+    struct Transfer: Codable, Sendable {
+        let episode: Episode
+        let taskID: Int
+
+        private static let key = "com.johnymontana.BetterPodcasts.transfer.v1"
+        var stageName: String { ".\(episode.id).\(taskID)" }
+
+        func attach(to url: URL) throws {
+            let data = try JSONEncoder().encode(self)
+            let result = data.withUnsafeBytes {
+                setxattr(url.path, Self.key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+            }
+            guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+
+        static func read(from url: URL) throws -> Self? {
+            let size = getxattr(url.path, key, nil, 0, 0, XATTR_NOFOLLOW)
+            if size < 0 {
+                if errno == ENOATTR || errno == ENOENT { return nil }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            var data = Data(count: size)
+            let count = data.withUnsafeMutableBytes {
+                getxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+            }
+            guard count == size else { throw CocoaError(.fileReadUnknown) }
+            let transfer = try JSONDecoder().decode(Self.self, from: data)
+            let name = url.deletingPathExtension().lastPathComponent
+            guard name == transfer.stageName || name == transfer.episode.id else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return transfer
+        }
+
+        static func clear(from url: URL) throws {
+            if removexattr(url.path, key, XATTR_NOFOLLOW) != 0, errno != ENOATTR, errno != ENOENT {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+    }
+
+    struct Inventory: Sendable {
+        var files: [String: [URL]] = [:]
+        var transfers: [URL: Transfer] = [:]
+        var unreadable = false
+    }
+
+    func inventory(manifest: [String: DownloadManifest]) throws -> Inventory {
+        var result = Inventory()
+        for url in try contents() {
+            let name = url.deletingPathExtension().lastPathComponent
+            do {
+                if let transfer = try Transfer.read(from: url) {
+                    result.transfers[url] = transfer
+                    // A moved file can outlive its task. A different owner
+                    // may only reuse it if it already committed this file.
+                    if name == transfer.episode.id, let item = manifest[name],
+                       item.taskID != transfer.taskID {
+                        guard let audio = item.audio, audio.ext == url.pathExtension,
+                              try VerifiedAudio.Stamp(url) == audio.stamp else { continue }
+                    }
+                }
+            } catch {
+                result.unreadable = true
+                // A known task can still find its exact stage by name.
+                if !name.hasPrefix(".") { continue }
+            }
+            result.files[name, default: []].append(url)
+        }
+        return result
+    }
+
+    func finishTransfer(for episode: Episode, audio: VerifiedAudio) throws {
+        let url = final(episode, ext: audio.ext)
+        guard try VerifiedAudio.Stamp(url) == audio.stamp else { return }
+        try Transfer.clear(from: url)
+    }
+
     nonisolated func final(_ episode: Episode, ext: String) -> URL {
         final(id: episode.id, ext: ext)
     }
@@ -98,7 +178,9 @@ actor AudioFiles {
         }
         let ext = try Self.audioExtension(at: location)
         try AppServices.prepareBackupExcludedDirectory(directory)
-        let url = directory.appending(component: ".\(episode.id).\(taskID).\(ext)")
+        let transfer = Transfer(episode: episode, taskID: taskID)
+        let url = directory.appending(component: transfer.stageName).appendingPathExtension(ext)
+        try transfer.attach(to: location)
         try FileManager.default.moveItem(at: location, to: url)
         return url
     }
