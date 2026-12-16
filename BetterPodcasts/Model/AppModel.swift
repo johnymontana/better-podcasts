@@ -17,7 +17,6 @@ final class AppModel {
     private(set) var catalog: [Podcast] = []
     private(set) var featuredCatalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
-    private(set) var finishedByShow: [String: Set<String>] = [:]
     var library = Library() {
         didSet {
             if library.queue.episodeIDs.isEmpty != oldValue.queue.episodeIDs.isEmpty {
@@ -173,31 +172,13 @@ final class AppModel {
         }
     }
 
-    // Rebuild on install or rollback. Normal progress and play-state edits
-    // touch just the affected show, regardless of library size.
-    private func replaceLibrary(_ state: Library) {
-        var finished: [String: Set<String>] = [:]
-        for record in state.records.values where record.finished {
-            finished[record.episode.showID, default: []].insert(record.episode.id)
-        }
-        finishedByShow = finished
-        library = state
-    }
-
-    private func setFinished(_ finished: Bool, for episode: Episode) {
-        guard let record = library.records[episode.id], record.finished != finished else { return }
-        library.records[episode.id]?.finished = finished
-        if finished { finishedByShow[episode.showID, default: []].insert(episode.id) }
-        else { finishedByShow[episode.showID]?.remove(episode.id) }
-    }
-
     func install(_ state: Library, catalog: [Podcast], store: LibraryStore) {
         self.catalog = catalog
         featuredCatalog = catalog.featured
         shows = Dictionary(uniqueKeysWithValues: (catalog + state.retainedShows).map { ($0.id, $0) })
         episodes = EpisodeRepository(store: store)
         saved = state
-        replaceLibrary(state)
+        library = state
         self.store = store
     }
 
@@ -348,7 +329,7 @@ final class AppModel {
                 }
             } catch {
                 failedEdit = library
-                replaceLibrary(saved)
+                library = saved
             }
         }
     }
@@ -367,7 +348,7 @@ final class AppModel {
                 }
                 pending.records[id] = record
             }
-            replaceLibrary(pending)
+            library = pending
         }
         scheduleSave()
     }
@@ -429,7 +410,7 @@ final class AppModel {
         }
         player.onFinished = { [weak self] episode in
             guard let self, library.currentID == episode.id, pendingStart == nil else { return }
-            setFinished(true, for: episode)
+            library.records[episode.id]?.finished = true
             library.records[episode.id]?.position = 0
             library.currentID = nil
             playNext()
@@ -442,7 +423,7 @@ final class AppModel {
         library.records[episode.id]?.position = position
         library.records[episode.id]?.duration = duration
         library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970
-        setFinished(false, for: episode)
+        library.records[episode.id]?.finished = false
         library.currentID = episode.id
     }
 
@@ -709,7 +690,7 @@ final class AppModel {
             library.currentID = nil
         }
         library.remember(episode)
-        setFinished(!played, for: episode)
+        library.records[episode.id]?.finished = !played
         library.records[episode.id]?.position = 0
         if !played { library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970 }
     }

@@ -76,7 +76,7 @@ final class ShowListing {
 extension AppModel {
     func showLookup(_ showID: String, title: String, oldestFirst: Bool,
                     unplayed: Bool, localOnly: Bool) -> ShowListing.Lookup {
-        let finished = unplayed ? finishedByShow[showID, default: []] : nil
+        let finished = unplayed ? library.records.finished(in: showID) : nil
         return .init(showID: showID, title: title, oldestFirst: oldestFirst, finished: finished,
                      audio: localOnly ? downloads.readyAudio(for: showID) : nil,
                      snapshot: snapshot?.id, feed: feedRevision)

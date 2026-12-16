@@ -76,12 +76,42 @@ struct ListeningRecord: Sendable, Equatable {
     var downloaded = false
 
     var resumeAt: Double { finished ? 0 : position }
+    fileprivate var finishedShow: String? { finished ? episode.showID : nil }
+}
+
+/// The record and its membership in Unplayed have one write path. Swift
+/// writes subscript edits (including changes to a single field) back here.
+struct ListeningRecords: Sendable, Equatable, Sequence {
+    private var byID: [String: ListeningRecord] = [:]
+    private var finishedByShow: [String: Set<String>] = [:]
+
+    var values: Dictionary<String, ListeningRecord>.Values { byID.values }
+    var keys: Dictionary<String, ListeningRecord>.Keys { byID.keys }
+    var count: Int { byID.count }
+    func makeIterator() -> Dictionary<String, ListeningRecord>.Iterator { byID.makeIterator() }
+
+    func finished(in showID: String) -> Set<String> { finishedByShow[showID, default: []] }
+
+    subscript(id: String) -> ListeningRecord? {
+        get { byID[id] }
+        set {
+            let previous = byID[id]?.finishedShow
+            byID[id] = newValue
+            let next = newValue?.finishedShow
+            guard previous != next else { return }
+            if let previous {
+                finishedByShow[previous]?.remove(id)
+                if finishedByShow[previous]?.isEmpty == true { finishedByShow[previous] = nil }
+            }
+            if let next { finishedByShow[next, default: []].insert(id) }
+        }
+    }
 }
 
 struct Library: Sendable, Equatable {
     var retainedShows: [Podcast] = []
     var following: Set<String> = []
-    var records: [String: ListeningRecord] = [:]
+    var records = ListeningRecords()
     var playlists: [Playlist] = []
     #if os(iOS) // The standalone catalog parser does not link the download manifest.
     // An absent plan field predates trip ownership. An explicitly empty

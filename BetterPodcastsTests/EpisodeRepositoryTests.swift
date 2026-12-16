@@ -29,6 +29,25 @@ class EpisodeFixtureTests: XCTestCase {
 }
 
 final class EpisodeRepositoryTests: EpisodeFixtureTests {
+    func testFinishedIndexTracksFieldWritesReplacementRemovalAndRollback() {
+        let first = episode("first")
+        let other = episode("other", showID: "another-show")
+        var library = Library()
+        library.remember(first)
+        let original = library
+        library.records[first.id]?.finished = true
+        library.records[other.id] = ListeningRecord(episode: other, finished: true)
+        let completed = library
+        XCTAssertEqual(library.records.finished(in: show), [first.id])
+        XCTAssertEqual(library.records.finished(in: other.showID), [other.id])
+        library.records[first.id] = ListeningRecord(episode: first)
+        library.records[other.id] = nil
+        XCTAssertEqual(library, original)
+        library = completed
+        XCTAssertEqual(library.records.finished(in: show), [first.id])
+        XCTAssertEqual(library.records.finished(in: other.showID), [other.id])
+    }
+
     @MainActor
     func testLibraryEditsKeepLoadedShowPagesAndCursor() async throws {
         let app = AppModel(services: offlineServices())

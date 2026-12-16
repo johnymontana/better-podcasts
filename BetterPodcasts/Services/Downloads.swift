@@ -59,7 +59,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private(set) var manifest: [String: DownloadManifest] = [:]
     private var readyByShow: [String: [String: VerifiedAudio]] = [:]
     @ObservationIgnored private var store: LibraryStore?
-    @ObservationIgnored private var records: [String: ListeningRecord] = [:]
+    @ObservationIgnored private var records = ListeningRecords()
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var enabled = false
@@ -108,7 +108,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     @discardableResult
-    func restore(store: LibraryStore, library: Library) async throws -> [String: ListeningRecord] {
+    func restore(store: LibraryStore, library: Library) async throws -> ListeningRecords {
         self.store = store
         records = library.records
         manifest = try await store.downloadManifest()
@@ -229,7 +229,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         try await store.saveDownload(item, for: episode)
         manifest[episode.id] = item
         indexAudio(item, for: episode)
-        records[episode.id, default: ListeningRecord(episode: episode)].downloaded = ready
+        var record = records[episode.id] ?? ListeningRecord(episode: episode)
+        record.downloaded = ready
+        records[episode.id] = record
         if flagChanged { onChange?(episode, ready) }
     }
 
