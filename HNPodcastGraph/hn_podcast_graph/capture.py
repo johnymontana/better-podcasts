@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from .contracts import Capture, Digest, Item, Link, Record
+from .persistence import save_checkpoint
 
 
 ROOT = 50876124
@@ -109,10 +110,8 @@ class _Response(Record):
     body: str
 
 
-def save_checkpoint(path: Path, data: bytes):
-    temp = path.with_suffix(".tmp")
-    temp.write_bytes(data)
-    temp.replace(path)
+class _FreshFailure(ValueError):
+    """A failed fetch or payload that can be retried on resume."""
 
 
 def _request(client: httpx.Client, hn_id: int) -> bytes:
@@ -152,27 +151,39 @@ def _request(client: httpx.Client, hn_id: int) -> bytes:
     raise ValueError(reason)
 
 
-def _observe(path: Path, hn_id: int, client: httpx.Client | None) -> tuple[_Response, _HN | None]:
-    cached = path.exists()
-    if cached:
-        record = _Response.model_validate_json(path.read_bytes())
-        if hashlib.sha256(record.body.encode()).hexdigest() != record.digest:
-            raise ValueError(f"response hash mismatch for {path.name}")
-    else:
-        if client is None:
-            raise ValueError(f"missing frozen response {path.name}")
-        start = datetime.now(UTC)
-        body = _request(client, hn_id)
-        record = _Response(requested_at=start, retrieved_at=datetime.now(UTC),
-                           digest=hashlib.sha256(body).hexdigest(), body=body.decode())
+def _payload(record: _Response, hn_id: int) -> _HN | None:
     try:
         data = None if record.body.strip() == "null" else _HN.model_validate_json(record.body)
     except ValidationError:
         raise ValueError("invalid HN JSON or item fields") from None
     if data is not None and data.id != hn_id:
         raise ValueError("wrong HN item ID")
-    if not cached:
-        save_checkpoint(path, record.model_dump_json().encode())
+    return data
+
+
+def _observe(path: Path, hn_id: int, client: httpx.Client | None) -> tuple[_Response, _HN | None]:
+    if path.exists():
+        try:
+            record = _Response.model_validate_json(path.read_bytes())
+        except ValidationError:
+            raise ValueError(f"invalid response checkpoint {path.name}") from None
+        if hashlib.sha256(record.body.encode()).hexdigest() != record.digest:
+            raise ValueError(f"response hash mismatch for {path.name}")
+        return record, _payload(record, hn_id)
+    if client is None:
+        raise ValueError(f"missing frozen response {path.name}")
+
+    start = datetime.now(UTC)
+    try:
+        body = _request(client, hn_id)
+        record = _Response(requested_at=start, retrieved_at=datetime.now(UTC),
+                           digest=hashlib.sha256(body).hexdigest(), body=body.decode())
+        data = _payload(record, hn_id)
+    except UnicodeDecodeError:
+        raise _FreshFailure("invalid UTF-8 response") from None
+    except ValueError as exc:
+        raise _FreshFailure(str(exc)) from None
+    save_checkpoint(path, record.model_dump_json().encode())
     return record, data
 
 
@@ -198,10 +209,50 @@ def _item(record: _Response, data: _HN | None, position: dict) -> tuple[Item, li
                 author=author), html.offsets
 
 
+def _closing_story(
+    directory: Path, client: httpx.Client | None, story: Item, errors: list[str],
+) -> tuple[datetime, str | None, _HN | None]:
+    if story.state != "available":
+        errors.append("story unavailable")
+    if errors:
+        return datetime.now(UTC), None, None
+    try:
+        record, end = _observe(directory / "end.json", ROOT, client)
+    except _FreshFailure as exc:
+        errors.append(f"closing request: {exc}")
+        return datetime.now(UTC), None, None
+
+    closing, _ = _item(record, end, dict(hn_id=ROOT, parent_id=None, ordinal=0))
+    if end is None or closing.state != "available":
+        errors.append("closing story unavailable")
+    elif len(end.kids) != len(set(end.kids)):
+        errors.append("duplicate closing child ID")
+    return record.retrieved_at, record.digest, end
+
+
+def _compare_roots(
+    root: _HN | None, end: _HN | None, observed: int, errors: list[str],
+) -> list[str]:
+    discrepancies = []
+    start_count = root.descendants if root else None
+    end_count = end.descendants if end else None
+    for stage, count in (("start", start_count), ("end", end_count)):
+        if count is not None and count != observed:
+            discrepancies.append(f"{stage} advertised {count}, observed {observed} replies")
+    if root and end:
+        if start_count != end_count:
+            discrepancies.append("advertised descendants changed")
+        if root.kids != end.kids:
+            discrepancies.append("ordered root children changed")
+            if set(end.kids) - set(root.kids):
+                errors.append("new root children at close, start a fresh capture")
+    return discrepancies
+
+
 def _crawl(directory: Path, client: httpx.Client | None) -> tuple[Capture, dict]:
     started = datetime.now(UTC)
     items, children, offsets = [], {}, {}
-    errors, discrepancies = [], []
+    errors = []
     root = None
     pending = [(ROOT, None, 0)]
     while pending:
@@ -216,9 +267,7 @@ def _crawl(directory: Path, client: httpx.Client | None) -> tuple[Capture, dict]
         path = directory / "items" / f"{hn_id}.json"
         try:
             record, data = _observe(path, hn_id, client)
-        except ValueError as exc:
-            if client is None or path.exists():
-                raise
+        except _FreshFailure as exc:
             item = Item(**position, state="failed", digest=None, retrieved_at=datetime.now(UTC),
                         error=str(exc))
             data, mapping = None, []
@@ -236,41 +285,13 @@ def _crawl(directory: Path, client: httpx.Client | None) -> tuple[Capture, dict]
         # Stack in reverse so traversal visits each sibling subtree in HN order.
         pending.extend((kid, hn_id, i) for i, kid in reversed(list(enumerate(kids))))
 
-    end = end_digest = None
-    ended = datetime.now(UTC)
-    if items[0].state != "available":
-        errors.append("story unavailable")
-    if not errors:
-        try:
-            record, end = _observe(directory / "end.json", ROOT, client)
-            ended, end_digest = record.retrieved_at, record.digest
-            closing, _ = _item(record, end, dict(hn_id=ROOT, parent_id=None, ordinal=0))
-            if closing.state != "available":
-                errors.append("closing story unavailable")
-            elif len(end.kids) != len(set(end.kids)):
-                errors.append("duplicate closing child ID")
-        except ValueError as exc:
-            if client is None:
-                raise
-            errors.append(f"closing request: {exc}")
-
+    ended, end_digest, end = _closing_story(directory, client, items[0], errors)
     observed = len(items) - 1
-    start_count = root.descendants if root else None
-    end_count = end.descendants if end else None
-    for stage, count in (("start", start_count), ("end", end_count)):
-        if count is not None and count != observed:
-            discrepancies.append(f"{stage} advertised {count}, observed {observed} replies")
-    if root and end:
-        if start_count != end_count:
-            discrepancies.append("advertised descendants changed")
-        if root.kids != end.kids:
-            discrepancies.append("ordered root children changed")
-            if set(end.kids) - set(root.kids):
-                errors.append("new root children at close, start a fresh capture")
-
+    discrepancies = _compare_roots(root, end, observed, errors)
     fields = dict(source=SOURCE.format(ROOT), root_id=ROOT, started_at=started, ended_at=ended,
-                  normalization=NORMALIZATION, start_descendants=start_count,
-                  end_descendants=end_count, end_kids=end.kids if end else None, items=items)
+                  normalization=NORMALIZATION, start_descendants=root.descendants if root else None,
+                  end_descendants=end.descendants if end else None,
+                  end_kids=end.kids if end else None, items=items)
     manifest = dict(fields, complete=not errors, errors=errors, discrepancies=discrepancies,
                     observed_descendants=observed, end_digest=end_digest,
                     kids={str(k): v for k, v in children.items()}, offsets=offsets)

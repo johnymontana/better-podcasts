@@ -103,13 +103,16 @@ class Capture(Record):
             raise ValueError("root has a parent")
         if len({(i.parent_id, i.ordinal) for i in self.items}) != len(items):
             raise ValueError("duplicate sibling position")
+        # Stop each walk at a proven path so every parent edge is visited once.
+        connected = {self.root_id}
         for item in self.items:
             seen = set()
-            while item.hn_id != self.root_id:
+            while item.hn_id not in connected:
                 if item.hn_id in seen or item.parent_id not in items:
                     raise ValueError("cyclic or missing parent")
                 seen.add(item.hn_id)
                 item = items[item.parent_id]
+            connected.update(seen)
         return self
 
 

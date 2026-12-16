@@ -177,6 +177,7 @@ def test_interrupted_transient_and_failed_resume(tmp_path, items, monkeypatch):
 
 
 @pytest.mark.parametrize(("response", "reason"), [
+    (httpx.Response(200, content=b"\xff"), "invalid UTF-8 response"),
     (httpx.Response(200, content=b""), "invalid HN JSON"),
     (httpx.Response(200, content=b"{"), "invalid HN JSON"),
     (httpx.Response(200, json={"id": 42}), "wrong HN item ID"),
@@ -205,3 +206,42 @@ def test_corrupt_replay_never_refetches(tmp_path, items, file):
     with pytest.raises(ValueError, match="mismatch"):
         run(tmp_path, items, calls, replay=True)
     assert calls == []
+
+
+@pytest.mark.parametrize("file", ["items/7.json", "end.json"])
+def test_corrupt_checkpoint_aborts_resume(tmp_path, items, file):
+    run(tmp_path, items, [])
+    # Simulate an interruption just before the manifest was saved.
+    directory = tmp_path / "capture"
+    (directory / "manifest.json").unlink()
+    path = directory / file
+    record = json.loads(path.read_bytes())
+    record["body"] += " "
+    path.write_text(json.dumps(record))
+    calls = []
+    with pytest.raises(ValueError, match="^response hash mismatch"):
+        run(tmp_path, items, calls)
+    assert calls == []
+    assert not (directory / "manifest.json").exists()
+
+
+@pytest.mark.parametrize(("response", "reason"), [
+    (httpx.Response(503, headers={"Retry-After": "120"}), "HTTP 503"),
+    (httpx.Response(200, content=b"{"), "invalid HN JSON"),
+    (httpx.Response(200, json={"id": 42}), "wrong HN item ID"),
+])
+def test_failed_closing_request_can_resume(tmp_path, items, response, reason):
+    calls = []
+
+    def fail_close(hn_id):
+        if hn_id == hn.ROOT and len(calls) > 1:
+            return response
+
+    with pytest.raises(ValueError, match=f"incomplete capture.*closing request: {reason}"):
+        run(tmp_path, items, calls, intercept=fail_close)
+    assert not manifest(tmp_path)["complete"]
+    assert not (tmp_path / "capture/end.json").exists()
+    calls.clear()
+    result = run(tmp_path, items, calls)
+    assert calls == [hn.ROOT]
+    assert run(tmp_path, items, [], replay=True) == result
