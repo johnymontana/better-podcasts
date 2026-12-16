@@ -330,6 +330,62 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         }
     }
 
+    func testStarterManifestAcceptsOnlyLegacyOrCompleteVersionTwo() async throws {
+        let data = try catalog("FixtureStarterCatalog")
+        func decode(_ fields: String) throws -> EpisodeRepository.Seed {
+            let manifest = Data("""
+                {"outputSHA256":"\(data.sha256Hex)"\(fields.isEmpty ? "" : "," + fields)}
+                """.utf8)
+            return try EpisodeRepository.Seed(data: data, manifest: manifest)
+        }
+        let legacy = try decode("")
+        XCTAssertFalse(legacy.requiresReview)
+        XCTAssertEqual(legacy.episodes.count, 1)
+        for count in 0...legacy.episodes.count {
+            let paired = try decode(#""generatorVersion":2,"addedListings":\#(count)"#)
+            XCTAssertTrue(paired.requiresReview)
+            XCTAssertEqual(paired.addedListings, count)
+        }
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog())
+        let repo = EpisodeRepository(store: store)
+        let prior = try seed([episode("prior")])
+        try await repo.importSeed(prior)
+        for invalid in [
+            #""generatorVersion":1"#, #""generatorVersion":3,"addedListings":0"#,
+            #""generatorVersion":2"#, #""addedListings":0"#,
+            #""generatorVersion":null"#, #""addedListings":null"#,
+            #""generatorVersion":null,"addedListings":0"#, #""generatorVersion":2,"addedListings":null"#,
+            #""generatorVersion":"2","addedListings":0"#, #""generatorVersion":2,"addedListings":"0""#,
+            #""generatorVersion":true,"addedListings":0"#, #""generatorVersion":2,"addedListings":false"#,
+            #""generatorVersion":2,"addedListings":0.5"#, #""generatorVersion":2,"addedListings":-1"#,
+            #""generatorVersion":2,"addedListings":2"#
+        ] {
+            XCTAssertThrowsError(try decode(invalid), invalid)
+        }
+        let badHash = Data(#"{"outputSHA256":"bad","generatorVersion":2,"addedListings":0}"#.utf8)
+        XCTAssertThrowsError(try EpisodeRepository.Seed(data: data, manifest: badHash))
+        let paired = try decode(#""generatorVersion":2,"addedListings":0"#)
+        do {
+            try await repo.importSeed(paired)
+            XCTFail("Even a zero-addition starter needs the paired discussion")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileReadCorruptFile)
+        }
+        let page = try await repo.page(showID: show)
+        XCTAssertEqual(page.revision?.id, prior.revision)
+        XCTAssertEqual(page.episodes, prior.episodes)
+
+        let empty = try reviewSeed("empty", catalog: catalog(), starter: paired, entries: [])
+        let discussion = DiscussionRepository(store: store)
+        try await discussion.importSeed(empty, starter: paired, batchSize: 2)
+        let result = try await discussion.mentionedEpisodes()
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertTrue(result.revision.coupled)
+        XCTAssertEqual(result.revision.starter, paired.revision)
+        XCTAssertEqual(result.revision.discussion, empty.revision)
+    }
+
     func testBadInputLeavesThePublishedSeedUsable() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())

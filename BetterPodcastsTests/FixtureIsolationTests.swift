@@ -192,6 +192,122 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(live.catalogName, "Catalog")
     }
 
+    func testPairedRetryRequiresDiscussionEvenForPublishedStarter() async throws {
+        let original = testServices(discussion: "episodes")
+        let services = testServices(discussion: "episodes", failRead: true)
+        let current = try await DiscussionRepository.Seed.bundled(services: original)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        let trip = try XCTUnwrap(starter?.episodes.first { $0.title == "First trip of the day" })
+        var previous = current
+        previous.revision += "-previous"
+        previous.episodeMentions?.append(reviewed(trip, post: 3))
+        let path = try XCTUnwrap(services.databaseURL)
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let catalog = try await services.catalogData()
+        do {
+            let store = try await LibraryStore.open(at: path)
+            let (_, empty) = try await store.load(catalog: catalog)
+            try await DiscussionRepository(store: store).importSeed(previous, starter: starter)
+            var library = empty
+            library.records[trip.id] = ListeningRecord(episode: trip, position: 19, saved: true)
+            library.queue.episodeIDs = [trip.id]
+            try await store.save(library, replacing: empty)
+            try await store.checkpoint()
+        }
+
+        do {
+            let app = AppModel(services: services)
+            await app.load()
+            XCTAssertNil(app.startupError)
+            XCTAssertNotNil(app.snapshotError)
+            XCTAssertTrue(app.discussionFailed)
+            XCTAssertEqual(app.snapshot?.id, starter?.revision)
+            XCTAssertEqual(app.discussionRevision, previous.revision)
+            let prior = try await app.readDiscussion { try await $0.thread(id: 3) }
+            XCTAssertTrue(try XCTUnwrap(prior).episodes.contains(trip))
+
+            await app.prepareDiscussion()
+            XCTAssertNil(app.snapshotError)
+            XCTAssertFalse(app.discussionFailed)
+            XCTAssertEqual(app.discussionRevision, current.revision)
+            let reply = try await app.readDiscussion { try await $0.thread(id: 3) }
+            XCTAssertFalse(try XCTUnwrap(reply).episodes.contains(trip))
+            await app.checkpoint()
+        }
+
+        let reopened = try await LibraryStore.open(at: path)
+        let (_, saved) = try await reopened.load(catalog: catalog)
+        XCTAssertEqual(saved.records[trip.id]?.saved, true)
+        XCTAssertEqual(saved.records[trip.id]?.position, 19)
+        XCTAssertEqual(saved.queue.episodeIDs, [trip.id])
+        XCTAssertEqual(reopened.publication.current?.discussion, current.revision)
+        XCTAssertEqual(reopened.publication.current?.starter, starter?.revision)
+        let links = try await reopened.db.read("MATCH (:Post)-[:EPISODE_MENTION]->() RETURN 1")
+        XCTAssertEqual(links.count, current.episodeMentions?.count)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
+    func testLegacyStarterFailureStillPublishesDiscussionAndRetries() async throws {
+        let services = testServices()
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, library) = try await store.load(catalog: services.catalogData())
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        let episode = try XCTUnwrap(starter?.episodes.first)
+        // An ID belonging to a different show blocks only the starter transaction.
+        try await store.db.write("CREATE (:Episode {id: \(episode.id), showID: 'other'})")
+        let app = AppModel(services: services)
+        app.install(library, catalog: shows, store: store)
+        await app.prepareSnapshot()
+        XCTAssertNotNil(app.snapshotError)
+        XCTAssertNil(app.snapshot)
+        XCTAssertFalse(app.discussionFailed)
+        XCTAssertEqual(app.discussionRevision, "test-1")
+        let pending = try await app.readDiscussion { try await $0.thread(id: 50877348) }
+        XCTAssertEqual(pending?.episodes, [])
+
+        try await store.db.write("MATCH (e:Episode {id: \(episode.id)}) DELETE e")
+        await app.prepareSnapshot()
+        XCTAssertNil(app.snapshotError)
+        XCTAssertFalse(app.discussionFailed)
+        XCTAssertEqual(app.snapshot?.id, starter?.revision)
+        let resolved = try await app.readDiscussion { try await $0.thread(id: 50877348) }
+        XCTAssertEqual(resolved?.episodes, [episode])
+    }
+
+    func testLegacyDiscussionFailureStillPublishesStarterAndRetries() async throws {
+        let services = testServices(discussion: "retracted", failRead: true)
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let (shows, library) = try await store.load(catalog: services.catalogData())
+        let prior = try await DiscussionRepository.Seed.bundled(services: testServices(discussion: "pair"))
+        try await DiscussionRepository(store: store).importSeed(prior)
+        let app = AppModel(services: services)
+        app.install(library, catalog: shows, store: store)
+        await app.prepareSnapshot()
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        XCTAssertEqual(try XCTUnwrap(app.snapshot).id, starter?.revision)
+        XCTAssertNil(app.snapshotError)
+        XCTAssertTrue(app.discussionFailed)
+        XCTAssertEqual(app.discussionRevision, prior.revision)
+        let original = try await app.readDiscussion { try await $0.thread(id: 12) }
+        XCTAssertEqual(original?.mentions.count, 1)
+        let show = try XCTUnwrap(app.shows["173001861"])
+        let sources = await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title)
+        let cache = SummaryCache(services: services)
+        let key = try SummaryCache.Key(show: show, sources: sources, version: .init(variant: "fixture"))
+        await cache.store(0, for: key)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.file.path))
+
+        await app.prepareDiscussion()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.file.path))
+        XCTAssertFalse(app.discussionFailed)
+        XCTAssertNil(app.snapshotError)
+        XCTAssertEqual(app.discussionRevision, prior.revision + "-retracted")
+        let withdrawn = try await app.readDiscussion { try await $0.thread(id: 12) }
+        XCTAssertEqual(withdrawn?.mentions.count, 0)
+        let links = try await store.db.read("MATCH (:Podcast)-[:PUBLISHED]->() RETURN 1")
+        XCTAssertEqual(links.count, starter?.episodes.count)
+    }
+
     func testOfflineStarterUpgradeReconcilesLibraryOnFirstLaunch() async throws {
         let original = testServices(discussion: "episodes")
         let upgrade = testServices(discussion: "withdrawal")
