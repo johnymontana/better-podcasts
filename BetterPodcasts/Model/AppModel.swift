@@ -274,46 +274,59 @@ final class AppModel {
         // Keep a compatible previous publication available during preparation
         // and after failure. Both retry controls use the same local resources.
         if store.publication.current?.discussion != nil { discussion = repository }
-        var seed: DiscussionRepository.Seed?
-        do {
-            seed = try await DiscussionRepository.Seed.bundled(services: services)
-        } catch {
-            discussionFailed = true
-        }
-        do {
-            let starter = try await EpisodeRepository.Seed.bundled(services: services)
-            if let seed, seed.episodeMentions != nil {
+        let failure = "Couldn’t update the local episode list. Try again."
+        let seed = try? await DiscussionRepository.Seed.bundled(services: services)
+        if let seed, seed.episodeMentions != nil {
+            // An empty review still publishes with its matching starter.
+            do {
+                let starter = try await EpisodeRepository.Seed.bundled(services: services)
                 try await repository.importSeed(seed, starter: starter)
-            } else if let starter {
-                // Only legacy starters can publish without the discussion.
+                try await reconcileStarter(in: episodes)
+                await reconcileDiscussion(repository)
+            } catch {
+                snapshotError = failure
+                discussionFailed = true
+            }
+            return
+        }
+
+        // Independent legacy inputs may arrive without each other. A reviewed
+        // starter cannot stand alone, even when it is already installed.
+        do {
+            if let starter = try await EpisodeRepository.Seed.bundled(services: services) {
+                guard !starter.requiresReview else { throw CocoaError(.fileReadCorruptFile) }
                 try await episodes.importSeed(starter)
             }
-            let published = try await episodes.publishedRevision()
-            if let published, published.id != snapshot?.id {
-                try await reconcileStarter(published, in: episodes)
-            }
-            snapshot = published
+            try await reconcileStarter(in: episodes)
         } catch {
-            snapshotError = "Couldn’t update the local episode list. Try again."
-            if seed?.episodeMentions != nil { discussionFailed = true }
+            snapshotError = failure
         }
-        guard let seed, !discussionFailed else { return }
+        guard let seed else {
+            discussionFailed = true
+            return
+        }
         do {
-            if seed.episodeMentions == nil { try await repository.importSeed(seed) }
-            await summaries.reconcile(revision: store.publication.current?.discussion, shows: Set(catalog.map(\.id)))
-            discussion = repository
+            try await repository.importSeed(seed)
+            await reconcileDiscussion(repository)
         } catch {
             discussionFailed = true
         }
     }
 
-    private func reconcileStarter(_ published: EpisodeRepository.Revision, in episodes: EpisodeRepository) async throws {
+    private func reconcileDiscussion(_ repository: DiscussionRepository) async {
+        await summaries.reconcile(revision: repository.store.publication.current?.discussion, shows: Set(catalog.map(\.id)))
+        discussion = repository
+    }
+
+    private func reconcileStarter(in episodes: EpisodeRepository) async throws {
+        let publication = episodes.store.publication
+        guard publication.current?.starter != snapshot?.id,
+              let published = try await episodes.publishedRevision() else { return }
         var recordIDs: Set<String> {
             var ids = Set(library.records.keys)
             if let failedEdit { ids.formUnion(failedEdit.records.keys) }
             return ids
         }
-        let publication = episodes.store.publication
         while publication.current?.starter == published.id {
             let version = publication.current
             let ids = recordIDs
@@ -323,6 +336,7 @@ final class AppModel {
             try Task.checkCancellation()
             guard version == publication.current, ids == recordIDs else { continue }
             applyMetadata(entries)
+            snapshot = published
             return
         }
         throw CancellationError()

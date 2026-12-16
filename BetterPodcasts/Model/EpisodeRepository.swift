@@ -35,25 +35,39 @@ struct EpisodeRepository: Sendable {
             episodes = document.episodes
         }
 
+        init(data: Data, manifest: Data) throws {
+            struct Manifest: Decodable {
+                let outputSHA256: String
+                let addedListings: Int?
+
+                private enum Key: CodingKey { case outputSHA256, generatorVersion, addedListings }
+
+                init(from decoder: Decoder) throws {
+                    let values = try decoder.container(keyedBy: Key.self)
+                    outputSHA256 = try values.decode(String.self, forKey: .outputSHA256)
+                    if values.contains(.generatorVersion) || values.contains(.addedListings) {
+                        guard try values.decode(Int.self, forKey: .generatorVersion) == 2
+                        else { throw CocoaError(.fileReadCorruptFile) }
+                        addedListings = try values.decode(Int.self, forKey: .addedListings)
+                    } else {
+                        addedListings = nil
+                    }
+                }
+            }
+            let digest = try JSONDecoder().decode(Manifest.self, from: manifest)
+            try self.init(data: data, expectedHash: digest.outputSHA256, addedListings: digest.addedListings)
+        }
+
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed? {
             #if DEBUG
             if services.fixtures?.variant.isBaseline == true { return try BaselineFixture.seed() }
             #endif
-            struct Manifest: Decodable {
-                let outputSHA256: String
-                let addedListings: Int?
-                let generatorVersion: Int?
-            }
             let resources = services.resources
             guard let catalog = Bundle.main.url(forResource: resources.starterCatalog, withExtension: "json"),
                   let manifest = Bundle.main.url(forResource: resources.starterManifest, withExtension: "json")
             else { return nil }
-            let digest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))
-            guard digest.generatorVersion != 2 || digest.addedListings != nil
-            else { throw CocoaError(.fileReadCorruptFile) }
-            return try Seed(data: Data(contentsOf: catalog), expectedHash: digest.outputSHA256,
-                            addedListings: digest.addedListings)
+            return try Seed(data: Data(contentsOf: catalog), manifest: Data(contentsOf: manifest))
         }
     }
 

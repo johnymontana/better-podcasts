@@ -193,64 +193,22 @@ struct DiscussionRepository: Sendable {
             guard (0...total).contains(offset) else { throw CocoaError(.fileReadCorruptFile) }
             let end = min(offset + limit, total)
             if offset < seed.posts.count {
-                let posts = seed.posts[offset..<min(end, seed.posts.count)].enumerated().map { index, item in
-                    var post = item
-                    post.preorder = offset + index
-                    // Only reviewed MENTIONS may supply display text.
-                    post.context = nil
-                    if post.state != .present { post.author = nil }
-                    return post
-                }
-                try tx.run("""
-                    MATCH (d:Discussion {revision: \(revision)})
-                    UNWIND \(try CypherValue(encoding: posts)) AS item
-                    CREATE (n:Post:DiscussionData {revision: \(revision)})-[:PART_OF]->(d)
-                    SET n += item
-                    """)
-                let ids = posts.map(\.id)
-                try tx.run("""
-                    MATCH (n:Post {revision: \(revision)}) WHERE n.id IN \(ids) AND n.author IS NOT NULL
-                    MERGE (u:HNUser:DiscussionData {revision: \(revision), id: n.author})
-                    CREATE (u)-[:WROTE]->(n)
-                    """)
-                let replies = try tx.run("""
-                    MATCH (n:Post {revision: \(revision)}) WHERE n.id IN \(ids) AND n.parent IS NOT NULL
-                    MATCH (parent:Post {revision: \(revision), id: n.parent})
-                    CREATE (n)-[:REPLY_TO]->(parent) RETURN n.id
-                    """)
-                guard replies.count == posts.count - (offset == 0 ? 1 : 0)
-                else { throw CocoaError(.fileReadCorruptFile) }
+                let posts = seed.posts[offset..<min(end, seed.posts.count)]
+                try Self.stagePosts(posts, revision: revision, in: tx)
             }
             if end > seed.posts.count, offset < referenceStart {
                 let start = max(0, offset - seed.posts.count)
-                let mentions = Array(seed.mentions[start..<min(end, referenceStart) - seed.posts.count])
-                try tx.run("""
-                    MATCH (s:Player)
-                    UNWIND \(try CypherValue(encoding: mentions)) AS item
-                    MATCH (n:Post {revision: \(revision), id: item.post, state: 'present'}),
-                          (p:Podcast {id: item.show})
-                    WHERE p.catalog = s.catalog
-                    MERGE (n)-[m:MENTIONS]->(p)
-                    SET m += item
-                    """)
+                let mentions = seed.mentions[start..<min(end, referenceStart) - seed.posts.count]
+                try Self.stageMentions(mentions, revision: revision, in: tx)
             }
-            if end > referenceStart, let review {
-                let entries = review.entries[max(0, offset - referenceStart)..<end - referenceStart]
-                try Self.stage(entries, revision: revision, starter: review.starter.revision, in: tx)
-            } else if end > referenceStart {
-                let verified = refs[max(0, offset - referenceStart)..<end - referenceStart].filter {
-                    $0.verified && $0.publisher.hasPrefix("https://") && !$0.episodeID.isEmpty
+            if end > referenceStart {
+                let range = max(0, offset - referenceStart)..<end - referenceStart
+                if let review {
+                    try Self.stageEpisodeMentions(review.entries[range], revision: revision,
+                                                  starter: review.starter.revision, in: tx)
+                } else {
+                    try Self.stageReferences(refs[range], revision: revision, in: tx)
                 }
-                try tx.run("""
-                    MATCH (s:Player)
-                    UNWIND \(try CypherValue(encoding: verified)) AS item
-                    MATCH (n:Post {revision: \(revision), id: item.post, state: 'present'}),
-                          (p:Podcast {id: item.show})
-                    WHERE p.catalog = s.catalog
-                    MERGE (n)-[r:VERIFIED_FOR {episodeID: item.episodeID}]->(p)
-                    SET r.publisher = item.publisher
-                    """)
-                try Self.resolve(verified.map(\.episodeID), in: tx, staging: revision)
             }
             try tx.run("MATCH (d:Discussion {revision: \(revision)}) SET d.cursor = \(end)")
             if end == total {
@@ -265,8 +223,66 @@ struct DiscussionRepository: Sendable {
         }
     }
 
-    private static func stage(_ batch: ArraySlice<EpisodeMention>, revision: String,
-                              starter: String, in tx: Transaction) throws {
+    private static func stagePosts(_ batch: ArraySlice<Post>, revision: String, in tx: Transaction) throws {
+        let posts = batch.indices.map { index in
+            var post = batch[index]
+            post.preorder = index
+            // Only reviewed MENTIONS may supply display text.
+            post.context = nil
+            if post.state != .present { post.author = nil }
+            return post
+        }
+        try tx.run("""
+            MATCH (d:Discussion {revision: \(revision)})
+            UNWIND \(try CypherValue(encoding: posts)) AS item
+            CREATE (n:Post:DiscussionData {revision: \(revision)})-[:PART_OF]->(d)
+            SET n += item
+            """)
+        let ids = posts.map(\.id)
+        try tx.run("""
+            MATCH (n:Post {revision: \(revision)}) WHERE n.id IN \(ids) AND n.author IS NOT NULL
+            MERGE (u:HNUser:DiscussionData {revision: \(revision), id: n.author})
+            CREATE (u)-[:WROTE]->(n)
+            """)
+        let replies = try tx.run("""
+            MATCH (n:Post {revision: \(revision)}) WHERE n.id IN \(ids) AND n.parent IS NOT NULL
+            MATCH (parent:Post {revision: \(revision), id: n.parent})
+            CREATE (n)-[:REPLY_TO]->(parent) RETURN n.id
+            """)
+        guard replies.count == posts.count - (batch.startIndex == 0 ? 1 : 0)
+        else { throw CocoaError(.fileReadCorruptFile) }
+    }
+
+    private static func stageMentions(_ batch: ArraySlice<Mention>, revision: String, in tx: Transaction) throws {
+        try tx.run("""
+            MATCH (s:Player)
+            UNWIND \(try CypherValue(encoding: Array(batch))) AS item
+            MATCH (n:Post {revision: \(revision), id: item.post, state: 'present'}),
+                  (p:Podcast {id: item.show})
+            WHERE p.catalog = s.catalog
+            MERGE (n)-[m:MENTIONS]->(p)
+            SET m += item
+            """)
+    }
+
+    private static func stageReferences(_ batch: ArraySlice<Reference>, revision: String, in tx: Transaction) throws {
+        let verified = batch.filter {
+            $0.verified && $0.publisher.hasPrefix("https://") && !$0.episodeID.isEmpty
+        }
+        try tx.run("""
+            MATCH (s:Player)
+            UNWIND \(try CypherValue(encoding: verified)) AS item
+            MATCH (n:Post {revision: \(revision), id: item.post, state: 'present'}),
+                  (p:Podcast {id: item.show})
+            WHERE p.catalog = s.catalog
+            MERGE (n)-[r:VERIFIED_FOR {episodeID: item.episodeID}]->(p)
+            SET r.publisher = item.publisher
+            """)
+        try Self.resolve(verified.map(\.episodeID), in: tx, staging: revision)
+    }
+
+    private static func stageEpisodeMentions(_ batch: ArraySlice<EpisodeMention>, revision: String,
+                                             starter: String, in tx: Transaction) throws {
         let sources: Statement = try """
             MATCH (s:Player)
             UNWIND \(try CypherValue(encoding: Array(batch))) AS item
