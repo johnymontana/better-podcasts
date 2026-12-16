@@ -85,6 +85,8 @@ extension LibraryStore {
             last = id
         }
 
+        // The catalog may have invalidated the old discussion before the
+        // replacement publishes. Map publisher tags now, gate visibility on read.
         last = ""
         while true {
             let after = last
@@ -92,7 +94,7 @@ extension LibraryStore {
                 let rows = try tx.run("""
                     MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
                     WHERE p.catalog = s.catalog AND p.id = e.showID AND e.publisherTags IS NOT NULL
-                        AND e.id > \(after) AND \(EpisodeRepository.isListed)
+                        AND e.id > \(after)
                     RETURN e.id AS id, e.publisherTags AS tags ORDER BY id LIMIT 128
                     """)
                 let tags = try rows.map { try ($0.get("id", as: String.self), $0.get("tags", as: [String].self)) }
@@ -115,22 +117,37 @@ extension LibraryStore {
         try tx.run("""
             UNWIND \(links) AS link MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode {id: link.id}),
                 (t:Topic {id: link.topic})
-            WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isListed)
+            WHERE p.catalog = s.catalog AND p.id = e.showID
             CREATE (e)-[:ABOUT {source: 'Episode.category', revision: \(taxonomy.revision)}]->(t)
             """)
     }
 
     func updateTopics(_ update: FeedUpdate, tx: Transaction) throws {
-        let ids = update.removed + update.changed.map(\.id)
+        // Evicted nodes are detached or kept by the starter for a later review.
+        // Only a publisher correction replaces a surviving node's tags.
+        let ids = update.changed.map(\.id)
         try tx.run("""
             UNWIND \(ids) AS id MATCH (:Episode {id:id})-[r:ABOUT]->(:Topic) DELETE r
             """)
         try linkEpisodes(update.changed.map { ($0.id, $0.publisherTags ?? []) }, tx: tx)
     }
 
-    func selectableTopics() async throws -> [Topic] {
-        let rows = try await db.read("MATCH ()-[:ABOUT]->(t:Topic) RETURN DISTINCT t.id AS id")
-        let ids = try Set(rows.map { try $0.get("id", as: String.self) })
+    static func selectableTopicIDs(in tx: Transaction) throws -> Set<String> {
+        let rows = try tx.run("""
+            MATCH (s:Player), (p:Podcast)-[:ABOUT]->(t:Topic)
+            WHERE p.catalog = s.catalog
+            RETURN DISTINCT t.id AS id
+            UNION ALL
+            MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)-[:ABOUT]->(t:Topic)
+            WHERE p.catalog = s.catalog AND p.id = e.showID AND \(EpisodeRepository.isListed)
+            RETURN DISTINCT t.id AS id
+            """)
+        return try Set(rows.map { try $0.get("id", as: String.self) })
+    }
+
+    @MainActor
+    func selectableTopics() -> [Topic] {
+        let ids = discussionPublication.topicIDs
         return taxonomy.topics.filter { ids.contains($0.id) }
     }
 }

@@ -56,7 +56,7 @@ final class AppModel {
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
     private(set) var feedRevision: String?
-    private(set) var selectableTopics: [Topic] = []
+    var selectableTopics: [Topic] { episodes?.store.selectableTopics() ?? [] }
     private let feeds: FeedRefresh
 
     let capacity: @Sendable () async -> Int64?
@@ -138,7 +138,6 @@ final class AppModel {
             do { try await text.reconcile() }
             catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
             transcripts = text
-            selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
@@ -594,8 +593,6 @@ final class AppModel {
         if let revision = update.revision, revision != feedRevision {
             applyMetadata(update.changed)
             feedRevision = revision
-            let topics = try await episodes.store.selectableTopics()
-            if revision == feedRevision { selectableTopics = topics }
         }
         return update
     }

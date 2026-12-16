@@ -13,10 +13,8 @@ extension EpisodeFixtureTests {
         for row in rows { result[try row.get("kind")] = try row.get("total") }
         return result
     }
-}
 
-final class DiscussionRepositoryTests: EpisodeFixtureTests {
-    private func episodeFixture(_ mode: String) -> AppServices {
+    func episodeFixture(_ mode: String) -> AppServices {
         let services = AppServices(environment: ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": UUID().uuidString,
                                                  "BP_TEST_DISCUSSION": mode])
         addTeardownBlock {
@@ -27,7 +25,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         }
         return services
     }
+}
 
+final class DiscussionRepositoryTests: EpisodeFixtureTests {
     func testThreadPagesFollowSiblingOrderWithoutDuplicatesAndExpireOnPublication() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())

@@ -11,6 +11,7 @@ struct DiscussionRepository: Sendable {
     @MainActor @Observable
     final class Publication {
         private(set) var current: Revision?
+        private(set) var topicIDs: Set<String> = []
         var revision: String? { current?.discussion }
         @ObservationIgnored private var generation = 0
         nonisolated init() {}
@@ -20,8 +21,14 @@ struct DiscussionRepository: Sendable {
             let request = generation
             // Once the writer commits, cancellation of its caller must not
             // suppress invalidation of a withdrawn review.
-            let snapshot = try await Task { try await db.read { try Revision(in: $0) } }.value
-            if request == generation { current = snapshot }
+            // Discussion-only publication can change the last eligible source
+            // for a topic. Read both from the same snapshot, including on retry.
+            let snapshot = try await Task {
+                try await db.read { tx in
+                    try (Revision(in: tx), LibraryStore.selectableTopicIDs(in: tx))
+                }
+            }.value
+            if request == generation { (current, topicIDs) = snapshot }
         }
     }
 
