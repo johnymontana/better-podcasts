@@ -8,6 +8,16 @@ struct Trip: Codable, Equatable, Sendable {
     let lastSync: Date
     var skipped: Set<String> = []
 
+    // Re-preparing Up Next confirms a new order, but the previous recording
+    // still belongs to the same pin until the player advances or it is released.
+    var retainedCurrentID: String?
+
+    var pinnedIDs: Set<String> {
+        var ids = Set(episodeIDs)
+        if let retainedCurrentID { ids.insert(retainedCurrentID) }
+        return ids.subtracting(skipped)
+    }
+
     static let windows = 1...20
 }
 
@@ -20,6 +30,15 @@ extension Library {
         trips.first { $0.pin == pin }
     }
 
+    // Confirmation and download reconciliation must agree on every surviving owner.
+    var tripPins: [String: Set<DownloadManifest.Pin>] {
+        var pins: [String: Set<DownloadManifest.Pin>] = [:]
+        for trip in trips {
+            for id in trip.pinnedIDs { pins[id, default: []].insert(trip.pin) }
+        }
+        return pins
+    }
+
     // Release removed members in the same transaction as an edit. A queue advance
     // must keep the currently playing file available through pause and relaunch.
     mutating func pruneTrips() {
@@ -29,6 +48,7 @@ extension Library {
             var retained = Set(list.episodeIDs)
             if id == queue.id, let currentID { retained.insert(currentID) }
             var updated = trip
+            if updated.retainedCurrentID != currentID { updated.retainedCurrentID = nil }
             updated.episodeIDs.removeAll { !retained.contains($0) }
             updated.skipped.formIntersection(retained)
             return updated
@@ -46,6 +66,8 @@ struct TripSummary {
     var seconds = 0.0
     var unknownDurations = 0
 
+    var allPlayed: Bool { !ready.isEmpty && seconds == 0 && unknownDurations == 0 }
+
     func needsSpace(_ free: Int64?) -> Bool {
         guard let free, !missing.isEmpty else { return false }
         return free <= 0 || remainingBytes > free
@@ -58,20 +80,20 @@ extension AppModel {
         var seen = Set<String>()
         for episode in episodes where seen.insert(episode.id).inserted {
             let record = library.records[episode.id]
-            let observed = record?.duration ?? 0
-            let duration = observed > 0 ? observed : episode.duration
             let item = downloads.manifest[episode.id]
             if downloads.localURL(for: episode) != nil, let audio = item?.audio {
                 summary.ready.append(episode)
                 summary.bytes += audio.stamp.bytes
-                if duration.isFinite, duration > 0 {
-                    let left = record?.finished == true ? 0 : max(0, duration - (record?.position ?? 0))
-                    summary.seconds += left / Double(library.rate > 0 ? library.rate : 1)
+                guard record?.finished != true else { continue }
+                if let remaining = SearchRepository.remainingSeconds(episode, in: library) {
+                    summary.seconds += remaining
                 } else {
                     summary.unknownDurations += 1
                 }
             } else {
                 summary.missing.append(episode)
+                let observed = record?.duration ?? 0
+                let duration = observed > 0 ? observed : episode.duration
                 let transferred = item?.state == .pending ? item?.receivedBytes ?? 0 : 0
                 let total = item?.expectedBytes ?? (duration > 0 && duration <= 31_536_000 ? Int64(duration * 16_000) : 0)
                 if total > 0 { summary.remainingBytes += max(0, total - transferred) }
@@ -114,7 +136,11 @@ extension AppModel {
     func release(_ pin: DownloadManifest.Pin, for episode: Episode) {
         if pin == .manual { downloads.remove(episode) }
         else if let index = library.trips.firstIndex(where: { $0.pin == pin }) {
-            library.trips[index].skipped.insert(episode.id)
+            if library.trips[index].retainedCurrentID == episode.id {
+                library.trips[index].retainedCurrentID = nil
+            } else {
+                library.trips[index].skipped.insert(episode.id)
+            }
         }
     }
 }

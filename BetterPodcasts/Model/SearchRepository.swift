@@ -25,13 +25,20 @@ struct SearchRepository: Sendable {
         }
     }
 
-    func prepare() async throws {
+    func prepare(afterSchema: @MainActor @Sendable () async -> Void = {}) async throws {
+        #if DEBUG
+        try await store.onLaunchStep?(.creatingIndexes)
+        #endif
         try await store.db.write([
             "CREATE FULLTEXT INDEX shows_v1 IF NOT EXISTS FOR (p:Podcast) ON EACH [p.title, p.author]",
             "CREATE FULLTEXT INDEX episodes_v1 IF NOT EXISTS FOR (e:Episode) ON EACH [e.searchTitleV1, e.searchNotesV1]",
             "CREATE FULLTEXT INDEX notes_v1 IF NOT EXISTS FOR (d:Passage) ON EACH [d.text]",
             "CREATE FULLTEXT INDEX mentions_v1 IF NOT EXISTS FOR ()-[m:MENTIONS]-() ON EACH [m.context]"
         ])
+        #if DEBUG
+        try await store.onLaunchStep?(.createdIndexes)
+        #endif
+        await afterSchema()
         // Existing libraries may have stopped midway through the backfill.
         while true {
             try Task.checkCancellation()
@@ -221,6 +228,13 @@ extension SearchRepository {
         var localOnly = false
         var showID: String?
 
+        // Only a single topic and a nonempty phrase can narrow the mixed
+        // show, comment and episode results. Listening filters rank episodes.
+        var episodeOnly: Bool {
+            seedEpisodeID != nil || seedShowID != nil || showID != nil || localOnly || unfinished
+                || maxMinutes != nil || topicIDs.count > 1 || (searchTerm.isEmpty && !topicIDs.isEmpty)
+        }
+
         var searchTerm: String { String(term.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256)) }
 
         func accepts(_ episode: Episode, in library: Library) -> Bool {
@@ -279,9 +293,10 @@ extension SearchRepository {
             }
             try Task.checkCancellation()
             guard query.localOnly else { return hits }
-            let missing = await MainActor.run {
-                hits.map(episode).filter { downloads.verifiedMedia(for: $0) == nil }.map(\.id)
-            }
+            let ids = hits.map { episode($0).id }
+            let ready = await downloads.readyAudio(for: ids)
+            let verified = try await downloads.verifiedIDs(in: ready)
+            let missing = Set(ids).subtracting(verified)
             if missing.isEmpty { return hits }
             stale.formUnion(missing)
         }
@@ -293,6 +308,8 @@ extension SearchRepository {
         let evidence: [String: [DiscussionRepository.Supporter]]
         let votes: CypherValue
         let listings: Statement
+        private let originTopics: [TopicEvidence]
+        let reasonColumns: Statement
 
         init(_ query: Query, files: Statement = "", in tx: Transaction) throws {
             self.query = query
@@ -317,6 +334,11 @@ extension SearchRepository {
             }
             if let origin = query.seedEpisodeID {
                 filters = try "\(filters) AND e.id <> \(origin)"
+                originTopics = try EpisodeRepository.topics(for: origin, visibility: EpisodeRepository.isReadable, in: tx)
+                reasonColumns = "sharedTopic, inherited,"
+            } else {
+                originTopics = []
+                reasonColumns = ""
             }
             if query.localOnly {
                 filters = try "\(filters) AND e.downloaded = true \(files)"
@@ -331,6 +353,31 @@ extension SearchRepository {
                 """
         }
 
+        // Drop the listener's topic bindings and compare all effective topics.
+        // Preserve the match and its scores while collapsing multiple shared tags.
+        func related(keeping columns: Statement) throws -> Statement {
+            guard query.seedEpisodeID != nil else { return "" }
+            let ids = originTopics.map(\.topic.id)
+            return try """
+                WITH DISTINCT s, p, e, \(columns)
+                \(EpisodeRepository.effectiveTopics)
+                WITH s, p, e, \(columns), inherited, min(CASE WHEN topic.id IN \(ids) THEN topic.id END) AS sharedTopic
+                WHERE sharedTopic IS NOT NULL OR p.id IN \(Array(evidence.keys))
+                """
+        }
+
+        func episodeHit(_ row: Record, library: Library, matching term: String? = nil) throws -> EpisodeHit? {
+            let episode = try row.decode(Episode.self, column: "entry")
+            guard query.accepts(episode, in: library) else { return nil }
+            let snippet = try term.flatMap { try SearchRepository.excerpt(row.get("notes"), matching: $0) }
+            var hit = EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? [])
+            if !originTopics.isEmpty, let id = try row.get("sharedTopic", as: String?.self),
+               let origin = originTopics.first(where: { $0.topic.id == id }) {
+                hit.sharedTopic = try SharedTopic(origin: origin, inherited: row.get("inherited"))
+            }
+            return hit
+        }
+
         func baseline(_ term: String, mode: Ranking, library: Library, limit: Int,
                       in tx: Transaction) throws -> [EpisodeHit] {
             let (indexed, phrase) = SearchRepository.literal(term)
@@ -340,22 +387,7 @@ extension SearchRepository {
             case .graph: "shared DESC, id"
             case .combined: "shared DESC, score DESC, id"
             }
-            // Match any of the episode's effective topics independently of the
-            // listener's topic filter. Collapse multi-topic matches before paging.
-            var originTopics: [TopicEvidence] = []
-            var related: Statement = ""
-            var reason: Statement = ""
-            if let origin = query.seedEpisodeID {
-                originTopics = try EpisodeRepository.topics(for: origin, visibility: EpisodeRepository.isReadable, in: tx)
-                let ids = originTopics.map(\.topic.id)
-                related = try """
-                    WITH DISTINCT s, p, e, score
-                    \(EpisodeRepository.effectiveTopics)
-                    WITH s, p, e, score, inherited, min(CASE WHEN topic.id IN \(ids) THEN topic.id END) AS sharedTopic
-                    WHERE sharedTopic IS NOT NULL OR p.id IN \(Array(evidence.keys))
-                    """
-                reason = "sharedTopic, inherited,"
-            }
+            let related = try self.related(keeping: "score")
             var results: [EpisodeHit] = []
             var offset = 0
             let size = min(100, max(20, limit))
@@ -365,19 +397,12 @@ extension SearchRepository {
                     \(text)
                     \(listings)
                     \(related)
-                    RETURN DISTINCT \(reason) \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
+                    RETURN DISTINCT \(reasonColumns) \(EpisodeRepository.metadata) AS entry, substring(coalesce(e.summary, ''), 0, 4096) AS notes,
                            score, coalesce(\(votes)[p.id], 0) AS shared, e.id AS id
                     ORDER BY \(order) SKIP \(offset) LIMIT \(size)
                     """)
                 for row in rows {
-                    let episode = try row.decode(Episode.self, column: "entry")
-                    guard query.accepts(episode, in: library) else { continue }
-                    let snippet = indexed ? try SearchRepository.excerpt(row.get("notes"), matching: term) : nil
-                    var hit = EpisodeHit(episode: episode, snippet: snippet, supporters: evidence[episode.showID] ?? [])
-                    if !originTopics.isEmpty, let id = try row.get("sharedTopic", as: String?.self),
-                       let origin = originTopics.first(where: { $0.topic.id == id }) {
-                        hit.sharedTopic = try SharedTopic(origin: origin, inherited: row.get("inherited"))
-                    }
+                    guard let hit = try episodeHit(row, library: library, matching: indexed ? term : nil) else { continue }
                     results.append(hit)
                     if results.count == limit { break }
                 }

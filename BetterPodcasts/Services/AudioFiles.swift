@@ -40,13 +40,45 @@ actor AudioFiles {
         return duration.seconds
     }
 
+    // Bound simultaneous AVAsset reads while returning one slot per ranked input.
+    static func durations(of urls: [URL]) async throws -> [Double?] {
+        try await withThrowingTaskGroup(of: (Int, Double?).self) { group in
+            var result = [Double?](repeating: nil, count: urls.count)
+            let parallelism = 4
+            for (index, url) in urls.enumerated() {
+                if index >= parallelism, let (slot, value) = try await group.next() {
+                    result[slot] = value
+                }
+                try Task.checkCancellation()
+                group.addTask { (index, await duration(of: url)) }
+            }
+            for try await (slot, value) in group { result[slot] = value }
+            try Task.checkCancellation()
+            return result
+        }
+    }
+
     func contents() throws -> [URL] {
         try AppServices.prepareBackupExcludedDirectory(directory)
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     }
 
     nonisolated func final(_ episode: Episode, ext: String) -> URL {
-        directory.appending(component: episode.id).appendingPathExtension(ext)
+        final(id: episode.id, ext: ext)
+    }
+
+    private nonisolated func final(id: String, ext: String) -> URL {
+        directory.appending(component: id).appendingPathExtension(ext)
+    }
+
+    func verifiedIDs(in audio: [String: VerifiedAudio]) throws -> Set<String> {
+        var ids = Set<String>()
+        for (id, file) in audio {
+            try Task.checkCancellation()
+            let url = final(id: id, ext: file.ext)
+            if (try? VerifiedAudio.Stamp(url)) == file.stamp { ids.insert(id) }
+        }
+        return ids
     }
 
     // Called on the serial URLSession delegate queue. The temporary URL dies on return.

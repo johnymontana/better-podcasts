@@ -28,7 +28,11 @@ struct AppServices: Sendable {
 
     #if DEBUG
     var fixtures: FixtureServices?
+    enum ReturningListener: String { case current, legacy }
+    private(set) var returningListener: ReturningListener?
+    private(set) var tripQueue: [Episode] = []
     var artworkResponse: (@Sendable () async throws -> Data)?
+    var reviewedDiscussion = false
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -40,23 +44,33 @@ struct AppServices: Sendable {
             let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()
             let root = URL.temporaryDirectory.appending(component: id.uuidString, directoryHint: .isDirectory)
             databaseURL = root.appending(component: "BetterPodcasts.rl")
-            downloadsDirectory = root.appending(component: "Downloads", directoryHint: .isDirectory)
+            let downloads = environment["BP_TEST_DOWNLOAD"] == "vanished" ? "EmptyDownloads" : "Downloads"
+            downloadsDirectory = root.appending(component: downloads, directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             let live = environment["BP_TEST_MODE"] == "live"
             let fixtures = live ? nil : FixtureServices(
                 variant: .init(environment: environment),
                 failDiscussionRead: environment["BP_TEST_DISCUSSION_READ"] == "fail-once",
+                openFailures: environment["BP_TEST_OPEN"],
                 holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
                 failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
             self.fixtures = fixtures
             resources = fixtures?.variant.resources ?? .production
+            reviewedDiscussion = !live && environment["BP_TEST_DISCUSSION"] == "reviewed"
             if fixtures?.variant.isEpisodeReview == true {
                 // Exercise a fresh offline launch and remember later changes across relaunches.
                 let defaults = UserDefaults(suiteName: sessionID)
                 if defaults?.object(forKey: "offlineMode") == nil { defaults?.set(true, forKey: "offlineMode") }
+            }
+            if fixtures?.variant.isBaseline == true {
+                returningListener = environment["BP_TEST_RETURNING_LISTENER"].flatMap(ReturningListener.init)
+                if let count = environment["BP_TEST_TRIP_QUEUE"].flatMap(Int.init), Trip.windows.contains(count) {
+                    // Use a show outside Discover’s featured shelf for a cold artwork cache.
+                    tripQueue = FixtureServices.tripEpisodes(count: count, showID: "baseline-only-6")
+                }
             }
             policy = NetworkPolicy(suite: sessionID)
             localModel = FixtureModel(behavior: environment["BP_TEST_MODEL"])

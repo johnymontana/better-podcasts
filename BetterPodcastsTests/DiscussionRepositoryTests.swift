@@ -382,7 +382,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
                 _ = try await app.readListings { reader in
                     switch cursor.scope {
                     case .discover: try await reader.discover(after: cursor)
-                    case .show(let id): try await reader.page(showID: id, after: cursor)
+                    case .show(let id, let filter): try await reader.page(showID: id, filter: filter, after: cursor)
                     case .playlist(let query): try await reader.playlistPage(matching: query, after: cursor)
                     }
                 }
@@ -753,6 +753,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let acquired = try XCTUnwrap(shows.first { $0.id == show })
         let source = try await repo.source(show: acquired)
         XCTAssertEqual(source.id, 50876509)
+        XCTAssertTrue(source.positionsOnly)
         let page = try await repo.threadPage(id: source.id)
         let current = page.thread
         XCTAssertEqual(current?.post.parent, seed.story)

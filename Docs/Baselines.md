@@ -43,7 +43,7 @@ The six stand-ins preserve the benchmark size after the
 - **empty-v2** opens a new Relate file with the 324-show fixture and no episodes or
   listening state. Time open through catalog and library load, then checkpoint and
   repeat after releasing the store.
-- **legacy-v0** uses [LegacyLibraryFixture](../BetterPodcastsTests/LibraryStoreTests.swift).
+- **legacy-v0** uses [LegacyLibraryFixture](../BetterPodcasts/Fixtures/BaselineFixture.swift).
   Time the same open including schema migration. Check the retired follow, saved state,
   23.125-second position, player, playlist and queue order. Import the full seed,
   browse Discover and Acquired locally, checkpoint and reopen. Repeat the checks.
@@ -82,10 +82,9 @@ from version 2 measurements.
 | iPhone 17 Pro | 3038 | 3707, 3632, 3400 | 3579.67 | 25616.33 | 732, 1069, 816 |
 | iPad Pro 11-inch (M5) | 3967 | 3682, 4576, 4065 | 4107.67 | 201174.33 | 1017, 1180, 970 |
 
-**All six cold samples exceeded 2,000 ms.** The #7 performance maintainer owns
-the follow-up to separate launch from XCTest overhead with an App Launch trace.
-The #18 release tester owns confirmation on the oldest phone. There is no earlier
-matched control here to establish a regression.
+**All six cold samples exceeded 2,000 ms.** See the later
+[version 2 comparison](#discover-launch-comparison) for separate app and
+XCTest timings. The #18 release tester owns confirmation on the oldest phone.
 
 Each hosted operation below has one sample per simulator, in milliseconds.
 Both playback windows recorded zero stall notifications.
@@ -94,6 +93,75 @@ Both playback windows recorded zero stall notifications.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | iPhone 17 Pro | 341 / 16 | 172 / 23 | 850 / 15 | 86 / 21 | 866 / 0 |
 | iPad Pro 11-inch (M5) | 452 / 46 | 217 / 38 | 1223 / 25 | 112 / 35 | 1250 / 0 |
+
+### Discover launch comparison
+
+[#59](https://github.com/johnymontana/better-podcasts/issues/59) · December 15, 2026 ·
+BetterPodcasts Debug 1.0 (1) · Relate 1.6.0 · Xcode 27.2 (27B52) · iPhone 17
+Simulator, iOS 26.5 (23F77), dark appearance and Reduce Motion. The control
+repeats the issue revision. The integrated build includes the changes to
+launch, library recovery and Up Next. Both used the serial four-test run above, a fresh
+temporary library, offline feed and `full-v2-324x3` (972 local entries).
+Each passed 4/4 with zero skips or failures. Both dedicated bundles passed
+the exporter. No competing simulator tests ran during timing. Host load and
+OS cache state can vary.
+
+| Revision | Fresh ms | Cold ms | Cold mean ms | Sample variance ms² | Warm ms |
+| --- | ---: | --- | ---: | ---: | --- |
+| Before · `8b0fb6b` | 3,455 | 2,907 / 3,076 / 3,242 | 3,075 | 28,057 | 466 / 564 / 763 |
+| Integrated · `211fa16` | 2,415 | 2,303 / 2,297 / 2,236 | 2,278.67 | 1,374.33 | 336 / 345 / 347 |
+
+**The cold mean fell 796.33 ms. All three hit checks still exceeded 2,000 ms**
+by 303, 297 and 236 ms (mean gap 278.67 ms). Fresh fell 1,040 ms and the
+warm mean fell 255 ms. The integrated playback window was 649 ms with no
+measured lag or stalls. Hosted empty open, upgrade, import and full reopen
+took 389, 145, 634 and 24 ms, respectively.
+
+For each build, cold launch the same published fixture separately under
+Instruments App Launch (2,200 ms), Time Profiler (7,200 ms) and
+`simctl io recordVideo`. Use 1 ms CPU samples with high-frequency, context
+switch, kernel stack and waiting-thread sampling off. Each column below
+shows elapsed ms from the indicated origin. Ranges span the first and last
+matching samples, including gaps.
+
+| Clock and milestone | Before | Integrated |
+| --- | ---: | ---: |
+| App Launch from first main-thread scheduling to Swift main | 1,599 | 451 |
+| Main thread blocked during dyld launch | 1,399 | 334 |
+| App Launch · store open / first Discover submission | Trace ended during app initialization | 580–594 / 830 |
+| Time Profiler from first dyld CPU sample to Swift main | 1,253 | 826 |
+| Time Profiler · store open / library load | 1,469–1,597 / 1,616–1,633 | 943–961 / 969–975 |
+| Time Profiler · Discover body / show tile | 1,732 / 1,837 | 1,046 / 1,051 |
+| Time Profiler · first Discover submission / time since main | 2,067 / 814 | 1,209 / 383 |
+| Video from recording start to visible Acquired / episode rows | 1,515 / 1,566.67 | 716.67 / 798.33 |
+| XCTest · earliest positive cold hit check | 2,907 | 2,236 |
+
+Instruments warned of a missing table input. App Launch had no lifecycle
+rows. Use thread states, dyld intervals and sampled stacks. Estimate submission
+at the first complete main-thread sample back in `_UIApplicationFlushCATransaction`
+after the Discover tile and Core Animation commit. The matched Time Profiler
+estimate fell 858 ms, from 67 ms over budget to **791 ms under**. Of that
+change, 427 ms preceded Swift main. Sampling gaps and host load limit attribution.
+Launch was requested when video recording started, so video includes dispatch
+and capture delay. The prior video also had possible host contention.
+
+Subtract adjacent activity start times in `xcresulttool get test-results
+activities` for the cold launches. Waiting and queries overlap app work.
+Neither their sum nor the gap to an independent trace isolates XCTest cost.
+
+| Mean cold interval in ms | Before | Integrated |
+| --- | ---: | ---: |
+| Automation setup to start of idle wait | 1,136.33 | 709.33 |
+| Idle wait to first accessibility query | 1,254 | 1,169 |
+| Queries through `BP_METRIC` | 472.67 | 186.67 |
+| Idle wait plus queries | 1,726.67 | 1,355.67 |
+| Total XCTest time minus Time Profiler submission | 1,008 | 1,069.67 |
+
+Each positive hit check is an upper bound. A [separate test](FlightTest.md#relaunch-and-local-resume)
+tapped the tile at the first positive check and opened Acquired during
+preparation. No run identifies the first possible touch exactly.
+The [#18 device tester](#hardware-run-sheet-for-18) must verify the target
+on signed hardware before a release decision.
 
 ## Hardware run sheet for #18
 
@@ -146,3 +214,20 @@ date,owner,model,os_build,assets,app_build,revision,corpus,condition,first_unloc
    issue. Route launch or measurement regressions to #7, migration to #3, import
    to #5, refresh to #6 and playback to #15. Recheck the fix and record the
    maintainer's go/no-go in #18. Missing runs remain pending.
+
+### Discover, interrupted launch and local resume
+
+December 15, 2026 · **Pending** for #59, #60 and #50. No authorized test
+hardware was connected and #18 had no matching redacted results. The **#18
+device tester** owns each row on the matrix above. Keep the signed Debug
+fixture separate from the release candidate and record both revisions.
+
+| Case | Repeat for each applicable device | Record in addition to the CSV |
+| --- | --- | --- |
+| #59 · D1, L1 | Run the four baselines serially on `full-v2-324x3`, then repeat the same cold starts outside XCTest. Tap Acquired on the first visible shelf. | Time to main, open, first frame, successful tap and destination in ms. Record the first unlock, fresh value, three cold and warm pairs, variance, XCTest gap and each miss over 2,000 ms. |
+| #60 · D1, L1, L2 | [Interrupt and reopen](FlightTest.md#launch-and-resume-checks-for-18) each disposable fresh and upgraded library twice per stage. Repeat the three launch pairs. | Stage, free space, bounded code on failure, complete revision, saved state, order and verified files after each restart. |
+| #50 · L1, L2 | [Re-prepare Up Next](FlightTest.md#launch-and-resume-checks-for-18), relaunch and resume locally. Include a failed next start and an independent pin. | Two downloads, one of one ready, one pending, elapsed time before and after Play, pin reasons and dispatch counts in each network condition. |
+
+Keep any lost state, unsafe recovery or new strict-mode request open as a
+release blocker in #18. The independent [#42 review](Delivery.md#evidence-and-sign-off)
+also remains pending.

@@ -26,7 +26,7 @@ xcrun xcresulttool get test-results tests --path "$out/flight.xcresult" |
 ```
 
 Require a nonzero count per selector, zero failures and zero skips.
-[FlightTests](../BetterPodcastsUITests/NavigationTests.swift) uses a fresh
+[FlightTests](../BetterPodcastsUITests/FlightTests.swift) uses a fresh
 `BP_TEST_LIBRARY` UUID, [baseline catalog](../BetterPodcasts/Fixtures/BaselineFixture.swift),
 [pair-1 discussion](../BetterPodcasts/Fixtures/FixturePairDiscussion.json),
 three 30-second silent clips and disabled model readiness.
@@ -83,6 +83,76 @@ from the player sheet returned to Offline. The mini player still showed
 0:20. Check the return route and VoiceOver focus on hardware. The test
 checks recovery from Library, where the queue stays visible.
 
+### Relaunch and local resume
+
+December 15, 2026 · BetterPodcasts Debug 1.0 (1) · `211fa16` · Relate 1.6.0 ·
+Xcode 27.2 (27B52) · Simulator 26.5 (23F77). The iPhone 17 passed 42 hosted
+and four UI tests in a separate run from the [launch timing](Baselines.md#discover-launch-comparison).
+The iPad (A16) passed the UI check for [#50](https://github.com/johnymontana/better-podcasts/issues/50).
+No failures or skips. To repeat on the tablet, change the destination and
+keep only the last selector.
+
+```sh
+out=$(mktemp -d)
+xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -resultBundlePath "$out/recovery.xcresult" \
+  -only-testing:BetterPodcastsTests/LibraryStoreTests \
+  -only-testing:BetterPodcastsTests/EpisodeRepositoryTests \
+  -only-testing:BetterPodcastsTests/TextSearchTests \
+  -only-testing:BetterPodcastsTests/DownloadManifestTests/testFilenameAloneCannotRestoreReadiness \
+  -only-testing:BetterPodcastsTests/DownloadManifestTests/testMigrateManualDownloadAndRecheckMissingAudioAfterRestore \
+  -only-testing:BetterPodcastsTests/FixtureIsolationTests/testBaselineFeedsStayIsolated \
+  -only-testing:BetterPodcastsTests/TripPreparationTests \
+  -only-testing:BetterPodcastsUITests/LibraryReopenTests \
+  -only-testing:BetterPodcastsUITests/CachedBrowseTests/testEarlyTapKeepsAcquiredOpenThroughPreparation \
+  -only-testing:BetterPodcastsUITests/TripJourneyTests/testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch test
+```
+
+- **#59 · D1, L1.** On a separate small fixture with preparation held, XCTest
+  started the tap action 2,705 ms after launch began and synthesized the
+  event at 2,786 ms. Acquired was open by 4,600 ms. Following released the
+  listings and artwork. One local episode appeared, Search found it and
+  Discover returned to the followed show.
+- **#60 · D1, L1, L2.** [LibraryReopenTests](../BetterPodcastsUITests/LibraryJourneyTests.swift)
+  terminated the app after opening each new current-schema or revision-zero
+  fixture, before import. Across three cold and three warm launches per library
+  the dated snapshot and paused bookmark returned. Each pair retained the
+  follow, save, playlist and queue order, one download, 1.25× and Offline mode.
+  [Hosted tests](../BetterPodcastsTests/LibraryStoreTests.swift) separately
+  modeled a failed checkpoint after publication, cancellation and background
+  save around index creation. Reopening twice per case preserved the complete
+  972-entry revision, listener state and verified manual pin. Malformed and
+  future versions stayed closed without a reset.
+- **#50 · L1, L2.** Re-preparing Up Next retained two downloads on
+  both simulators. The queue went from two of two ready to one of one.
+  After relaunch with requests forbidden, Play advanced the first clip past
+  its bookmark and only the second remained queued. The
+  [pin tests](../BetterPodcastsTests/TripPreparationTests.swift) also covered
+  failed starts, confirmed advancement and independent pins.
+
+A disposable Debug copy of `211fa16` held startup at five boundaries for
+separate XCTest process terminations on iPhone 17. Each run waited for the
+stage marker, called `terminate()`, confirmed the process stopped and
+reopened the same temporary library twice without the hold or seeding flags.
+
+| Stop after | Test library | Reopens passed |
+| --- | --- | ---: |
+| Migration batches, before publishing the schema version | Empty and revision zero | 4/4 |
+| Media restore, before service attachment | Fresh current schema and revision zero | 4/4 |
+| First committed batch of 64 listings | Same two origins, new fixtures | 4/4 |
+| Publication and metadata cleanup, before checkpoint | Same two origins, new fixtures | 4/4 |
+| Index commit, before search backfill | Same two origins, new fixtures | 4/4 |
+
+All ten probes passed without failures or skips. Each reopen required Offline
+mode, no fixture dispatches, the expected 972 distinct listings, a search hit
+and exact library equality. Where present, the manual pin, verified file and
+paused player also returned. Host free space was about 40 GiB during the
+probe. These controlled interruptions did not reproduce the intermittent
+[#60](https://github.com/johnymontana/better-podcasts/issues/60) failure.
+They do not establish its cause or recovery from a real storage fault.
+
 ## Physical run sheet
 
 The independent #18 tester should copy one sheet per OS build, candidate SHA,
@@ -108,6 +178,50 @@ follow, save, position and queue. Preserve them across two launches.
 Repeat the journey with Apple Intelligence disabled. Leave app answers off.
 Use production services without test environment overrides for real traffic.
 Keep separate records for the signed fixture tests and release candidate.
+
+### Launch and resume checks for #18
+
+**Pending for #50, #59 and #60.** On December 15 no authorized test hardware
+was connected and [#18](https://github.com/johnymontana/better-podcasts/issues/18)
+had no matching device results. The independent #18 device tester owns all three
+reruns on the [device matrix](Baselines.md#hardware-run-sheet-for-18). Record
+the fields above for each condition. Use new disposable installs and repeat
+on connected strict Wi-Fi and after the disconnected reboot in steps 3–4 below.
+
+1. **#59 · Discover.** Run the [launch comparison](Baselines.md#hardware-run-sheet-for-18)
+   including the oldest iPhone. Tap Acquired as soon as the shelf responds.
+   Expect that show throughout preparation and after a round trip to Search.
+2. **#60 · Interrupted launch.** Run the two reopening tests above with a fresh
+   test library each. For separate signed Debug runs, use `BP_TEST_MODE=baseline`,
+   `BP_TEST_FEED=offline` and a new `BP_TEST_LIBRARY` UUID per interruption.
+   Seed the listening state on the first launch only with
+   `BP_TEST_RETURNING_LISTENER=current` or `legacy`. Omit it for an empty
+   install. Use the empty and legacy cases for migration.
+   Pause at one boundary per run using Xcode breakpoints. Stop the app just
+   before migration publication, after media restore, after the first committed
+   seed batch, before the import checkpoint or after the index write before
+   backfill. Remove the breakpoint and any one-time fixture seeding flags.
+   Keep the UUID and reopen twice. Repeat three cold/Home/activate pairs,
+   backgrounding and locking during publication. Check the last complete
+   snapshot, search, follow, save, playlist and queue order, bookmark, speed
+   and verified audio each time. Repeat with ample space and under storage
+   pressure on disposable hardware. On failure retry the same store, preserve
+   it privately and record only the stage, bounded code and storage condition.
+3. **#50 · Up Next.** Repeat the last UI selector on both device families.
+   For the release candidate, use a new queue and two files with no existing
+   pins. In Discover → Acquired use Play Last for A then B. Choose
+   Offline → Up Next → Make available offline → Prepare now. Check two files
+   and two of two ready. Turn on Offline mode. Start A, pause after the clock
+   advances and prepare the remaining queue again. Require two files with B
+   alone pending and ready before and after relaunch. Resume A locally past
+   its bookmark. Fail B's start and check that order, bookmark and A's audio
+   survive. Restore B, advance successfully and check A's queue pin releases.
+   Repeat with a second pin on A and verify it keeps A playable.
+
+Stop the release review and escalate any lost state, unsafe recovery or
+forbidden dispatch to the #18 maintainer. Preserve the original library.
+Never reset, rewrite the schema or remove database files to pass a test.
+Keep the [#42 review](Delivery.md#evidence-and-sign-off) independent.
 
 ### Traffic and recovery
 
@@ -178,8 +292,8 @@ cold launch and **200 ms p95** or better for warm keyword search. Attach the
 first unlock, three cold/warm launch pairs, twenty cold/warm query pairs,
 sample variance, corpus sizes, thermal state, memory, energy and stalls.
 Report first visible search results separately from the repository timer.
-[Earlier simulator cold samples](Baselines.md#measured-simulator-runs)
-exceeded two seconds including XCTest overhead. #7 owns the launch trace.
+[Integrated simulator cold samples](Baselines.md#discover-launch-comparison)
+still exceeded two seconds including XCTest overhead.
 [Simulator keyword timings](DiscoveryChecks.md#measured-keyword-search)
 cannot establish the oldest phone's p95.
 

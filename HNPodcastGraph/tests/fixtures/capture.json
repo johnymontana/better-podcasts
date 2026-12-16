@@ -1,0 +1,124 @@
+{
+  "digest": "2732c0a25b65501839b2f6ba4ac4f96aab5212ed7440d7116ce4a4aaccc79109",
+  "source": "https://hn.example/item/1.json",
+  "root_id": 1,
+  "started_at": "2026-01-01T00:00:00Z",
+  "ended_at": "2026-01-01T00:00:00Z",
+  "normalization": "v1",
+  "start_descendants": 8,
+  "end_descendants": 8,
+  "end_kids": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    8
+  ],
+  "items": [
+    {
+      "hn_id": 1,
+      "parent_id": null,
+      "ordinal": 0,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "b25e549779359ba6304edbdb1e7a08eff47ac24832e904a9d7c9a9ccb78c37c5",
+      "time": 1767225600,
+      "author": "Mod",
+      "text": "What are you listening to?"
+    },
+    {
+      "hn_id": 2,
+      "parent_id": 1,
+      "ordinal": 0,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "addb6e063d78584ddb225a74512227bb420496c32dbe0dd94c0519a77015f589",
+      "time": 1767225600,
+      "author": "Ada",
+      "text": "I recommend A and B."
+    },
+    {
+      "hn_id": 3,
+      "parent_id": 1,
+      "ordinal": 1,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "1bf2b1c6b4c639b72b3507a4c39606134cf17ff1a9c9d810c992ba86a12aad1c",
+      "time": 1767225600,
+      "author": "Ada",
+      "text": "🎙️ I recommend A and B again."
+    },
+    {
+      "hn_id": 4,
+      "parent_id": 1,
+      "ordinal": 2,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "bae4f2e0e991fc5a1df566382240421e060934ca1e91250feaa748c4a5a41eba",
+      "time": 1767225600,
+      "author": "Bea",
+      "text": "I like A.",
+      "links": [
+        {
+          "start": 7,
+          "end": 8,
+          "url": "https://a.example/"
+        }
+      ]
+    },
+    {
+      "hn_id": 5,
+      "parent_id": 1,
+      "ordinal": 3,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "080ac79ecb7d61903d3585dbaa2e3447204ac1222937950be27216a29991ec58",
+      "time": 1767225600,
+      "author": "Bea",
+      "text": "I also like B."
+    },
+    {
+      "hn_id": 6,
+      "parent_id": 1,
+      "ordinal": 4,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "b731db1fc0fd80c30e94f336eba6c66cacc4263a59b1ac22e05fce7662ad436a",
+      "time": 1767225600,
+      "author": "Cal",
+      "text": "I dislike B but recommend C."
+    },
+    {
+      "hn_id": 7,
+      "parent_id": 6,
+      "ordinal": 0,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "6c444e3a82abae6b3f273d1fc55f86a8bdc9b3a45c63088ea88b291ccbf4d23f",
+      "time": 1767225600,
+      "author": "Dee",
+      "text": "I loved that interview!"
+    },
+    {
+      "hn_id": 8,
+      "parent_id": 1,
+      "ordinal": 5,
+      "state": "deleted",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "6fab4845172c4522284ecab5f5c6368dce65193f5c5c19c85a879cc5ac6e7fb3",
+      "time": 1767225600
+    },
+    {
+      "hn_id": 9,
+      "parent_id": 8,
+      "ordinal": 0,
+      "state": "available",
+      "retrieved_at": "2026-01-01T00:00:00Z",
+      "digest": "17de8e477cc99a5cb5d86226904b1dfd4c5305b735baf6639d4aeb3438f7b6c1",
+      "time": 1767225600,
+      "author": "Eve",
+      "text": "Thanks for asking!"
+    }
+  ]
+}

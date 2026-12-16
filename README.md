@@ -36,21 +36,21 @@ To see which shows people recommended together, open **Acquired** in Discover, s
 
 The review connects 59 posts to 98 episodes. It records 56 confirmed and 45 possible associations. Three episodes have two sources each. The starter includes 92 of the episodes. For example, item 50877348 identifies Acquired’s **How Visa built its payment network**, which you can save before refreshing. For six others you can inspect the source even though a listing is unavailable.
 
-To try the search above, refresh Acquired while connected. Switch to Offline mode and search for **Nvidia**. Cached titles and notes remain searchable. **Listing only** means the episode still needs audio.
+The Search screenshot uses two synthetic Nvidia listings in an isolated simulator library. To try local search with publisher data, refresh a show while connected, then enable Offline mode and search for a phrase in its cached titles or notes. **Listing only** means the episode still needs audio. Open **Download options** to stay offline or explicitly reconnect and download.
 
 ## Take a playlist offline
 
-1. Open **Library → New Playlist**. Add episodes in listening order, or choose **Build a mix** to fit existing downloads into 30–180 minutes at your playback speed.
-2. Open **Offline → Prepare for a trip**, choose the playlist and confirm the downloads. Before disconnecting, check that the count for this playlist shows every item ready, as in **24 of 24 ready** below.
-3. Turn on **Offline mode**. Wait for **Network activity is paused**, then try **Search → On this device**. You can combine a topic, a seed show and an unfinished filter.
+1. Open **Library → New Playlist** and add episodes in listening order. To fit existing downloads into 30–180 minutes, choose **Build a mix**. You can exclude an episode from the preview, undo the exclusion or cancel without deleting a download.
+2. In **Offline → Prepare for a trip**, choose the playlist and inspect **Missing audio**. While connected, choose **Make available offline → Prepare now**. Check that the selected playlist shows every item ready, as in **3 of 3 ready** below.
+3. Turn on **Offline mode**. Wait for **Network activity is paused**, then try **Search → On this device**. In **Filters** you can combine topics, a seed show and **Unfinished only**. Search for the seed by title or creator and tap **Done**.
 
 <p align="center">
   <a href="Docs/Screenshots/Filters.png"><img src="Docs/Screenshots/Filters.png" width="31%" alt="Search filtered to playable, unfinished History episodes recommended alongside Acquired"></a>
   <a href="Docs/Screenshots/Guests.png"><img src="Docs/Screenshots/Guests.png" width="31%" alt="Guest appearances for a test guest across two followed shows"></a>
-  <a href="Docs/Screenshots/Offline.png"><img src="Docs/Screenshots/Offline.png" width="31%" alt="Offline mode showing 24 verified downloads ready for a trip"></a>
+  <a href="Docs/Screenshots/Offline.png"><img src="Docs/Screenshots/Offline.png" width="31%" alt="Offline mode with all three downloads ready in the Flight playlist"></a>
 </p>
 
-**Filtered search · Shared guest credits · Trip readiness.** These three screens use the production app with isolated test libraries, synthetic credits and short audio clips. The first six screenshots use the reviewed catalog and public publisher data. Discover and the source thread show the app before artwork downloads, with initials for each show. All were captured in the iOS simulator.
+**Filtered search · Shared guest credits · Trip readiness.** Production screens from isolated simulator libraries with synthetic credits and short clips. The Discover, Acquired, player and discussion screens above use the reviewed catalog and public publisher data.
 
 | Available on the device | When a connection helps |
 | --- | --- |

@@ -21,7 +21,7 @@ final class GenerationBudgetTests: XCTestCase {
     private func ask(_ answers: LocalAnswers, _ sources: [AnswerSource], show: Podcast,
                      valid: Bool = true) async throws {
         var checked: [AnswerSource] = []
-        answers.ask(LocalAnswers.question(for: show), sources: sources, summaryFor: show) {
+        answers.ask(.recommendation(show), sources: sources) {
             checked.append($0)
             return valid
         }
@@ -100,12 +100,12 @@ final class GenerationBudgetTests: XCTestCase {
         let before = app.library
         let audio = try XCTUnwrap(app.downloads.verifiedMedia(for: episode)?.revision)
         let show = try XCTUnwrap(app.shows["1050462261"])
-        let sources = await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title)
+        let sources = try await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title)
         XCTAssertFalse(sources.isEmpty)
         app.answers.setEnabled(true)
         let file = SummaryCache(services: services).file
         for _ in 0..<2 {
-            app.answers.ask(LocalAnswers.question(for: show), sources: sources, summaryFor: show) {
+            app.answers.ask(.recommendation(show), sources: sources) {
                 await app.isCurrent($0, query: .init())
             }
             try await waitUntil { app.answers.state != .working }
@@ -141,7 +141,8 @@ final class GenerationBudgetTests: XCTestCase {
         let draft = SearchIntent("45 minutes on ferry trips", controls: .init(), topics: [], catalog: [])
         XCTAssertEqual(draft.minutes, 45)
         for _ in 0..<2 {
-            answers.ask("A private question", sources: sources, summaryFor: show()) { _ in true }
+            let privateQuestion = AnswerQuestion("A private question", catalog: [show()], query: .init())
+            answers.ask(privateQuestion, sources: sources) { _ in true }
             try await waitUntil { answers.state != .working }
             XCTAssertEqual(answers.state, .excerpt(sources[0]))
             answers.suggestFilters(for: draft, topics: [], catalog: [])
@@ -151,7 +152,7 @@ final class GenerationBudgetTests: XCTestCase {
         XCTAssertEqual(probe.calls, 2)
         XCTAssertEqual(probe.filterCalls, 2)
         probe.generate = { _ in AnswerClaim(key: "unknown", quote: "Fake", claim: "Fake") }
-        answers.ask(LocalAnswers.question(for: show()), sources: sources, summaryFor: show()) { _ in true }
+        answers.ask(.recommendation(show()), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .noMatch)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.file.path))
@@ -181,17 +182,17 @@ final class GenerationBudgetTests: XCTestCase {
             throw ModelFailure.contextOverflow
         }
         let sources = (1...9).map { post($0) }
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .excerpt(sources[0]))
-        answers.ask("Question", sources: sources) { _ in true }
+        answers.ask(.search("Question"), sources: sources) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .interrupted)
         XCTAssertEqual(sizes, [8, 4, 8, 4])
-        answers.ask("Question", sources: [post(10, text: String(repeating: "a", count: 257))]) { _ in true }
+        answers.ask(.search("Question"), sources: [post(10, text: String(repeating: "a", count: 257))]) { _ in true }
         try await waitUntil { answers.state != .working }
         XCTAssertEqual(answers.state, .noMatch)
-        answers.ask(String(repeating: "a", count: 257), sources: sources) { _ in true }
+        answers.ask(.search(String(repeating: "a", count: 257)), sources: sources) { _ in true }
         XCTAssertEqual(answers.state, .idle)
         XCTAssertEqual(probe.calls, 4)
         probe.filters = { _ in throw ModelFailure.contextOverflow }
@@ -227,7 +228,7 @@ final class GenerationBudgetTests: XCTestCase {
                 if filters {
                     answers.suggestFilters(for: draft, topics: [], catalog: [])
                 } else {
-                    answers.ask(LocalAnswers.question(for: show()), sources: [post(1)], summaryFor: show()) { _ in true }
+                    answers.ask(.recommendation(show()), sources: [post(1)]) { _ in true }
                 }
                 let timer = try await clock.nextAlarm()
                 try await waitUntil { release != nil }
@@ -243,7 +244,7 @@ final class GenerationBudgetTests: XCTestCase {
                 case .clear: await answers.clearSummaries()
                 case .superseded:
                     probe.generate = { input in .init(key: input[0].key, quote: input[0].text, claim: input[0].text) }
-                    answers.ask("New request", sources: [post(2)]) { _ in true }
+                    answers.ask(.search("New request"), sources: [post(2)]) { _ in true }
                     let next = try await clock.nextAlarm()
                     try await waitUntil { answers.state != .working }
                     next.resume()

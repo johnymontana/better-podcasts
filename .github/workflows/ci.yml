@@ -16,108 +16,97 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 jobs:
-  core:
-    name: BetterPodcasts core
+  tests:
+    name: ${{ matrix.check }}
     runs-on: macos-26
-    timeout-minutes: 150
-    env:
-      SCHEME: BetterPodcasts
+    timeout-minutes: ${{ matrix.job_minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: BetterPodcasts
+            lane: core
+            check: BetterPodcasts (core)
+            job_minutes: 150
+            test_minutes: 140
+          - scheme: BetterPodcasts
+            lane: library
+            check: BetterPodcasts (library UI)
+            job_minutes: 150
+            test_minutes: 140
+          - scheme: BetterPodcastsDesign
+            lane: isolated
+            check: BetterPodcastsDesign walkthroughs
+            job_minutes: 30
+            test_minutes: 25
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &toolchain
-        name: Print toolchain
+      - name: Print toolchain
         id: xcode
         run: |
           sw_vers
           xcodebuild -version
           xcrun swift --version
           xcodebuild -version | awk '/^Build version/ {print "build=" $3}' >> "$GITHUB_OUTPUT"
-      - &cache
-        name: Cache pinned Swift packages
+      - name: Cache pinned Swift packages
+        if: matrix.scheme == 'BetterPodcasts'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tests/SourcePackages
           key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Run units and remaining UI tests
-        timeout-minutes: 140
-        run: bash scripts/ci/test.sh "$SCHEME" "$RUNNER_TEMP/tests" isolated core
+      - name: Run ${{ matrix.scheme }}
+        id: suite
+        timeout-minutes: ${{ matrix.test_minutes }}
+        run: |
+          status=0
+          bash scripts/ci/test.sh "${{ matrix.scheme }}" "$RUNNER_TEMP/tests" "${{ matrix.lane }}" || status=$?
+          # Keep benchmark diagnostics on assertion failures. A timeout leaves an unfinished bundle.
+          if [[ $status == 0 || -f "$RUNNER_TEMP/tests/${{ matrix.scheme }}.xcresult/Info.plist" ]]; then
+            echo "export=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Require discovery regressions and report keyword timings
+        if: matrix.lane == 'core'
         run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --discovery
       - name: Require the offline search benchmark
-        if: '!cancelled()'
+        if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
         run: bash scripts/ci/export-search.sh "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" "$RUNNER_TEMP/search-baseline.json"
       - name: Save judged search results
-        if: '!cancelled()'
+        if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-baseline
           path: ${{ runner.temp }}/search-baseline.json
           if-no-files-found: error
           retention-days: 14
-      - &summary
-        name: Report counts, failures and skips
+      - name: Report counts, failures and skips
         if: '!cancelled()'
         run: |
-          log="$RUNNER_TEMP/tests/$SCHEME.log"
+          log="$RUNNER_TEMP/tests/${{ matrix.scheme }}.log"
           if [[ -f "$log" ]]; then
             cat "$log" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - &failure
-        name: Save failed test results
+      - name: Save failed test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ env.SCHEME }}-${{ github.job }}-failure
+          name: ${{ matrix.scheme }}-${{ matrix.lane }}-failure
           retention-days: 3
           path: |
-            ${{ runner.temp }}/tests/${{ env.SCHEME }}.log
-            ${{ runner.temp }}/tests/${{ env.SCHEME }}.xcresult
+            ${{ runner.temp }}/tests/${{ matrix.scheme }}.log
+            ${{ runner.temp }}/tests/${{ matrix.scheme }}.xcresult
 
-  journeys:
-    name: BetterPodcasts UI journeys
-    runs-on: macos-26
-    timeout-minutes: 150
-    env:
-      SCHEME: BetterPodcasts
-    steps:
-      - *checkout
-      - *toolchain
-      - *cache
-      - name: Run selected UI journeys
-        timeout-minutes: 140
-        run: bash scripts/ci/test.sh "$SCHEME" "$RUNNER_TEMP/tests" isolated journeys
-      - *summary
-      - *failure
-
+  # Preserve the required check name and fail it if any simulator job failed.
   isolated:
     name: BetterPodcasts (isolated)
-    needs: [core, journeys]
+    needs: tests
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - name: Require both test runs
-        run: |
-          echo "Core ${{ needs.core.result }}, journeys ${{ needs.journeys.result }}"
-          [[ "${{ needs.core.result }}" == success && "${{ needs.journeys.result }}" == success ]]
-
-  design:
-    name: BetterPodcastsDesign walkthroughs
-    runs-on: macos-26
-    timeout-minutes: 30
-    env:
-      SCHEME: BetterPodcastsDesign
-    steps:
-      - *checkout
-      - *toolchain
-      - name: Run BetterPodcastsDesign
-        timeout-minutes: 25
-        run: bash scripts/ci/test.sh "$SCHEME" "$RUNNER_TEMP/tests"
-      - *summary
-      - *failure
+      - name: Require every simulator job to pass
+        run: test "${{ needs.tests.result }}" = success
 
   validation:
     name: Projects and ADRs

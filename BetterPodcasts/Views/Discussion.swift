@@ -127,7 +127,7 @@ private struct MentionedEpisodeRow: View {
             .accessibilityIdentifier("unavailable.\(item.id.show).\(item.primary.id)")
         } else {
             unavailable
-            SourceLinks(sources: item.sources, episode: true)
+            SourceLinks(sources: item.sources, episode: true, explainMissingText: false)
         }
     }
 
@@ -150,6 +150,7 @@ struct DiscussionSource: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     var episodeID: String?
+    var explainMissingText = false
     @State private var page: DiscussionRepository.SourcePage?
     @State private var failed = false
 
@@ -158,7 +159,7 @@ struct DiscussionSource: View {
             DiscussionPreparation()
             if app.discussionRevision != nil {
                 if let page, page.revision == app.discussionVersion {
-                    SourceLinks(sources: page.items, episode: episodeID != nil)
+                    SourceLinks(sources: page.items, episode: episodeID != nil, explainMissingText: explainMissingText)
                 } else if failed {
                     Button("Discussion unavailable. Try again") { Task { await load() } }
                 } else {
@@ -183,6 +184,7 @@ struct DiscussionSource: View {
 private struct SourceLinks: View {
     let sources: [DiscussionRepository.Source]
     let episode: Bool
+    let explainMissingText: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -211,6 +213,9 @@ private struct SourceLinks: View {
                     if episode { MentionCertainty(source: source) }
                     if let context = source.context {
                         Text(context).foregroundStyle(Color.ink).lineSpacing(2)
+                    } else if explainMissingText && source.positionsOnly {
+                        Text("The local discussion includes recommendation links and contributor counts. There’s no comment text to quote.")
+                            .foregroundStyle(Color.ink).lineSpacing(2)
                     }
                     Text(action).font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
                 }
@@ -329,10 +334,12 @@ struct DiscussionView: View {
                 if failed {
                     Button("Couldn’t read the discussion. Try again") { Task { await load() } }
                 }
-                Link(destination: Podcast.discussionURL(id)) {
-                    Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
-                        .font(.subheadline).frame(minHeight: 44)
-                }.accessibilityHint("Opens a website. Requires a connection.")
+                if app.policy.allowsNetwork {
+                    Link(destination: Podcast.discussionURL(id)) {
+                        Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.accessibilityHint("Opens a website. Requires a connection.")
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660, alignment: .leading).frame(maxWidth: .infinity)

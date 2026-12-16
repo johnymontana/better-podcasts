@@ -77,8 +77,16 @@ struct EpisodeRepository: Sendable {
         var checked: Date?
     }
 
+    struct ShowFilter: Equatable, Sendable {
+        var title = ""
+        var oldestFirst = false
+        var finished: Set<String>?
+        var verified: Set<String>?
+        var includeLibraryFallback = false
+    }
+
     enum Scope: Equatable, Sendable {
-        case show(String)
+        case show(String, ShowFilter)
         case discover(topicID: String?, verified: Set<String>?)
         case playlist(query: String)
     }
@@ -97,6 +105,8 @@ struct EpisodeRepository: Sendable {
         let revision: Revision?
         let episodes: [Episode]
         let next: Cursor?
+        enum Source: Sendable { case listings, library, downloads }
+        let source: Source
     }
 
     struct ExpiredCursor: LocalizedError {
@@ -185,14 +195,19 @@ struct EpisodeRepository: Sendable {
             """)
     }
 
-    func importSeed(_ seed: Seed, batchSize: Int = 64) async throws {
+    func importSeed(_ seed: Seed, batchSize: Int = 64, retryCheckpoint: Bool = false) async throws {
         guard (1...256).contains(batchSize) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
         let current = try await publishedRevision()
         // Resume cleanup if the process exited after publication.
         if let current { try await finish(current.id, limit: batchSize) }
-        if let current, current.id == seed.revision || current.captured > seed.captured { return }
-        while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
-        try await finish(seed.revision, limit: batchSize)
+        if let current, current.captured > seed.captured { return }
+        if current?.id == seed.revision {
+            // Publication committed even if its subsequent checkpoint failed.
+            guard retryCheckpoint else { return }
+        } else {
+            while try await !importBatch(seed, limit: batchSize) { try Task.checkCancellation() }
+            try await finish(seed.revision, limit: batchSize)
+        }
         try await store.checkpoint()
     }
 
@@ -280,8 +295,9 @@ struct EpisodeRepository: Sendable {
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
 
-    func page(showID: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
-        try await page(scope: .show(showID), after: after, limit: limit)
+    func page(showID: String, filter: ShowFilter = ShowFilter(),
+              after: Cursor? = nil, limit: Int = 30) async throws -> Page {
+        try await page(scope: .show(showID, filter), after: after, limit: limit)
     }
 
     func discover(topicID: String? = nil, verified: Set<String>? = nil, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
@@ -317,7 +333,7 @@ struct EpisodeRepository: Sendable {
     private func page(scope: Scope, after: Cursor?, limit: Int) async throws -> Page {
         try await store.db.read { tx in
             let version: Statement
-            if case .show(let id) = scope {
+            if case .show(let id, _) = scope {
                 version = try """
                     MATCH (s:Player), (p:Podcast {id: \(id)})
                     RETURN p.feedRevision AS revision, coalesce(p.checked, p.listingDate) AS checked,
@@ -345,42 +361,122 @@ struct EpisodeRepository: Sendable {
                 after.catalog != catalog || after.taxonomy != taxonomy || after.discussion != discussion {
                 throw ExpiredCursor()
             }
-            let filter: Statement
-            var topics: Statement = ""
-            var search: Statement = ""
-            switch scope {
-            case .show(let id):
-                filter = try "p.id = \(id) AND \(Self.isListed)"
-            case .discover(let topicID, let verified):
-                let local: Statement = try verified.map { try "AND e.id IN \(Array($0))" } ?? ""
-                filter = try "p.catalog = s.catalog AND \(Self.isListed) \(local)"
-                if let topicID { topics = try "\(Self.effectiveTopics) WHERE topic.id = \(topicID)" }
-            case .playlist(let query):
-                // Retained episodes are selectable even before a seed or feed is published.
-                filter = try Self.selectable
-                if !query.isEmpty {
-                    search = try "WHERE toLower(entry.title) CONTAINS \(query) OR toLower(p.title) CONTAINS \(query)"
-                }
-            }
+            let selection = try Self.select(scope, in: tx)
             let size = min(100, max(1, limit))
-            let date = after?.published ?? .distantPast
-            let rows = try tx.run("""
-                MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
-                WHERE \(filter)
-                \(topics)
-                WITH \(Self.metadata) AS entry, p
-                \(search)
-                WITH entry, coalesce(entry.published, \(Date.distantPast)) AS stamp
-                WHERE \(after == nil) OR stamp < \(date) OR (stamp = \(date) AND entry.id > \(after?.id ?? ""))
-                RETURN entry ORDER BY stamp DESC, entry.id ASC LIMIT \(size + 1)
-                """)
-            let episodes = try rows.prefix(size).map { try $0.decode(Episode.self, column: "entry") }
+            let matches = try selection.read(in: tx, after: after, count: size + 1)
+            let episodes = Array(matches.prefix(size))
             var next: Cursor?
-            if rows.count > size, let last = episodes.last {
+            if matches.count > size, let last = episodes.last {
                 next = Cursor(revision: revision?.id, discussion: discussion, scope: scope, catalog: catalog, taxonomy: taxonomy,
                               published: last.published, id: last.id)
             }
-            return Page(revision: revision, episodes: episodes, next: next)
+            return Page(revision: revision, episodes: episodes, next: next, source: selection.source)
+        }
+    }
+
+    private static func select(_ scope: Scope, in tx: Transaction) throws -> Selection {
+        switch scope {
+        case .show(let id, let filter):
+            return try showSelection(id, filter: filter, in: tx)
+        case .discover(let topicID, let verified):
+            let local: Statement = try verified.map { try "AND e.id IN \(Array($0))" } ?? ""
+            let topics: Statement = try topicID.map { try "\(effectiveTopics) WHERE topic.id = \($0)" } ?? ""
+            return try Selection(predicate: "p.catalog = s.catalog AND \(isListed) \(local)", topics: topics)
+        case .playlist(let query):
+            // Retained episodes are selectable even before a seed or feed is published.
+            let search: Statement = query.isEmpty ? "" :
+                try "WHERE toLower(entry.title) CONTAINS \(query) OR toLower(p.title) CONTAINS \(query)"
+            return try Selection(predicate: selectable, search: search)
+        }
+    }
+
+    private static func showSelection(_ id: String, filter: ShowFilter, in tx: Transaction) throws -> Selection {
+        let listed: Statement = try "p.id = \(id) AND \(isListed)"
+        var result: Selection
+        if let verified = filter.verified {
+            result = try Selection(predicate: "p.id = \(id) AND e.id IN \(Array(verified))", source: .downloads)
+        } else if filter.includeLibraryFallback, try tx.run("""
+            MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+            WHERE \(listed) RETURN e.id LIMIT 1
+            """).isEmpty {
+            // Read retained membership from the same snapshot. Saving a listed
+            // episode must not change the lookup or invalidate its cursor.
+            result = try Selection(predicate: "p.id = \(id) AND e.interacted = true", source: .library)
+        } else {
+            result = Selection(predicate: listed)
+        }
+        if let finished = filter.finished, !finished.isEmpty {
+            result.predicate = try "\(result.predicate) AND NOT (e.id IN \(Array(finished)))"
+        }
+        result.title = filter.title
+        result.oldestFirst = filter.oldestFirst
+        return result
+    }
+
+    private struct Selection {
+        var predicate: Statement
+        var source: Page.Source = .listings
+        var topics: Statement = ""
+        var search: Statement = ""
+        var title = ""
+        var oldestFirst = false
+
+        private var undated: Date { oldestFirst ? .distantFuture : .distantPast }
+
+        private func ordered(after date: Date, id: String?, returning columns: Statement, limit: Int) throws -> Statement {
+            let order: Statement = oldestFirst ? "ASC" : "DESC"
+            let beyond: Statement = try oldestFirst ? "stamp > \(date)" : "stamp < \(date)"
+            return try """
+                MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+                WHERE \(predicate)
+                \(topics)
+                WITH \(EpisodeRepository.metadata) AS entry, p
+                \(search)
+                WITH entry, coalesce(entry.published, \(undated)) AS stamp
+                WHERE \(id == nil) OR \(beyond) OR (stamp = \(date) AND entry.id > \(id ?? ""))
+                RETURN \(columns) ORDER BY stamp \(order), entry.id ASC LIMIT \(limit)
+                """
+        }
+
+        func read(in tx: Transaction, after: Cursor?, count: Int) throws -> [Episode] {
+            if title.isEmpty {
+                let page = try ordered(after: after?.published ?? undated, id: after?.id, returning: "entry", limit: count)
+                return try tx.run(page).map { try $0.decode(Episode.self, column: "entry") }
+            }
+            let ids = try matchingIDs(in: tx, after: after, count: count)
+            guard !ids.isEmpty else { return [] }
+            let rows = try tx.run("""
+                MATCH (s:Player), (e:Episode) WHERE e.id IN \(ids)
+                RETURN \(EpisodeRepository.metadata) AS entry
+                """)
+            let episodes = try rows.map { try $0.decode(Episode.self, column: "entry") }
+            let byID = Dictionary(uniqueKeysWithValues: episodes.map { ($0.id, $0) })
+            return ids.compactMap { byID[$0] }
+        }
+
+        // Only fetch full metadata for the page. Foundation matches localized
+        // titles in key order until the first match beyond the page.
+        private func matchingIDs(in tx: Transaction, after: Cursor?, count: Int) throws -> [String] {
+            let window = 100
+            var date = after?.published ?? undated
+            var id = after?.id
+            var matches: [String] = []
+            repeat {
+                try Task.checkCancellation()
+                let query = try ordered(after: date, id: id, returning: "entry.id AS id, entry.title AS title, stamp",
+                                        limit: window)
+                let rows = try tx.run(query)
+                for row in rows {
+                    let candidate: String = try row.get("title")
+                    if candidate.localizedStandardContains(title) {
+                        matches.append(try row.get("id"))
+                        if matches.count == count { return matches }
+                    }
+                }
+                guard rows.count == window, let last = rows.last else { return matches }
+                date = try last.get("stamp", as: Date.self)
+                id = try last.get("id", as: String.self)
+            } while true
         }
     }
 

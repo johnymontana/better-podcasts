@@ -4,30 +4,12 @@ scheme=${1:?Provide the scheme}
 out=${2:?Provide a result directory}
 lane=${3:-isolated}
 selectors=()
-part=all
-simulator="iPhone 17"
+simulator=${4:-"iPhone 17"}
 if [[ $lane == live && $scheme == BetterPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
   selectors=(-only-testing:BetterPodcastsTests/LiveMediaTests
              -only-testing:BetterPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
-elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) ]]; then
-  if [[ $lane == isolated && $scheme == BetterPodcasts && $# -ge 4 ]]; then
-    part=$4
-    case "$part" in
-      core) filter=-skip-testing ;;
-      journeys) filter=-only-testing ;;
-      *) echo "Expected isolated part core or journeys" >&2; exit 1 ;;
-    esac
-    # Keep discovery, flight, benchmarks and the required passes below together in core.
-    journeys=(
-      CachedBrowseTests DiscoverJourneyTests EpisodeMentionJourneyTests GuestJourneyTests
-      LibraryJourneyTests ManualFilterTests MixJourneyTests OfflineSwitchTests
-      PlayerJourneyTests QueueRecoveryTests SupporterNavigationTests ThreadNavigationTests
-      TranscriptReaderTests TranscriptSeekTests TripJourneyTests
-    )
-    for suite in "${journeys[@]}"; do
-      selectors+=("$filter:BetterPodcastsUITests/$suite")
-    done
-  elif [[ $lane == baseline ]]; then
+elif [[ $lane == isolated || ( $scheme == BetterPodcasts && $lane =~ ^(baseline|core|library)$ ) ]]; then
+  if [[ $lane == baseline ]]; then
     simulator=${4:?Provide a simulator model}
     selectors=(-only-testing:BetterPodcastsTests/LaunchBaselineTests
                -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
@@ -38,14 +20,27 @@ elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) 
                   -only-testing:BetterPodcastsTests/TranscriptRecoveryTests
                   -only-testing:BetterPodcastsTests/RankingEvaluationTests)
     fi
+  elif [[ $lane == core || $lane == library ]]; then
+    # One list defines both halves. New suites run in core automatically.
+    library_suites=(
+      ArtworkJourneyTests EpisodeMentionJourneyTests IndexPreparationTests LibraryJourneyTests LibraryReopenTests
+      ManualFilterTests MixJourneyTests OfflineSwitchTests PlayerJourneyTests
+      PostcardShellTests QueueRecoveryTests TripJourneyTests
+    )
+    filter=skip
+    if [[ $lane == library ]]; then filter=only; fi
+    for suite in "${library_suites[@]}"; do
+      selectors+=("-${filter}-testing:BetterPodcastsUITests/$suite")
+    done
   fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
   unset TEST_RUNNER_BP_TEST_MODEL BP_TEST_MODEL TEST_RUNNER_BP_EVALUATE_EMBEDDINGS BP_EVALUATE_EMBEDDINGS
   unset TEST_RUNNER_BP_EVALUATE_SPEECH BP_EVALUATE_SPEECH TEST_RUNNER_BP_TEST_SPEECH BP_TEST_SPEECH
-  if [[ $lane == isolated ]]; then unset TEST_RUNNER_BP_RANKING_MATRIX BP_RANKING_MATRIX; fi
+  if [[ $lane != baseline ]]; then unset TEST_RUNNER_BP_RANKING_MATRIX BP_RANKING_MATRIX; fi
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
-  echo "Use isolated or opt in to live BetterPodcasts tests with TEST_RUNNER_BP_LIVE_TESTS=1" >&2
+  echo "Use isolated for either scheme, or core, library, baseline or live for BetterPodcasts." >&2
+  echo "The live lane requires TEST_RUNNER_BP_LIVE_TESTS=1." >&2
   exit 1
 fi
 mkdir -p "$out"
@@ -64,7 +59,7 @@ esac
 device=$(xcrun simctl list devices available --json | jq -er --arg name "$simulator" '
   .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][] | select(.name == $name) | .udid') ||
   { echo "Install a $simulator simulator with iOS 26.5." >&2; exit 1; }
-echo "Testing $scheme ($lane, $part) on $simulator, iOS 26.5"
+echo "Testing $scheme ($lane) on $simulator, iOS 26.5"
 xcrun simctl bootstatus "$device" -b
 bundle="$out/$scheme.xcresult"
 status=0
@@ -76,13 +71,13 @@ run_tests() {
     -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} "$@" test
 }
 
-if [[ $part == all ]]; then
+if [[ $lane != core && $lane != library ]]; then
   run_tests -quiet || status=$?
 else
   # Stream counts while XCTest runs. pipefail preserves xcodebuild failures.
-  run_tests 2>&1 | awk -v part="$part" '
+  run_tests 2>&1 | awk -v lane="$lane" '
     /^Test Case .* (passed|failed|skipped) / {
-      print part, ++count, "tests finished"
+      print lane, ++count, "tests finished"
       fflush()
     }' || status=$?
 fi
@@ -92,14 +87,14 @@ if [[ $lane == live && $status == 0 ]]; then
     jq -e '.passedTests == 2 and .skippedTests == 0' >/dev/null || status=1
 fi
 
-if [[ $part == journeys && $status == 0 ]]; then
+if [[ $lane == library && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
-    jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") |
-      .nodeIdentifier | split("/")[0]] as $passed |
-      ($ARGS.positional | length > 0) and
-      all($ARGS.positional[]; . as $suite | $passed | index($suite) != null)' --args "${journeys[@]}" >/dev/null ||
-    { echo "Missing passing tests for a selected UI journey" >&2; status=1; }
-elif [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
+    jq -e --args '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") |
+      .nodeIdentifier | split("/")[0]] | ($ARGS.positional - .) == []' "${library_suites[@]}" >/dev/null ||
+    { echo "Missing a passing library UI suite" >&2; status=1; }
+fi
+
+if [[ ( $lane == isolated || $lane == core ) && $scheme == BetterPodcasts && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
     jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
       index("AnswerSafetyTests/testAnswerCorpusV1()") != null and

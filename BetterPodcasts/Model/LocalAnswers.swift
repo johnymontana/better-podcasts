@@ -1,6 +1,50 @@
 import Foundation
 import Observation
 
+extension SearchRepository.Query {
+    var answerScope: AnswerQuestion.Scope {
+        if episodeOnly { return .episodesOnly }
+        return self == .init(term: term) ? .unfiltered : .filtered
+    }
+}
+
+/// Resolve a show once, before collecting evidence or deciding whether to cache an answer.
+enum AnswerQuestion {
+    enum Scope { case unfiltered, filtered, episodesOnly }
+
+    case search(String)
+    case recommendation(Podcast, scope: Scope = .unfiltered)
+
+    init(_ text: String, catalog: [Podcast], query: SearchRepository.Query) {
+        if text.hasSuffix("?"), let match = catalog.first(where: {
+            Self.recommendation($0).text.localizedCaseInsensitiveCompare(text) == .orderedSame
+        }) {
+            self = .recommendation(match, scope: query.answerScope)
+        } else {
+            self = .search(text)
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .search(let text): text
+        case .recommendation(let show, _): "Why do people like \(show.title)?"
+        }
+    }
+
+    var show: Podcast? {
+        if case .recommendation(let show, _) = self { return show }
+        return nil
+    }
+
+    // Episode-only filters hide shows and their discussions. They still allow
+    // ordinary location questions about matching notes and transcripts.
+    var allowsEvidence: Bool {
+        if case .recommendation(_, .episodesOnly) = self { return false }
+        return true
+    }
+}
+
 @MainActor @Observable
 final class LocalAnswers {
     enum State: Equatable {
@@ -59,43 +103,45 @@ final class LocalAnswers {
         return await summaries?.clear() ?? true
     }
 
-    static func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
-
-    func ask(_ question: String, sources: [AnswerSource], summaryFor show: Podcast? = nil,
+    func ask(_ question: AnswerQuestion, sources: [AnswerSource],
              current: @escaping @MainActor (AnswerSource) async -> Bool) {
-        guard SearchIntent.fits(question), !question.isEmpty, !sources.isEmpty else { cancel(); return }
+        guard question.allowsEvidence else { cancel(); return }
+        let eligible = question.show.map { target in sources.filter { $0.post?.show == target.id } } ?? sources
+        guard SearchIntent.fits(question.text), !question.text.isEmpty, !eligible.isEmpty else { cancel(); return }
         perform { [summaries] model in
-            let snapshot = sources.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
+            let snapshot = eligible.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
             guard !snapshot.isEmpty else { return .noMatch }
-            if let show, let summaries,
-               Self.question(for: show).localizedCaseInsensitiveCompare(question) == .orderedSame {
-                let posts = snapshot.filter { $0.post?.show == show.id }
-                if !posts.isEmpty {
-                    let version = model.summaryVersion
-                    let key = try SummaryCache.Key(show: show, sources: posts, version: version)
-                    let cached = await summaries.selection(for: key, count: posts.count)
-                    try Task.checkCancellation()
-                    let index: Int?
-                    if let cached { index = cached }
-                    else { index = try await Self.select(Self.question(for: show), from: posts, using: model) }
-                    guard let index else { return .noMatch }
-                    for source in posts {
-                        try Task.checkCancellation()
-                        guard await current(source) else {
-                            await summaries.store(nil, for: key)
-                            return .noMatch
-                        }
-                    }
-                    try Task.checkCancellation()
-                    guard model.summaryVersion == version, model.readiness == .ready else { return .interrupted }
-                    if cached == nil { await summaries.store(index, for: key) }
-                    return .excerpt(posts[index])
-                }
+            if case .recommendation(let recommendation, .unfiltered) = question, let summaries {
+                return try await Self.selectPost(for: recommendation, from: snapshot, using: model,
+                                                 summaries: summaries, current: current)
             }
-            guard let index = try await Self.select(question, from: snapshot, using: model),
+            guard let index = try await Self.select(question.text, from: snapshot, using: model),
                   await current(snapshot[index]) else { return .noMatch }
             return .excerpt(snapshot[index])
         }
+    }
+
+    private static func selectPost(for show: Podcast, from posts: [AnswerSource], using model: any LocalModel,
+                                   summaries: SummaryCache, current: @MainActor (AnswerSource) async -> Bool) async throws -> State {
+        let version = model.summaryVersion
+        let key = try SummaryCache.Key(show: show, sources: posts, version: version)
+        let cached = await summaries.selection(for: key, count: posts.count)
+        try Task.checkCancellation()
+        let index: Int?
+        if let cached { index = cached }
+        else { index = try await Self.select(AnswerQuestion.recommendation(show).text, from: posts, using: model) }
+        guard let index else { return .noMatch }
+        for source in posts {
+            try Task.checkCancellation()
+            guard await current(source) else {
+                await summaries.store(nil, for: key)
+                return .noMatch
+            }
+        }
+        try Task.checkCancellation()
+        guard model.summaryVersion == version, model.readiness == .ready else { return .interrupted }
+        if cached == nil { await summaries.store(index, for: key) }
+        return .excerpt(posts[index])
     }
 
     private static func select(_ question: String, from sources: [AnswerSource],

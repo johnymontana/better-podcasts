@@ -10,8 +10,13 @@ final class FixtureServices: Sendable {
         var errorDescription: String? { "Unexpected outbound request from \(rawValue)" }
     }
 
+    enum TranscriptFixture: String, Sendable {
+        case acquired
+        case failOnce = "fail-once"
+    }
+
     enum Response: Sendable {
-        case normal, topics, guests, transcripts, malformed, slow(Duration), offline
+        case normal, pages, keyword, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
     struct Variant: Sendable {
@@ -24,19 +29,21 @@ final class FixtureServices: Sendable {
         let review: Review?
         let isBaseline: Bool
         let feed: Response
-        let failFirstTranscript: Bool
+        let transcript: TranscriptFixture?
         let forbidStreaming: Bool
         let adAudio: Bool
 
         init(environment: [String: String]) {
             isBaseline = environment["BP_TEST_MODE"] == "baseline"
-            failFirstTranscript = environment["BP_TEST_TRANSCRIPT"] == "fail-once"
+            transcript = environment["BP_TEST_TRANSCRIPT"].flatMap(TranscriptFixture.init(rawValue:))
             forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
             adAudio = environment["BP_TEST_AUDIO"] == "ad"
             let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
             // Baseline uses its own generated listings but also exercises the pair discussion.
             review = isBaseline && requested?.isEpisodeReview == true ? nil : requested
             feed = switch environment["BP_TEST_FEED"] {
+            case "pages": .pages
+            case "keyword": .keyword
             case "topics": .topics
             case "guests": .guests
             case "transcripts": .transcripts
@@ -73,6 +80,8 @@ final class FixtureServices: Sendable {
 
     let variant: Variant
     private let failDiscussionRead: OSAllocatedUnfairLock<Bool>
+    private let openFailures: [Substring]
+    @MainActor private(set) var openAttempts = 0
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
     private let forbidRequests: Bool
@@ -84,13 +93,14 @@ final class FixtureServices: Sendable {
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
     init(variant: Variant = .init(environment: [:]), failDiscussionRead: Bool = false,
-         holdTransfers: Bool = false,
+         openFailures: String? = nil, holdTransfers: Bool = false,
          failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.variant = variant
         let eligible = variant.isEpisodeReview || variant.review == .retracted
         self.failDiscussionRead = .init(initialState: eligible && failDiscussionRead)
+        self.openFailures = openFailures?.split(separator: ",") ?? []
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
@@ -107,6 +117,45 @@ final class FixtureServices: Sendable {
             seed.revision += "-retracted"
             seed.mentions.removeAll { $0.post == 12 }
         }
+    }
+
+    static func tripEpisodes(count: Int, showID: String) -> [Episode] {
+        (1...count).map { index in
+            Episode(id: Data("\(showID)-trip-\(index)".utf8).sha256Hex, showID: showID,
+                    title: "The long way around the Pacific by overnight ferry, part \(index)",
+                    summary: "Local trip fixture", audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
+                    published: nil, duration: 30)
+        }
+    }
+
+    @MainActor func checkLibraryOpen() async throws {
+        guard !openFailures.isEmpty else { return }
+        let index = openAttempts
+        openAttempts += 1
+        guard openFailures.indices.contains(index) else { return }
+        // Keep progress visible during the first retry for the UI test.
+        if index == 1 { try await Task.sleep(for: .seconds(2)) }
+        let details = [NSLocalizedDescriptionKey: "Relate mismatch in /private/SecretTrip.rl, delete schema"]
+        switch openFailures[index] {
+        case "mismatch": throw CocoaError(.fileReadCorruptFile, userInfo: details)
+        case "full": throw CocoaError(.fileWriteOutOfSpace, userInfo: details)
+        case "newer": throw LibraryStore.NewerLibrary()
+        default: throw NSError(domain: "Fixture", code: 1, userInfo: details)
+        }
+    }
+
+    // The early-tap test releases both the seed and the covers with a real edit.
+    @MainActor private var waitingForFollow: [CheckedContinuation<Void, Never>]? =
+        ProcessInfo.processInfo.environment["BP_TEST_HOLD_UNTIL_FOLLOW"] == "1" ? [] : nil
+
+    @MainActor func waitForFollow() async {
+        guard waitingForFollow != nil else { return }
+        await withCheckedContinuation { waitingForFollow?.append($0) }
+    }
+
+    @MainActor func releasePreparation() {
+        waitingForFollow?.forEach { $0.resume() }
+        waitingForFollow = nil
     }
 
     private func record(_ service: Service) throws {
@@ -141,6 +190,29 @@ final class FixtureServices: Sendable {
         }
         try Task.checkCancellation()
         switch response ?? variant.feed {
+        case .keyword:
+            let items = (1...2).map { index in
+                """
+                <item><guid>chips-\(index)</guid><title>Nvidia and the rise of parallel computing, part \(index)</title>
+                <description>How did Nvidia take graphics chips beyond games? We trace a decade of decisions, from the first experiments to today's data centers, in part \(index).</description>
+                <pubDate>Sun, 13 Dec 2026 12:00:00 GMT</pubDate>
+                <enclosure url="https://fixtures.invalid/clip.m4a" type="audio/mp4" duration="30"/></item>
+                """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
+        case .pages:
+            let corrected = dispatched[.feed] == 2
+            let items = (1...63).map { index in
+                let day = index == 31 ? 30 : index
+                let date = Date(timeIntervalSince1970: 1_760_000_000 + Double(day * 86_400))
+                let published = index > 61 ? "" : "<pubDate>\(date.ISO8601Format())</pubDate>"
+                let suffix = index == 1 ? (corrected ? " Beacon revised" : " Beacon") : ""
+                return """
+                    <item><guid>voyage-\(index)</guid><title>Voyage \(index)\(suffix)</title>\(published)
+                    <enclosure url="https://fixtures.invalid/clip.m4a"/></item>
+                    """
+            }
+            return Data("<rss><channel>\(items.joined())</channel></rss>".utf8)
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)
@@ -154,7 +226,7 @@ final class FixtureServices: Sendable {
 
     func transcript(from url: URL) throws -> Data {
         try record(.transcript)
-        if variant.failFirstTranscript, dispatched[.transcript] == 1 {
+        if variant.transcript == .failOnce, dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }
         switch url.absoluteString {
@@ -162,6 +234,9 @@ final class FixtureServices: Sendable {
         case "https://fixtures.invalid/oversize": return Data(repeating: 65, count: Transcript.byteLimit + 1)
         case "https://fixtures.invalid/interrupted": throw URLError(.networkConnectionLost)
         case "https://fixtures.invalid/signals.vtt":
+            if variant.transcript == .acquired {
+                return Data("WEBVTT\n\n00:04.000 --> 00:06.000\nAcquired is on the ferry playlist.".utf8)
+            }
             return Data("""
                 WEBVTT
 
@@ -190,6 +265,7 @@ final class FixtureServices: Sendable {
         guard url.absoluteString == "https://fixtures.invalid/cover.png"
             || (variant.isEpisodeReview && url.absoluteString == "https://example.org/art.jpg")
         else { throw deny(.artwork) }
+        await waitForFollow()
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
     }

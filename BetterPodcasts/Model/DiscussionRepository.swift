@@ -88,10 +88,19 @@ struct DiscussionRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
-            guard let url = Bundle.main.url(forResource: services.resources.discussion, withExtension: "json")
+            var name = services.resources.discussion
+            #if DEBUG
+            if services.reviewedDiscussion { name = AppServices.Resources.production.discussion }
+            #endif
+            guard let url = Bundle.main.url(forResource: name, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             var seed = try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
             #if DEBUG
+            if services.reviewedDiscussion {
+                // These answer fixtures use the reviewed show positions with synthetic listings.
+                seed.revision += "-shows-only"
+                seed.episodeMentions = nil
+            }
             try services.fixtures?.prepareDiscussion(&seed)
             #endif
             return seed
@@ -397,6 +406,7 @@ struct DiscussionRepository: Sendable {
         let certainty: EpisodeMention.Certainty?
         let explanation: String?
         var isEpisode: Bool { certainty == .confirmed }
+        let positionsOnly: Bool
         fileprivate let preorder: Int
         fileprivate let start: Int
     }
@@ -484,7 +494,7 @@ struct DiscussionRepository: Sendable {
             let post: Int = try row.get("post")
             let source = try Source(id: post, created: row.get("created"), context: row.get("context"),
                                     certainty: item?.certainty ?? .confirmed, explanation: item?.explanation,
-                                    preorder: row.get("preorder") ?? post, start: item?.start ?? 0)
+                                    positionsOnly: false, preorder: row.get("preorder") ?? post, start: item?.start ?? 0)
             let published = episode?.published ?? item?.published.map(Date.init(timeIntervalSince1970:))
             groups[id, default: MentionedEpisode(id: id, episode: episode, title: title,
                 published: published, sources: [])].sources.append(source)
@@ -517,11 +527,15 @@ struct DiscussionRepository: Sendable {
                 MATCH (s:Player), (p:Podcast {id: \(show.id)}) WHERE p.catalog = s.catalog
                 OPTIONAL MATCH (n:Post)-[m:MENTIONS]->(p)
                 WHERE n.revision = s.discussion AND n.id = p.commentID
-                RETURN p.commentID AS id, n.created AS created, m.context AS context LIMIT 1
+                RETURN p.commentID AS id, n.created AS created, m.context AS context,
+                    n.id IS NOT NULL AND NOT EXISTS {
+                        MATCH (other:Post)-[link:MENTIONS]->(p)
+                        WHERE other.revision = s.discussion AND link.context IS NOT NULL
+                    } AS positionsOnly LIMIT 1
                 """).first
             let fallback = try Source(id: row?.get("id") ?? show.commentID, created: row?.get("created"),
                                       context: row?.get("context"), certainty: nil, explanation: nil,
-                                      preorder: 0, start: 0)
+                                      positionsOnly: row?.get("positionsOnly") ?? false, preorder: 0, start: 0)
             return SourcePage(revision: revision, items: [fallback])
         }
     }
