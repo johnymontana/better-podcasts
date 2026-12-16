@@ -6,13 +6,14 @@ Times from HN are Unix seconds. Retrieval and run times include a UTC offset.
 
 import hashlib
 import json
+from collections.abc import Mapping
 from decimal import Decimal
 from enum import Enum
 from typing import Annotated, Literal, Self
 
 from pydantic import (
     AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, NonNegativeInt, PositiveInt,
-    ValidationInfo, computed_field, model_validator,
+    computed_field, model_validator,
 )
 
 Text = Annotated[str, Field(pattern=r"\S")]
@@ -293,15 +294,19 @@ class Candidate(Record, validate_assignment=True):
 
     @model_validator(mode="before")
     @classmethod
-    def decode_outcome(cls, data, info: ValidationInfo):
-        """Graph edges and saved JSON use the same three properties."""
-        if info.mode != "json" or not isinstance(data, dict):
+    def decode_outcome(cls, data):
+        """Accept a typed decision or decode the three persisted edge properties."""
+        if not isinstance(data, Mapping):
             return data
+        data = dict(data)
+        if isinstance(data.get("outcome"), CandidateOutcome):
+            return data  # Record forbids additional persisted fields.
         status = data.pop("status", None)
         headline = data.pop("headline", None)
         broader = data.pop("broader", None)
         # Enum lookup alone also accepts integers equal to True or False.
-        if "outcome" in data or type(headline) is not bool or type(broader) is not bool:
+        if ("outcome" in data or type(status) is not str
+                or type(headline) is not bool or type(broader) is not bool):
             raise ValueError("invalid candidate properties")
         data["outcome"] = CandidateOutcome((status, headline, broader))
         return data
@@ -349,9 +354,10 @@ class Resolution(Review):
             if (target.kind == "episode") != (mention.kind == "episode"):
                 raise ValueError("candidate kind mismatch")
             if c.broader:
-                if (c.mention_id in selected or mention.kind == "series"
-                        or not any(t.outcome == "verified" for t in target.checks)):
-                    raise ValueError("ineligible or competing broader selection")
+                if c.mention_id in selected:
+                    raise ValueError("competing broader selection")
+                if mention.kind == "series" or not any(t.outcome == "verified" for t in target.checks):
+                    raise ValueError("ineligible broader selection")
                 selected.add(c.mention_id)
         if remaining:
             raise ValueError("missing candidate")

@@ -74,21 +74,21 @@ def thread(example, rows):
                           retrieved_at=template.started_at))
         mentions = []
         for i, (name, symbol) in enumerate((text or "").split()):
-            choices = [(name, 0.75), ("D", 0.25)] if symbol == "~" else [(name, 1.0)]
+            choices = [
+                (name, 0.75, CandidateOutcome.BROADER_ONLY),
+                ("D", 0.25, CandidateOutcome.AMBIGUOUS),
+            ] if symbol == "~" else [(name, 1.0, CandidateOutcome.HEADLINE)]
             span = Mention(
                 start=3 * i, end=3 * i + 1, quote=name, stance=stances[symbol],
                 kind=entities[name].kind, context_ids=[],
                 hypotheses=[Hypothesis(name=k, confidence=p, method="name", reason="fixture")
-                            for k, p in choices],
+                            for k, p, _ in choices],
             )
             mentions.append(span)
-            for j, hypothesis in enumerate(span.hypotheses):
-                outcome = CandidateOutcome.HEADLINE
-                if symbol == "~":
-                    outcome = CandidateOutcome.AMBIGUOUS if j else CandidateOutcome.BROADER_ONLY
+            for j, (target, _, outcome) in enumerate(choices):
                 candidates.append(Candidate(
                     mention_id=template.mention_id(n, span), hypothesis_index=j,
-                    target_id=hypothesis.name, outcome=outcome,
+                    target_id=target, outcome=outcome,
                 ))
         extractions.append(Extraction(hn_id=n, status="ok" if text else "unavailable", mentions=mentions))
     capture = Capture.model_validate(template.model_dump() | {"items": items})

@@ -2,6 +2,7 @@ import json
 from decimal import Decimal
 from itertools import product
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -146,31 +147,93 @@ def test_candidate_requires_an_actual_decision(resolution):
     assert choice.outcome is CandidateOutcome.HEADLINE
 
 
-@pytest.mark.parametrize("status, headline, broader", [
-    fields for fields in product(["resolved", "ambiguous", "provisional", "rejected"],
-                                 [False, True], [False, True])
-    if fields not in {outcome.value for outcome in CandidateOutcome}
+# Persisted triples are the compatibility contract, independent of enum values.
+ENCODINGS = {
+    ("resolved", True, True): CandidateOutcome.HEADLINE,
+    ("ambiguous", False, True): CandidateOutcome.BROADER_ONLY,
+    ("ambiguous", False, False): CandidateOutcome.AMBIGUOUS,
+    ("provisional", False, False): CandidateOutcome.PROVISIONAL,
+    ("rejected", False, False): CandidateOutcome.REJECTED,
+}
+
+
+@pytest.mark.parametrize("triple, outcome", ENCODINGS.items())
+def test_candidate_encoding(resolution, triple, outcome):
+    fields = resolution.candidates[0].model_dump(exclude_computed_fields=True)
+    candidate = Candidate(**fields, outcome=outcome)
+    status, headline, broader = triple
+    expected = dict(fields, status=status, headline=headline, broader=broader)
+    data = candidate.model_dump()
+    assert data == expected
+    assert data["headline"] is headline and data["broader"] is broader
+    assert Candidate.model_validate(data) == candidate
+    assert Candidate.model_validate(MappingProxyType(data)) == candidate
+    assert data == expected
+    assert Candidate.model_validate_json(candidate.model_dump_json()) == candidate
+
+    resolution.candidates[0] = candidate
+    nested = resolution.model_dump()
+    assert Resolution.model_validate(nested) == resolution
+    assert nested == resolution.model_dump()
+    assert Resolution.model_validate_json(resolution.model_dump_json()) == resolution
+
+
+@pytest.mark.parametrize("properties", [
+    dict(status=status, headline=headline, broader=broader)
+    for status, headline, broader in product(
+        ["resolved", "ambiguous", "provisional", "rejected"], [False, True], [False, True]
+    )
+    if (status, headline, broader) not in ENCODINGS
 ] + [
-    ("resolved", 1, True), ("ambiguous", False, 0), ("rejected", "false", False),
-    ("unknown", False, False), (None, False, False),
+    dict(status="resolved", headline=1, broader=True),
+    dict(status="ambiguous", headline=False, broader=0),
+    dict(status="rejected", headline="false", broader=False),
+    dict(status="resolved", headline=True, broader="true"),
+    dict(status="unknown", headline=False, broader=False),
+    dict(status=None, headline=False, broader=False),
+    dict(status=["resolved"], headline=True, broader=True),
+    dict(headline=True, broader=True),
+    dict(status="resolved", broader=True),
+    dict(status="resolved", headline=True),
+    dict(status="resolved", headline=True, broader=True, extra=True),
+    dict(status="resolved", headline=True, broader=True, outcome=("resolved", True, True)),
+    dict(outcome=("resolved", True, True)),
+    {},
 ])
-def test_invalid_candidate_encoding(status, headline, broader):
-    data = dict(mention_id="m", hypothesis_index=0, target_id="t",
-                status=status, headline=headline, broader=broader)
+def test_invalid_candidate_encoding(properties):
+    data = dict(mention_id="m", hypothesis_index=0, target_id="t", **properties)
+    for model, value in [(Candidate, data), (Resolution, dict(targets=[], candidates=[data]))]:
+        with pytest.raises(ValidationError):
+            model.model_validate(value)
+        assert data == dict(mention_id="m", hypothesis_index=0, target_id="t", **properties)
+        with pytest.raises(ValidationError):
+            model.model_validate_json(json.dumps(value))
+
+
+def test_reject_typed_decision_with_persisted_fields(resolution):
+    data = resolution.candidates[0].model_dump()
     with pytest.raises(ValidationError):
-        Candidate.model_validate_json(json.dumps(data))
+        Candidate(**data, outcome=CandidateOutcome.HEADLINE)
 
 
-@pytest.mark.parametrize("failure", ["unverified", "competing"])
-def test_eligibility_requires_verified_unique_selection(capture, extractions, resolution, failure):
+def test_broader_selection_requires_verified_evidence(capture, extractions, resolution):
+    mentions = validate_extractions(capture, extractions)
+    choice = resolution.candidates[-2]
+    choice.outcome = CandidateOutcome.BROADER_ONLY
+    resolution.validate_against(mentions)
+    next(t for t in resolution.targets if t.id == choice.target_id).checks.clear()
+    with pytest.raises(ValueError, match="ineligible broader selection"):
+        resolution.validate_against(mentions)
+
+
+def test_broader_selection_cannot_compete_with_headline(capture, extractions, resolution):
+    mentions = validate_extractions(capture, extractions)
     first, second = resolution.candidates[-2:]
     first.outcome = CandidateOutcome.BROADER_ONLY
-    if failure == "unverified":
-        next(t for t in resolution.targets if t.id == first.target_id).checks.clear()
-    else:
-        second.outcome = CandidateOutcome.HEADLINE
-    with pytest.raises(ValueError, match="ineligible or competing"):
-        resolution.validate_against(validate_extractions(capture, extractions))
+    resolution.validate_against(mentions)
+    second.outcome = CandidateOutcome.HEADLINE
+    with pytest.raises(ValueError, match="competing broader selection"):
+        resolution.validate_against(mentions)
 
 
 def test_projection_and_gds_coverage():
