@@ -292,13 +292,6 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.buttons["Open player"].isHittable)
     }
 
-    private func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement) {
-        let tab = app.buttons[title].firstMatch
-        tab.tap()
-        if !destination.waitForExistence(timeout: 3), !tab.isSelected, tab.isHittable { tab.tap() }
-        XCTAssertTrue(destination.waitForExistence(timeout: 10))
-    }
-
     func testTabHistoryAndPlayer() {
         let app = start()
         app.buttons["show.1050462261"].tap()

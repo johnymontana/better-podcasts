@@ -223,11 +223,25 @@ extension XCTestCase {
         capture("\(title) selected · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
     }
 
+    private func navigate(_ control: XCUIElement, in app: XCUIApplication,
+                          confirmedBy reached: (TimeInterval) -> Bool) {
+        tap(control, in: app)
+        guard !reached(3) else { return }
+        if control.isHittable { control.tap() }
+        XCTAssertTrue(reached(10), "Navigation did not complete")
+    }
+
     func openAcquiredFromDiscover(_ app: XCUIApplication) {
-        let show = app.buttons["show.1050462261"]
-        let destination = app.navigationBars["Show"]
-        tap(show, in: app)
-        if !destination.waitForExistence(timeout: 3), show.isHittable { show.tap() }
+        navigate(app.buttons["show.1050462261"], in: app) { timeout in
+            app.navigationBars["Show"].waitForExistence(timeout: timeout)
+        }
+    }
+
+    func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement) {
+        let tab = app.buttons[title].firstMatch
+        navigate(tab, in: app) { timeout in
+            tab.wait(for: \.isSelected, toEqual: true, timeout: timeout)
+        }
         XCTAssertTrue(destination.waitForExistence(timeout: 10))
     }
 
