@@ -2403,9 +2403,13 @@ final class ManualFilterTests: XCTestCase {
         if UIDevice.current.userInterfaceIdiom == .pad {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         } else {
-            picker.swipeDown()
+            // The title itself can start a text drag. Pull the top edge
+            // of the sheet well past the interactive dismissal threshold.
+            let edge = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+            edge.press(forDuration: 0, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
         }
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "Seed show stayed open after dismissal")
         XCTAssertEqual(seed.value as? String, "Acquired")
         XCTAssertEqual(shared.value as? String, "1")
         tap(seed, in: app)
