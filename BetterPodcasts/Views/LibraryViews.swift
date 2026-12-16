@@ -398,7 +398,7 @@ private struct EpisodePicker: View {
     let list: Playlist
     private struct Search: Equatable {
         let query: String
-        let version: DiscussionRepository.Revision?
+        let version: LibraryStore.Revision?
     }
     private var search: Search { Search(query: query, version: app.listingVersion) }
     @State private var loaded: Search?

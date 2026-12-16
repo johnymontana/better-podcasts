@@ -43,8 +43,8 @@ final class AppModel {
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
     // Listings also publish when the discussion is unavailable or still preparing.
-    var listingVersion: DiscussionRepository.Revision? { episodes?.store.discussionPublication.current }
-    var discussionVersion: DiscussionRepository.Revision? { discussion == nil ? nil : listingVersion }
+    var listingVersion: LibraryStore.Revision? { episodes?.store.publication.current }
+    var discussionVersion: LibraryStore.Revision? { discussion == nil ? nil : listingVersion }
     var discussionRevision: String? { discussionVersion?.discussion }
     private(set) var search: SearchRepository?
     private(set) var searchFailed = false
@@ -55,14 +55,14 @@ final class AppModel {
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
-    private(set) var feedRevision: String?
+    var feedRevision: String? { listingVersion?.feed }
     var selectableTopics: [Topic] { episodes?.store.selectableTopics() ?? [] }
     private let feeds: FeedRefresh
 
     let capacity: @Sendable () async -> Int64?
     private let now: @Sendable () -> Date
 
-    init(services: AppServices = .current, playback: Playback? = nil,
+    init(services: AppServices = .current, playback: Playback? = nil, feeds: FeedRefresh? = nil,
          now: @escaping @Sendable () -> Date = { .now },
          capacity: @escaping @Sendable () async -> Int64? = AppServices.freeSpace) {
         self.now = now
@@ -73,9 +73,9 @@ final class AppModel {
         player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
         #if DEBUG
-        feeds = FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
+        self.feeds = feeds ?? FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
         #else
-        feeds = FeedRefresh(client: FeedClient(policy: services.policy))
+        self.feeds = feeds ?? FeedRefresh(client: FeedClient(policy: services.policy))
         #endif
     }
 
@@ -218,7 +218,7 @@ final class AppModel {
 
     func readThread(id: Int, after: DiscussionRepository.ReplyCursor?) async throws -> DiscussionRepository.ThreadPage {
         let page = try await readDiscussion { try await $0.threadPage(id: id, after: after) }
-        // The writer may already have committed while Publication.reload is pending.
+        // The writer may already have committed before the main actor installs the snapshot.
         guard page.revision == discussionVersion else { throw EpisodeRepository.ExpiredCursor() }
         return page
     }
@@ -289,7 +289,7 @@ final class AppModel {
         let repository = DiscussionRepository(store: store)
         // Keep a compatible previous publication available during preparation
         // and after failure. Both retry controls use the same local resources.
-        if store.discussionPublication.revision != nil { discussion = repository }
+        if store.publication.current?.discussion != nil { discussion = repository }
         var seed: DiscussionRepository.Seed?
         do {
             #if DEBUG
@@ -323,7 +323,7 @@ final class AppModel {
         guard let seed, !discussionFailed else { return }
         do {
             if seed.episodeMentions == nil { try await repository.importSeed(seed) }
-            await summaries.reconcile(revision: store.discussionPublication.revision, shows: Set(catalog.map(\.id)))
+            await summaries.reconcile(revision: store.publication.current?.discussion, shows: Set(catalog.map(\.id)))
             discussion = repository
         } catch {
             discussionFailed = true
@@ -336,7 +336,7 @@ final class AppModel {
             if let failedEdit { ids.formUnion(failedEdit.records.keys) }
             return ids
         }
-        let publication = episodes.store.discussionPublication
+        let publication = episodes.store.publication
         while publication.current?.starter == published.id {
             let version = publication.current
             let ids = recordIDs
@@ -593,10 +593,7 @@ final class AppModel {
     func refresh(_ show: Podcast, manual: Bool) async throws -> FeedUpdate {
         guard let episodes else { throw CancellationError() }
         let update = try await feeds.refresh(show, in: episodes, manual: manual)
-        if let revision = update.revision, revision != feedRevision {
-            applyMetadata(update.changed)
-            feedRevision = revision
-        }
+        applyMetadata(update.changed)
         return update
     }
 

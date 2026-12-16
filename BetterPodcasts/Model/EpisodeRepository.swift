@@ -107,11 +107,9 @@ struct EpisodeRepository: Sendable {
     func importBatch(_ seed: Seed, limit: Int) async throws -> Bool {
         guard (1...256).contains(limit) else { throw RelateError.invalidParameter("Use 1 to 256 listings per batch.") }
         guard !seed.requiresReview else { throw CocoaError(.fileReadCorruptFile) }
-        let published = try await store.db.write { tx in
+        return try await store.updatePublication { tx in
             try Self.stage(seed, in: tx, limit: limit)
         }
-        if published { try await store.discussionPublication.reload(from: store.db) }
-        return published
     }
 
     // A joint import stops after the last listing batch. The discussion writer
@@ -260,7 +258,7 @@ struct EpisodeRepository: Sendable {
         get throws { try "(\(ordinary) OR \(reviewed))" }
     }
     // Match LibraryStore.load even for cold entries. Keep this two-valued for purgeRetired.
-    private static let listenerOwned: Statement = """
+    static let listenerOwned: Statement = """
         (coalesce(e.interacted, false) OR coalesce(s.currentID = e.id, false)
             OR EXISTS { MATCH (:Playlist)-[:CONTAINS]->(e) })
         """

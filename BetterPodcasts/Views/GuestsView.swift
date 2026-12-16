@@ -14,7 +14,7 @@ struct GuestResults<Content: View>: View {
 
     private struct Revision: Equatable {
         let followed: Set<String>
-        let listings: DiscussionRepository.Revision?
+        let listings: LibraryStore.Revision?
         let topic: String?
         let retry: Int
     }

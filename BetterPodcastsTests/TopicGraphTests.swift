@@ -236,7 +236,14 @@ final class TopicGraphTests: EpisodeFixtureTests {
         let discussion = try XCTUnwrap(app.discussion)
         XCTAssertEqual(app.discussionRevision, review.revision)
         XCTAssertEqual(app.selectableTopics.map(\.id), ["science"])
+        let delayed = try await discussion.store.db.write { tx in
+            try discussion.store.capturePublication(in: tx)
+        }
         try await discussion.importSeed(withdrawn, starter: starter)
+        // A delivery suspended between commit and the main actor must not
+        // restore either the withdrawn discussion or its last selectable topic.
+        discussion.store.publication.install(delayed)
+        XCTAssertEqual(app.discussionRevision, withdrawn.revision)
         XCTAssertTrue(app.selectableTopics.isEmpty)
         await app.prepareSnapshot()
         XCTAssertEqual(app.discussionRevision, review.revision)

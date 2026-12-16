@@ -79,7 +79,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
             _ = try await app.readThread(id: root, after: XCTUnwrap(first.next))
             XCTFail("A feed change must also invalidate reply continuations")
         } catch is EpisodeRepository.ExpiredCursor {}
-        try await repo.store.discussionPublication.reload(from: repo.store.db)
+        try await repo.store.updatePublication()
         let current = try await app.readThread(id: root, after: nil)
         XCTAssertEqual(current.revision.feed, "committed")
     }
@@ -108,7 +108,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
                 let old = try await reader.store.db.read { tx in
                     // Pause Relate's reader queue after pinning the revision, then
                     // read the entire page while the new publication is already live.
-                    let revision = try DiscussionRepository.Revision(in: tx)
+                    let revision = try LibraryStore.Revision(in: tx)
                     started.continuation.yield()
                     XCTAssertEqual(committed.wait(timeout: .now() + 10), .success)
                     return try DiscussionRepository.threadPage(id: 2, after: nil, limit: 20, revision: revision, in: tx)

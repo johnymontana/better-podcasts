@@ -1,62 +1,9 @@
 import Foundation
-import Observation
 import Relate
 
 struct DiscussionRepository: Sendable {
     let store: LibraryStore
     static let story = 50876124
-
-    // Shared by readers of this library. Invalidate visible and cached
-    // excerpts at publication, before older revisions are purged.
-    @MainActor @Observable
-    final class Publication {
-        private(set) var current: Revision?
-        private(set) var topicIDs: Set<String> = []
-        var revision: String? { current?.discussion }
-        @ObservationIgnored private var generation = 0
-        nonisolated init() {}
-
-        func reload(from db: Database) async throws {
-            generation += 1
-            let request = generation
-            // Once the writer commits, cancellation of its caller must not
-            // suppress invalidation of a withdrawn review.
-            // Discussion-only publication can change the last eligible source
-            // for a topic. Read both from the same snapshot, including on retry.
-            let snapshot = try await Task {
-                try await db.read { tx in
-                    try (Revision(in: tx), LibraryStore.selectableTopicIDs(in: tx))
-                }
-            }.value
-            if request == generation { (current, topicIDs) = snapshot }
-        }
-    }
-
-    struct Revision: Hashable, Sendable {
-        let catalog: String
-        let starter: String?
-        let feed: String?
-        let discussion: String?
-        fileprivate let coupled: Bool
-
-        init(in tx: Transaction) throws {
-            guard let row = try tx.run("""
-                MATCH (s:Player)
-                RETURN s.catalog AS catalog, s.seed AS starter, s.feedRevision AS feed,
-                       s.discussion AS discussion, s.discussionStarter AS expectedStarter,
-                       s.discussionCatalog AS expectedCatalog LIMIT 1
-                """).first else { throw CocoaError(.fileReadCorruptFile) }
-            catalog = try row.get("catalog")
-            starter = try row.get("starter")
-            feed = try row.get("feed")
-            let expectedStarter: String? = try row.get("expectedStarter")
-            let expectedCatalog: String? = try row.get("expectedCatalog")
-            coupled = expectedStarter != nil || expectedCatalog != nil
-            guard !coupled || (expectedStarter != nil && expectedStarter == starter && expectedCatalog == catalog)
-            else { throw CocoaError(.fileReadCorruptFile) }
-            discussion = try row.get("discussion")
-        }
-    }
 
     struct Post: Codable, Identifiable, Sendable {
         enum State: String, Codable { case present, deleted, unavailable }
@@ -233,7 +180,7 @@ struct DiscussionRepository: Sendable {
               !seed.revision.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         try Task.checkCancellation()
         let revision = seed.revision
-        let published = try await store.db.write { tx in
+        return try await store.updatePublication { tx in
             if let review {
                 guard try !tx.run("MATCH (s:Player {catalog: \(review.catalog)}) RETURN 1").isEmpty
                 else { throw CocoaError(.fileReadCorruptFile) }
@@ -327,8 +274,6 @@ struct DiscussionRepository: Sendable {
             }
             return end == total
         }
-        if published { try await store.discussionPublication.reload(from: store.db) }
-        return published
     }
 
     private static func stage(_ batch: ArraySlice<EpisodeMention>, revision: String,
@@ -467,20 +412,20 @@ struct DiscussionRepository: Sendable {
     }
 
     struct MentionCollection: Sendable {
-        let revision: Revision
+        let revision: LibraryStore.Revision
         let items: [MentionedEpisode]
     }
 
     func mentionedEpisodes() async throws -> MentionCollection {
         try await store.db.read { tx in
-            let revision = try Revision(in: tx)
+            let revision = try LibraryStore.Revision(in: tx)
             guard revision.discussion != nil else { throw CocoaError(.fileNoSuchFile) }
             return try MentionCollection(revision: revision, items: Self.associations(in: tx, revision: revision))
         }
     }
 
     // Group all reviewed edges before sorting. A later confirmed source can move an earlier possible hit.
-    private static func associations(in tx: Transaction, revision: Revision, post: Int? = nil,
+    private static func associations(in tx: Transaction, revision: LibraryStore.Revision, post: Int? = nil,
                                      show: String? = nil, episodeID: String? = nil) throws -> [MentionedEpisode] {
         let link: Statement = revision.coupled ? "m:EPISODE_MENTION" : "m:REFERS_TO {verified: true}"
         let active: Statement = try """
@@ -533,7 +478,7 @@ struct DiscussionRepository: Sendable {
 
     func sources(show: Podcast, episodeID: String? = nil) async throws -> [Source] {
         try await store.db.read { tx in
-            let revision = try Revision(in: tx)
+            let revision = try LibraryStore.Revision(in: tx)
             if let episodeID, let match = try Self.associations(in: tx, revision: revision,
                                                                show: show.id, episodeID: episodeID).first {
                 return match.sources
@@ -564,11 +509,11 @@ struct DiscussionRepository: Sendable {
 
     func thread(id: Int) async throws -> Thread? {
         try await store.db.read { tx in
-            try Self.thread(id: id, revision: Revision(in: tx), in: tx)
+            try Self.thread(id: id, revision: LibraryStore.Revision(in: tx), in: tx)
         }
     }
 
-    private static func thread(id: Int, revision: Revision, in tx: Transaction) throws -> Thread? {
+    private static func thread(id: Int, revision: LibraryStore.Revision, in tx: Transaction) throws -> Thread? {
         guard let row = try tx.run("""
             MATCH (s:Player), (n:Post {id: \(id)}) WHERE n.revision = s.discussion RETURN n LIMIT 1
             """).first else { return nil }
@@ -588,13 +533,13 @@ struct DiscussionRepository: Sendable {
     }
 
     struct ReplyCursor: Equatable, Sendable {
-        fileprivate let revision: Revision
+        fileprivate let revision: LibraryStore.Revision
         fileprivate let parent: Int
         fileprivate let ordinal: Int
     }
 
     struct ThreadPage: Sendable {
-        let revision: Revision
+        let revision: LibraryStore.Revision
         let thread: Thread?
         let replies: [Post]
         let next: ReplyCursor?
@@ -602,12 +547,12 @@ struct DiscussionRepository: Sendable {
 
     func threadPage(id: Int, after: ReplyCursor? = nil, limit: Int = 20) async throws -> ThreadPage {
         try await store.db.read { tx in
-            try Self.threadPage(id: id, after: after, limit: limit, revision: Revision(in: tx), in: tx)
+            try Self.threadPage(id: id, after: after, limit: limit, revision: LibraryStore.Revision(in: tx), in: tx)
         }
     }
 
     static func threadPage(id: Int, after: ReplyCursor?, limit: Int,
-                           revision: Revision, in tx: Transaction) throws -> ThreadPage {
+                           revision: LibraryStore.Revision, in tx: Transaction) throws -> ThreadPage {
         if let after, after.parent != id || after.revision != revision {
             throw EpisodeRepository.ExpiredCursor()
         }

@@ -16,7 +16,7 @@ struct ShowView: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     @State private var listings: [Episode] = []
-    @State private var loaded: DiscussionRepository.Revision?
+    @State private var loaded: LibraryStore.Revision?
     @State private var readFailed = false
     @State private var query = ""
     @State private var oldestFirst = false
