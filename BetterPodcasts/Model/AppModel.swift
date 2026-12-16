@@ -204,6 +204,12 @@ final class AppModel {
         return try await readListings { _ in try await read(discussion) }
     }
 
+    func readSources(show: Podcast, episodeID: String? = nil) async throws -> DiscussionRepository.SourcePage {
+        let page = try await readDiscussion { try await $0.sources(show: show, episodeID: episodeID) }
+        guard page.revision == discussionVersion else { throw EpisodeRepository.ExpiredCursor() }
+        return page
+    }
+
     func readThread(id: Int, after: DiscussionRepository.ReplyCursor?) async throws -> DiscussionRepository.ThreadPage {
         let page = try await readDiscussion { try await $0.threadPage(id: id, after: after) }
         // The writer may already have committed before the main actor installs the snapshot.

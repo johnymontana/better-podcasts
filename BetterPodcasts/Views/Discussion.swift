@@ -150,16 +150,15 @@ struct DiscussionSource: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
     var episodeID: String?
-    @State private var sources: [DiscussionRepository.Source] = []
-    @State private var version: LibraryStore.Revision?
+    @State private var page: DiscussionRepository.SourcePage?
     @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             DiscussionPreparation()
             if app.discussionRevision != nil {
-                if version == app.discussionVersion, !sources.isEmpty {
-                    SourceLinks(sources: sources, episode: episodeID != nil)
+                if let page, page.revision == app.discussionVersion {
+                    SourceLinks(sources: page.items, episode: episodeID != nil)
                 } else if failed {
                     Button("Discussion unavailable. Try again") { Task { await load() } }
                 } else {
@@ -174,8 +173,7 @@ struct DiscussionSource: View {
         guard app.discussionRevision != nil else { return }
         failed = false
         do {
-            sources = try await app.readDiscussion { try await $0.sources(show: show, episodeID: episodeID) }
-            version = app.discussionVersion
+            page = try await app.readSources(show: show, episodeID: episodeID)
         } catch {
             if !Task.isCancelled && !(error is CancellationError) { failed = true }
         }

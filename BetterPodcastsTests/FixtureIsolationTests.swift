@@ -223,6 +223,10 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
             XCTAssertTrue(app.discussionFailed)
             XCTAssertEqual(app.snapshot?.id, starter?.revision)
             XCTAssertEqual(app.discussionRevision, previous.revision)
+            let atlas = try XCTUnwrap(app.shows[trip.showID])
+            let before = try await app.readSources(show: atlas, episodeID: trip.id)
+            XCTAssertEqual(before.revision.discussion, previous.revision)
+            XCTAssertEqual(before.items.map(\.id), [2, 3])
             let prior = try await app.readDiscussion { try await $0.thread(id: 3) }
             XCTAssertTrue(try XCTUnwrap(prior).episodes.contains(trip))
 
@@ -230,6 +234,10 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
             XCTAssertNil(app.snapshotError)
             XCTAssertFalse(app.discussionFailed)
             XCTAssertEqual(app.discussionRevision, current.revision)
+            let after = try await app.readSources(show: atlas, episodeID: trip.id)
+            XCTAssertEqual(after.revision.discussion, current.revision)
+            XCTAssertEqual(after.items.map(\.id), [2])
+            XCTAssertEqual(after.items.first?.certainty, .confirmed)
             let reply = try await app.readDiscussion { try await $0.thread(id: 3) }
             XCTAssertFalse(try XCTUnwrap(reply).episodes.contains(trip))
             await app.checkpoint()
