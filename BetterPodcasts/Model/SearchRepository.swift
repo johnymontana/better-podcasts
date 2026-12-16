@@ -286,9 +286,10 @@ extension SearchRepository {
             }
             try Task.checkCancellation()
             guard query.localOnly else { return hits }
-            let missing = await MainActor.run {
-                hits.map(episode).filter { downloads.verifiedMedia(for: $0) == nil }.map(\.id)
-            }
+            let ids = hits.map { episode($0).id }
+            let ready = await downloads.readyAudio(for: ids)
+            let verified = try await downloads.verifiedIDs(in: ready)
+            let missing = Set(ids).subtracting(verified)
             if missing.isEmpty { return hits }
             stale.formUnion(missing)
         }

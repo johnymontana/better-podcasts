@@ -92,9 +92,7 @@ extension AppModel {
         filters.maxMinutes = nil
         let hits = try await search.ranked(filters, library: request.library, downloads: downloads,
                                            limit: request.files.count)
-        let media = hits.compactMap { hit in
-            downloads.verifiedMedia(for: hit.episode).map { (episode: hit.episode, url: $0.url) }
-        }
+        let media = try await downloads.verifiedMedia(for: hits.map(\.episode))
         let durations = try await AudioFiles.durations(of: media.map(\.url))
         try Task.checkCancellation()
         let candidates = zip(media, durations).map { MixBuilder.Candidate(episode: $0.episode, duration: $1) }

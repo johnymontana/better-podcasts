@@ -145,7 +145,8 @@ final class CitationJourneyTests: XCTestCase {
     private func search(_ phrase: String, download: Bool) -> XCUIApplication {
         let app = openDiscover(feed: "transcripts", model: "extract")
         openSignalEpisode(app)
-        saveSignalAndRelaunchOffline(app, download: download, forbidRequests: true, largeText: !download)
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        saveSignalAndRelaunchOffline(app, download: download, largeText: !download)
         app.buttons["Search"].firstMatch.tap()
         tapSwitch(app.switches["On-device answers"].firstMatch)
         let field = app.textFields["Shows, episodes, comments"]

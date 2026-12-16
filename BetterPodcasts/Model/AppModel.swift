@@ -17,6 +17,7 @@ final class AppModel {
     private(set) var catalog: [Podcast] = []
     private(set) var featuredCatalog: [Podcast] = []
     private(set) var shows: [String: Podcast] = [:]
+    private(set) var finishedByShow: [String: Set<String>] = [:]
     var library = Library() {
         didSet {
             if library.queue.episodeIDs.isEmpty != oldValue.queue.episodeIDs.isEmpty {
@@ -172,13 +173,31 @@ final class AppModel {
         }
     }
 
+    // Rebuild on install or rollback. Normal progress and play-state edits
+    // touch just the affected show, regardless of library size.
+    private func replaceLibrary(_ state: Library) {
+        var finished: [String: Set<String>] = [:]
+        for record in state.records.values where record.finished {
+            finished[record.episode.showID, default: []].insert(record.episode.id)
+        }
+        finishedByShow = finished
+        library = state
+    }
+
+    private func setFinished(_ finished: Bool, for episode: Episode) {
+        guard let record = library.records[episode.id], record.finished != finished else { return }
+        library.records[episode.id]?.finished = finished
+        if finished { finishedByShow[episode.showID, default: []].insert(episode.id) }
+        else { finishedByShow[episode.showID]?.remove(episode.id) }
+    }
+
     func install(_ state: Library, catalog: [Podcast], store: LibraryStore) {
         self.catalog = catalog
         featuredCatalog = catalog.featured
         shows = Dictionary(uniqueKeysWithValues: (catalog + state.retainedShows).map { ($0.id, $0) })
         episodes = EpisodeRepository(store: store)
         saved = state
-        library = state
+        replaceLibrary(state)
         self.store = store
     }
 
@@ -231,9 +250,25 @@ final class AppModel {
 
     // One coordinator per presented search. A suggestion list can itself open
     // another list or coexist with a different request on the Search tab.
-    @MainActor final class RankedSearch {
+    @MainActor @Observable final class RankedSearch {
         typealias Hits = [SearchRepository.EpisodeHit]
-        private var request: Task<Hits, Error>?
+        @ObservationIgnored private var request: Task<Hits, Error>?
+
+        private struct AudioCheck {
+            let input: [String: VerifiedAudio]
+            let verified: Set<String>
+        }
+        private var audio = AudioCheck(input: [:], verified: [])
+
+        func availability(for ready: [String: VerifiedAudio]) -> (local: Set<String>, checking: Bool) {
+            let local = audio.verified.filter { audio.input[$0] == ready[$0] }
+            return (local, ready != audio.input)
+        }
+
+        func checkAudio(_ ready: [String: VerifiedAudio], using downloads: Downloads) async {
+            guard let ids = try? await downloads.verifiedIDs(in: ready), !Task.isCancelled else { return }
+            audio = AudioCheck(input: ready, verified: ids)
+        }
 
         func run(_ query: SearchRepository.Query,
                  fetch: @escaping @MainActor (SearchRepository.Query) async throws -> Hits) async throws -> Hits {
@@ -313,7 +348,7 @@ final class AppModel {
                 }
             } catch {
                 failedEdit = library
-                library = saved
+                replaceLibrary(saved)
             }
         }
     }
@@ -332,7 +367,7 @@ final class AppModel {
                 }
                 pending.records[id] = record
             }
-            library = pending
+            replaceLibrary(pending)
         }
         scheduleSave()
     }
@@ -394,7 +429,7 @@ final class AppModel {
         }
         player.onFinished = { [weak self] episode in
             guard let self, library.currentID == episode.id, pendingStart == nil else { return }
-            library.records[episode.id]?.finished = true
+            setFinished(true, for: episode)
             library.records[episode.id]?.position = 0
             library.currentID = nil
             playNext()
@@ -407,7 +442,7 @@ final class AppModel {
         library.records[episode.id]?.position = position
         library.records[episode.id]?.duration = duration
         library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970
-        library.records[episode.id]?.finished = false
+        setFinished(false, for: episode)
         library.currentID = episode.id
     }
 
@@ -674,7 +709,7 @@ final class AppModel {
             library.currentID = nil
         }
         library.remember(episode)
-        library.records[episode.id]?.finished = !played
+        setFinished(!played, for: episode)
         library.records[episode.id]?.position = 0
         if !played { library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970 }
     }

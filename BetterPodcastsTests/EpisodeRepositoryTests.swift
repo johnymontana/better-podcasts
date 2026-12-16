@@ -61,6 +61,12 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         XCTAssertNil(final.next)
         let changed = app.showLookup(show, title: "day", oldestFirst: false, unplayed: true, localOnly: false)
         XCTAssertNil(listing.result(for: changed))
+        app.markPlayed(items[40])
+        XCTAssertEqual(lookup().finished, [items[40].id])
+        XCTAssertNil(listing.result(for: lookup()))
+        app.markPlayed(items[40])
+        XCTAssertEqual(lookup(), initial)
+        await app.checkpoint()
     }
 
     func testShowFiltersAndBothDirectionsCoverThreeStablePages() async throws {

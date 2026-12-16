@@ -57,6 +57,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private let services: AppServices
     private let files: AudioFiles
     private(set) var manifest: [String: DownloadManifest] = [:]
+    private var readyByShow: [String: [String: VerifiedAudio]] = [:]
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var records: [String: ListeningRecord] = [:]
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
@@ -111,6 +112,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         self.store = store
         records = library.records
         manifest = try await store.downloadManifest()
+        readyByShow = [:]
+        for (id, item) in manifest where item.state == .ready {
+            if let episode = records[id]?.episode { indexAudio(item, for: episode) }
+        }
         // Install the barrier before attaching the delegate. No callbacks can overtake restore.
         let restoring = Task {
             try await reconcile(tasks: tasks())
@@ -155,8 +160,12 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    private func indexAudio(_ item: DownloadManifest, for episode: Episode) {
+        readyByShow[episode.showID, default: [:]][episode.id] = item.state == .ready ? item.audio : nil
+    }
+
     func readyAudio(for showID: String) -> [String: VerifiedAudio] {
-        readyAudio(for: manifest.keys.filter { records[$0]?.episode.showID == showID })
+        readyByShow[showID, default: [:]]
     }
 
     func readyAudio(for ids: some Sequence<String>) -> [String: VerifiedAudio] {
@@ -172,7 +181,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             guard let episode = records[id]?.episode, let item = manifest[id], item.audio == audio else { continue }
             recheck(episode, item: item, url: files.final(episode, ext: audio.ext))
         }
-        return ids
+        return ids.filter { manifest[$0]?.state == .ready && manifest[$0]?.audio == snapshot[$0] }
+    }
+
+    func verifiedMedia(for episodes: [Episode]) async throws -> [(episode: Episode, url: URL)] {
+        let ready = readyAudio(for: episodes.map(\.id))
+        let verified = try await verifiedIDs(in: ready)
+        return episodes.compactMap { episode in
+            guard verified.contains(episode.id), let audio = ready[episode.id] else { return nil }
+            return (episode, files.final(episode, ext: audio.ext))
+        }
     }
 
     private func recheck(_ episode: Episode, item: DownloadManifest, url: URL) {
@@ -210,6 +228,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if manifest[episode.id] == item, !flagChanged { return }
         try await store.saveDownload(item, for: episode)
         manifest[episode.id] = item
+        indexAudio(item, for: episode)
         records[episode.id, default: ListeningRecord(episode: episode)].downloaded = ready
         if flagChanged { onChange?(episode, ready) }
     }

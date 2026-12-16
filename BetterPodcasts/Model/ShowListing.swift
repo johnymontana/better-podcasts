@@ -27,7 +27,7 @@ final class ShowListing {
     }
 
     private enum Phase: Equatable {
-        case idle, loading(UUID), appending(UUID), failed
+        case idle, reading(UUID), failed
     }
 
     private var phase = Phase.idle
@@ -55,7 +55,7 @@ final class ShowListing {
 
     private func read(_ input: Lookup, in app: AppModel, previous: Page?) async {
         guard let repository = app.episodes, !Task.isCancelled else { return }
-        let request: Phase = previous == nil ? .loading(UUID()) : .appending(UUID())
+        let request = Phase.reading(UUID())
         phase = request
         defer { if phase == request { phase = .idle } }
         do {
@@ -76,9 +76,7 @@ final class ShowListing {
 extension AppModel {
     func showLookup(_ showID: String, title: String, oldestFirst: Bool,
                     unplayed: Bool, localOnly: Bool) -> ShowListing.Lookup {
-        let finished = unplayed ? Set(library.records.values.compactMap { record in
-            record.episode.showID == showID && record.finished ? record.episode.id : nil
-        }) : nil
+        let finished = unplayed ? finishedByShow[showID, default: []] : nil
         return .init(showID: showID, title: title, oldestFirst: oldestFirst, finished: finished,
                      audio: localOnly ? downloads.readyAudio(for: showID) : nil,
                      snapshot: snapshot?.id, feed: feedRevision)

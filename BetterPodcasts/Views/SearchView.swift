@@ -310,9 +310,6 @@ private struct SearchResults: View {
     @State private var loading = true
     @State private var failed = false
 
-    @State private var checked: [String: VerifiedAudio] = [:]
-    @State private var localIDs: Set<String> = []
-
     private var wholeLibrary: some View {
         NavigationLink(value: LibrarySearchRoute(phrase: term)) {
             Label("Search whole library", systemImage: "magnifyingglass")
@@ -342,8 +339,7 @@ private struct SearchResults: View {
     var body: some View {
         let matches = shows
         let ready = app.downloads.readyAudio(for: page.episodes.map(\.id) + passages.map(\.episode.id))
-        let checking = ready != checked
-        let local = checking ? localIDs.filter { ready[$0] == checked[$0] } : localIDs
+        let (local, checking) = ranking.availability(for: ready)
         let rows = VisibleSearchRows(episodes: page.episodes, passages: passages, localOnly: query.localOnly, localIDs: local)
         let noRelatedPassages = query.seedEpisodeID != nil && !term.isEmpty && rows.passages.isEmpty
             && !loading && !checking && !failed && app.search != nil
@@ -432,9 +428,7 @@ private struct SearchResults: View {
         }
         .task(id: phase == .active ? ready : nil) {
             guard phase == .active else { return }
-            guard let ids = try? await app.downloads.verifiedIDs(in: ready), !Task.isCancelled else { return }
-            localIDs = ids
-            checked = ready
+            await ranking.checkAudio(ready, using: app.downloads)
         }
         .onChange(of: phase) {
             if phase == .active && (query.localOnly || question != nil) {

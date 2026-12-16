@@ -274,8 +274,7 @@ extension XCTestCase {
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
     }
 
-    func saveSignalAndRelaunchOffline(_ app: XCUIApplication, download: Bool = true,
-                                      forbidRequests: Bool = false, largeText: Bool) {
+    func saveSignalAndRelaunchOffline(_ app: XCUIApplication, download: Bool = true, largeText: Bool) {
         if download {
             tap(app.buttons["Download episode"], in: app)
             XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
@@ -285,7 +284,6 @@ extension XCTestCase {
         app.buttons["Offline"].firstMatch.tap()
         toggleOfflineMode(app, on: true)
         app.terminate()
-        if forbidRequests { app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1" }
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
         if largeText {
