@@ -129,7 +129,10 @@ final class MixJourneyTests: XCTestCase {
         // At accessibility sizes the inline actions are below the preview.
         if !undo.isHittable { app.buttons["Replace Up Next"].swipeDown() }
         tap(undo, in: app)
-        XCTAssertTrue(exclude.waitForExistence(timeout: 6))
+        // The restored row can be offscreen in the lazy list. Check all three clips by duration.
+        checkMixDuration(app, minutes: 90)
+        XCTAssertEqual(app.progressIndicators["Listening time"].firstMatch.value as? String, "1:30 of 90 minutes")
+        XCTAssertFalse(undo.exists)
         app.navigationBars.buttons["Cancel"].tap()
         app.terminate()
         app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"

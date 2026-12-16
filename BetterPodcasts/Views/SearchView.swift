@@ -41,9 +41,9 @@ struct SearchView: View {
 
     private var term: String { query.term.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var questionShow: Podcast? {
-        guard seed == nil, term.hasSuffix("?") else { return nil }
-        return app.catalog.first { LocalAnswers.isRecommendationQuestion(term, for: $0) }
+    private var answerQuestion: AnswerQuestion? {
+        guard seed == nil, !term.isEmpty, term.hasSuffix("?") || app.answers.enabled else { return nil }
+        return AnswerQuestion(term, catalog: app.catalog)
     }
 
     var body: some View {
@@ -113,23 +113,23 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Try a search").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                 if let show = app.featuredCatalog.first {
-                    suggestion(LocalAnswers.question(for: show), icon: "bubble.left.and.bubble.right")
+                    suggestion(AnswerQuestion.recommendation(show).text, icon: "bubble.left.and.bubble.right")
                     Divider()
                 }
                 suggestion("Build a 90-minute mix", icon: "timer")
             }
         }
-        let show = questionShow
-        if !episodeOnly, show == nil, app.library.following.count > 1 {
+        let question = answerQuestion
+        if !episodeOnly, question?.show == nil, app.library.following.count > 1 {
             GuestResults(topicID: query.topicIDs.first) { directory in
                 let guests = directory?.guests.filter { $0.matches(term) } ?? []
                 ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
                     GuestLink(guest: guest, spotlight: term.isEmpty, topicID: query.topicIDs.first)
                 }
-                results(hasGuests: !guests.isEmpty)
+                results(question: question, hasGuests: !guests.isEmpty)
             }
         } else {
-            results(show: show)
+            results(question: question)
         }
     }
 
@@ -138,13 +138,13 @@ struct SearchView: View {
             || query.topicIDs.count > 1 || (term.isEmpty && !query.topicIDs.isEmpty)
     }
 
-    private func results(show: Podcast? = nil, hasGuests: Bool = false) -> some View {
-        let asking = seed == nil && !term.isEmpty && (term.hasSuffix("?") || app.answers.enabled)
+    private func results(question: AnswerQuestion?, hasGuests: Bool = false) -> some View {
+        let asking = question != nil
         let prefix = "Where do they discuss "
         let location = asking && term.hasSuffix("?") && term.lowercased().hasPrefix(prefix.lowercased())
         let phrase = location ? String(term.dropFirst(prefix.count).dropLast()) : term
-        return SearchResults(query: $query, ranking: ranking, term: show?.title ?? phrase, question: asking ? term : nil,
-                             showQuestionID: show?.id, episodeOnly: episodeOnly, hasGuests: hasGuests)
+        return SearchResults(query: $query, ranking: ranking, term: question?.show?.title ?? phrase,
+                             question: question, episodeOnly: episodeOnly, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(asking).id(app.snapshot?.id).id(app.feedRevision)
             .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
@@ -296,8 +296,7 @@ private struct SearchResults: View {
     @Binding var query: SearchRepository.Query
     let ranking: AppModel.RankedSearch
     let term: String
-    let question: String?
-    let showQuestionID: String?
+    let question: AnswerQuestion?
     private var topicID: String? { query.topicIDs.first }
     let episodeOnly: Bool
     let hasGuests: Bool
@@ -353,7 +352,7 @@ private struct SearchResults: View {
                     ShowLink(show: show)
                     if show.title.localizedStandardCompare(term) == .orderedSame,
                        !sources.contains(where: { $0.post?.id == show.commentID }) {
-                        DiscussionSource(show: show, explainMissingText: show.id == showQuestionID
+                        DiscussionSource(show: show, explainMissingText: show.id == question?.show?.id
                                          && !loading && !failed && sources.isEmpty)
                     }
                 }
@@ -477,9 +476,9 @@ private struct SearchResults: View {
                     page.next = result.next
                 }
             }
-            if question != nil {
-                let evidence = await app.answerSources(page: page, passages: passages, term: term,
-                                                       recommendationFor: showQuestionID)
+            if let question {
+                let evidence = try await app.answerSources(page: page, passages: passages, term: term,
+                                                           recommendationFor: question.show)
                 try Task.checkCancellation()
                 sources = evidence
             }

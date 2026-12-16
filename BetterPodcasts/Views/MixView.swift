@@ -14,10 +14,23 @@ struct MixView: View {
     @State private var pending: MixPreview?
     @State private var saving = false
     @State private var replacing = false
-    @State private var showingIssue = false
-    @State private var protectedTitle: String?
+    @State private var issue: Issue?
     @State private var failed = false
     @State private var refresh = 0
+
+    private struct Issue {
+        let title: String
+        let message: String
+
+        static let changed = Issue(title: "Review your mix again",
+                                   message: "The queue, listening state or available audio changed. Nothing was saved.")
+
+        static func protectedDownload(_ episode: String) -> Issue {
+            Issue(title: "Up Next unchanged", message: """
+                Only Up Next keeps “\(episode)” downloaded. Add it to a playlist and make that playlist available in Offline before replacing Up Next. You can also save this mix as a playlist.
+                """)
+        }
+    }
 
     private var inlineActions: Bool { typeSize.isAccessibilitySize || height == .compact }
     private var currentRequest: MixPreview.Request {
@@ -73,14 +86,12 @@ struct MixView: View {
             } message: {
                 Text("This changes the queue without starting playback. If an episode would lose its only download, Up Next will stay unchanged.")
             }
-            .alert(protectedTitle == nil ? "Review your mix again" : "Up Next unchanged", isPresented: $showingIssue) {
+            .alert(issue?.title ?? "", isPresented: Binding(
+                get: { issue != nil }, set: { if !$0 { issue = nil } }
+            ), presenting: issue) { _ in
                 Button("OK") {}
-            } message: {
-                if let protectedTitle {
-                    Text("Only Up Next keeps “\(protectedTitle)” downloaded. Add it to a playlist and make that playlist available in Offline before replacing Up Next. You can also save this mix as a playlist.")
-                } else {
-                    Text("The queue, listening state or available audio changed. Nothing was saved.")
-                }
+            } message: { issue in
+                Text(issue.message)
             }
         }
         .foregroundStyle(Color.ink).tint(Color.lagoon)
@@ -238,13 +249,11 @@ struct MixView: View {
         case .saved:
             dismiss()
         case .wouldRemoveDownload(let title):
-            protectedTitle = title
-            showingIssue = true
+            issue = .protectedDownload(title)
         case .changed:
-            protectedTitle = nil
             preview = nil
             refresh += 1
-            showingIssue = true
+            issue = .changed
         }
     }
 }

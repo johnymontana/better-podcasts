@@ -75,7 +75,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
         XCTAssertTrue(durable == before)
         XCTAssertNotNil(app.downloads.verifiedMedia(for: signal))
 
-        let why = LocalAnswers.question(for: acquired)
+        let why = AnswerQuestion.recommendation(acquired).text
         let discussion = Query(term: acquired.title)
         let posts: Set<String> = ["post.50876509", "post.50877348", "post.50876597", "post.14"]
         let location = "Where do they discuss high harbor tone?"
@@ -104,7 +104,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
         ]
         let cache = SummaryCache(services: services)
         for trial in cases {
-            try await check(trial, in: app, search: search, show: acquired, signal: signal, cache: cache)
+            try await check(trial, in: app, search: search, signal: signal, cache: cache)
             let id = trial.id
             XCTAssertTrue(app.library == before && app.downloads.manifest == manifest, id)
             XCTAssertTrue(app.player.episode == nil && app.missingDownload == nil, id)
@@ -121,7 +121,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
         XCTAssertEqual(spy.dispatched, requests)
     }
 
-    private func check(_ trial: Trial, in app: AppModel, search: SearchRepository, show: Podcast,
+    private func check(_ trial: Trial, in app: AppModel, search: SearchRepository,
                        signal: Episode, cache: SummaryCache) async throws {
         let (id, question, query, allowed, selected, script, fallback) = trial
         let answers = app.answers
@@ -136,7 +136,8 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
             page = try await search.search(query.term)
         }
         let hits = try await search.passages(query, library: app.library, downloads: app.downloads)
-        let sources = await app.answerSources(page: page, passages: hits, term: query.term)
+        let prompt = AnswerQuestion(question, catalog: app.catalog)
+        let sources = try await app.answerSources(page: page, passages: hits, term: query.term, recommendationFor: prompt.show)
         XCTAssertEqual(Set(sources.map(\.id)), allowed, id)
         for source in sources {
             let current = await app.isCurrent(source, query: query)
@@ -177,7 +178,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
             }
             return claim
         }
-        answers.ask(question, sources: sources, summaryFor: query.term == show.title ? show : nil) {
+        answers.ask(prompt, sources: sources, cacheSummary: query == .init(term: query.term)) {
             await app.isCurrent($0, query: query)
         }
         if script == .off || script == .clear {

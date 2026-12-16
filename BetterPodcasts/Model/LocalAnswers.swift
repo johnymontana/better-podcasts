@@ -1,6 +1,34 @@
 import Foundation
 import Observation
 
+/// Resolve a show once, before collecting evidence or deciding whether to cache an answer.
+enum AnswerQuestion {
+    case search(String)
+    case recommendation(Podcast)
+
+    init(_ text: String, catalog: [Podcast]) {
+        if text.hasSuffix("?"), let match = catalog.first(where: {
+            Self.recommendation($0).text.localizedCaseInsensitiveCompare(text) == .orderedSame
+        }) {
+            self = .recommendation(match)
+        } else {
+            self = .search(text)
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .search(let text): text
+        case .recommendation(let show): "Why do people like \(show.title)?"
+        }
+    }
+
+    var show: Podcast? {
+        if case .recommendation(let show) = self { return show }
+        return nil
+    }
+}
+
 @MainActor @Observable
 final class LocalAnswers {
     enum State: Equatable {
@@ -59,25 +87,18 @@ final class LocalAnswers {
         return await summaries?.clear() ?? true
     }
 
-    static func question(for show: Podcast) -> String { "Why do people like \(show.title)?" }
-
-    static func isRecommendationQuestion(_ text: String, for show: Podcast) -> Bool {
-        question(for: show).localizedCaseInsensitiveCompare(text) == .orderedSame
-    }
-
-    func ask(_ question: String, sources: [AnswerSource], summaryFor show: Podcast? = nil,
+    func ask(_ question: AnswerQuestion, sources: [AnswerSource], cacheSummary: Bool = false,
              current: @escaping @MainActor (AnswerSource) async -> Bool) {
-        let recommendation = show.flatMap { Self.isRecommendationQuestion(question, for: $0) ? $0 : nil }
-        let eligible = recommendation.map { target in sources.filter { $0.post?.show == target.id } } ?? sources
-        guard SearchIntent.fits(question), !question.isEmpty, !eligible.isEmpty else { cancel(); return }
+        let eligible = question.show.map { target in sources.filter { $0.post?.show == target.id } } ?? sources
+        guard SearchIntent.fits(question.text), !question.text.isEmpty, !eligible.isEmpty else { cancel(); return }
         perform { [summaries] model in
             let snapshot = eligible.prefix(8).filter { !$0.text.isEmpty && $0.text.utf8.count <= 256 }
             guard !snapshot.isEmpty else { return .noMatch }
-            if let recommendation, let summaries {
+            if cacheSummary, let recommendation = question.show, let summaries {
                 return try await Self.selectPost(for: recommendation, from: snapshot, using: model,
                                                  summaries: summaries, current: current)
             }
-            guard let index = try await Self.select(question, from: snapshot, using: model),
+            guard let index = try await Self.select(question.text, from: snapshot, using: model),
                   await current(snapshot[index]) else { return .noMatch }
             return .excerpt(snapshot[index])
         }
@@ -91,7 +112,7 @@ final class LocalAnswers {
         try Task.checkCancellation()
         let index: Int?
         if let cached { index = cached }
-        else { index = try await Self.select(Self.question(for: show), from: posts, using: model) }
+        else { index = try await Self.select(AnswerQuestion.recommendation(show).text, from: posts, using: model) }
         guard let index else { return .noMatch }
         for source in posts {
             try Task.checkCancellation()

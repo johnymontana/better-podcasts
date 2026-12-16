@@ -48,14 +48,14 @@ struct AnswerPreference: View {
 
 struct AnswerPrompt: View {
     @Environment(AppModel.self) private var app
-    let question: String
+    let question: AnswerQuestion
     let query: SearchRepository.Query
     @Binding var sources: [AnswerSource]
 
     var body: some View {
         let answers = app.answers
         if answers.readiness == .ready {
-            if !SearchIntent.fits(question) {
+            if !SearchIntent.fits(question.text) {
                 Text("Shorten the question to ask on this device.")
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -64,9 +64,8 @@ struct AnswerPrompt: View {
                             answers.cancel()
                             AccessibilityNotification.Announcement("Answer canceled.").post()
                         } else {
-                            let show = sources.first?.post.flatMap { app.shows[$0.show] }
                             let unfiltered = query == .init(term: query.term)
-                            answers.ask(question, sources: sources, summaryFor: unfiltered ? show : nil) { source in
+                            answers.ask(question, sources: sources, cacheSummary: unfiltered) { source in
                                 let valid = await app.isCurrent(source, query: query)
                                 if !valid && !Task.isCancelled { sources.removeAll { $0 == source } }
                                 return valid

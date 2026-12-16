@@ -10,7 +10,7 @@ final class GroundedAnswerTests: XCTestCase {
     private func ask(_ app: AppModel, _ sources: [AnswerSource], query: SearchRepository.Query = .init(),
                      expecting result: LocalAnswers.State) async throws {
         app.answers.setEnabled(true)
-        app.answers.ask("Which excerpt fits?", sources: sources) { await app.isCurrent($0, query: query) }
+        app.answers.ask(.search("Which excerpt fits?"), sources: sources) { await app.isCurrent($0, query: query) }
         try await waitUntil { app.answers.state != .working }
         XCTAssertEqual(app.answers.state, result)
     }
@@ -37,9 +37,9 @@ final class GroundedAnswerTests: XCTestCase {
             for readiness in [nil, ModelReadiness.modelNotReady, .ready] {
                 probe.current = readiness ?? .ready
                 app.answers.setEnabled(readiness != nil)
-                let excerpts = await app.answerSources(page: page, passages: [], term: show.title)
+                let excerpts = try await app.answerSources(page: page, passages: [], term: show.title)
                 XCTAssertTrue(excerpts.isEmpty)
-                app.answers.ask(LocalAnswers.question(for: show), sources: excerpts, summaryFor: show) { _ in true }
+                app.answers.ask(.recommendation(show), sources: excerpts, cacheSummary: true) { _ in true }
                 XCTAssertEqual(app.answers.state, .idle)
                 XCTAssertEqual(probe.calls, 0)
             }
@@ -62,7 +62,7 @@ final class GroundedAnswerTests: XCTestCase {
         try await repo.importSeed(seed)
         let reply = try await repo.source(show: show)
         XCTAssertFalse(reply.positionsOnly)
-        let excerpts = await app.answerSources(page: page, passages: [], term: show.title)
+        let excerpts = try await app.answerSources(page: page, passages: [], term: show.title)
         XCTAssertEqual(excerpts.map(\.text), ["An eligible reply."])
     }
 
@@ -81,38 +81,70 @@ final class GroundedAnswerTests: XCTestCase {
         let page = try await search.search(show.title)
         let query = SearchRepository.Query(term: show.title)
         let passages = try await search.passages(query, library: app.library, downloads: app.downloads)
-        let ordinary = await app.answerSources(page: page, passages: passages, term: show.title)
+        let ordinary = try await app.answerSources(page: page, passages: passages, term: show.title)
         XCTAssertTrue(ordinary.contains { $0.text == episode.summary })
         XCTAssertTrue(ordinary.contains { $0.text.contains("Acquired is on the ferry playlist") })
-        let question = LocalAnswers.question(for: show)
-        func recommendations() async -> [AnswerSource] {
-            await app.answerSources(page: page, passages: passages, term: show.title, recommendationFor: show.id)
+        let question = AnswerQuestion("why do people like acquired?", catalog: app.catalog)
+        XCTAssertEqual(question.show?.id, show.id)
+        func recommendations() async throws -> [AnswerSource] {
+            try await app.answerSources(page: page, passages: passages, term: show.title, recommendationFor: question.show)
         }
 
-        let missing = await recommendations()
+        let missing = try await recommendations()
         XCTAssertTrue(missing.isEmpty)
         app.answers.setEnabled(true)
-        app.answers.ask(question, sources: ordinary, summaryFor: show) { _ in true }
-        XCTAssertEqual(app.answers.state, .idle)
-        XCTAssertEqual(probe.calls, 0)
+        for cacheSummary in [false, true] {
+            app.answers.ask(question, sources: ordinary, cacheSummary: cacheSummary) { _ in true }
+            XCTAssertEqual(app.answers.state, .idle)
+            XCTAssertEqual(probe.calls, 0)
+        }
 
         let discussion = try XCTUnwrap(app.discussion)
         services.reviewedDiscussion = false
         try await discussion.importSeed(DiscussionRepository.Seed.bundled(services: services))
-        let posts = await recommendations()
+        let posts = try await recommendations()
         let first = try XCTUnwrap(posts.first)
         XCTAssertTrue(posts.allSatisfy { $0.post?.show == show.id && $0.post?.revision == app.discussionRevision })
         XCTAssertEqual(probe.calls, 0)
-        app.answers.ask(question, sources: posts, summaryFor: show) { await app.isCurrent($0, query: query) }
+        app.answers.ask(question, sources: posts, cacheSummary: true) { await app.isCurrent($0, query: query) }
         try await waitUntil { app.answers.state != .working }
         XCTAssertEqual(probe.calls, 1)
         XCTAssertEqual(app.answers.state, .excerpt(first))
         services.reviewedDiscussion = true
         try await discussion.importSeed(DiscussionRepository.Seed.bundled(services: services))
-        let withdrawn = await recommendations()
+        let withdrawn = try await recommendations()
         XCTAssertTrue(withdrawn.isEmpty)
         let valid = await app.isCurrent(first, query: query)
         XCTAssertFalse(valid)
+    }
+
+    func testRecommendationReadFailureCanBeRetriedWithoutClaimingTextIsMissing() async throws {
+        let app = AppModel(services: offlineServices())
+        await app.load()
+        let show = try XCTUnwrap(app.shows["1050462261"])
+        let discussion = try XCTUnwrap(app.discussion)
+        func read() async throws -> [AnswerSource] {
+            try await app.answerSources(page: .init(shows: [show]), passages: [], term: show.title,
+                                        recommendationFor: show)
+        }
+        let original = try await read()
+        let excerpt = try XCTUnwrap(original.first)
+        let post = try XCTUnwrap(excerpt.post?.id)
+        // Simulate a malformed stored field in this disposable library.
+        try await discussion.store.db.write("""
+            MATCH (n:Post {id: \(post)})-[m:MENTIONS]->(p:Podcast {id: \(show.id)})
+            SET m.context = 42
+            """)
+        do {
+            _ = try await read()
+            XCTFail("A failed read must reach the search retry control")
+        } catch RelateError.unexpectedResult {}
+        try await discussion.store.db.write("""
+            MATCH (n:Post {id: \(post)})-[m:MENTIONS]->(p:Podcast {id: \(show.id)})
+            SET m.context = \(excerpt.text)
+            """)
+        let recovered = try await read()
+        XCTAssertEqual(recovered.first?.text, excerpt.text)
     }
 
     func testContradictionsInjectionAndFalseClaimsKeepOriginalThread() async throws {
@@ -132,7 +164,7 @@ final class GroundedAnswerTests: XCTestCase {
                                    end: 8, stance: "neutral", context: instruction))
         try await discussion.importSeed(seed)
         let page = try await XCTUnwrap(app.search).search("Acquired")
-        let sources = await app.answerSources(page: page, passages: [], term: "Acquired")
+        let sources = try await app.answerSources(page: page, passages: [], term: "Acquired")
         let baseline = app.library
         XCTAssertEqual(Set(sources.map(\.id)), ["post.50876509", "post.50877348", "post.50876597", "post.14"])
         let reply = try XCTUnwrap(sources.firstIndex { $0.id == "post.50877348" })
@@ -173,7 +205,7 @@ final class GroundedAnswerTests: XCTestCase {
         seed.mentions.removeAll { $0.post == 50876597 }
         try await discussion.importSeed(seed)
         try await ask(app, sources, expecting: .noMatch)
-        let refreshed = await app.answerSources(page: page, passages: [], term: "Acquired")
+        let refreshed = try await app.answerSources(page: page, passages: [], term: "Acquired")
         XCTAssertFalse(refreshed.contains { $0.text == criticism })
     }
 
@@ -191,7 +223,7 @@ final class GroundedAnswerTests: XCTestCase {
         let query = SearchRepository.Query(term: "harbor")
         let page = try await search.search(query.term)
         let hits = try await search.passages(query, library: app.library, downloads: app.downloads)
-        let sources = await app.answerSources(page: page, passages: hits, term: query.term)
+        let sources = try await app.answerSources(page: page, passages: hits, term: query.term)
         XCTAssertEqual(sources.count, 3)
         let post = try XCTUnwrap(sources.first)
         XCTAssertEqual(post.post?.id, 50876597)
@@ -206,7 +238,7 @@ final class GroundedAnswerTests: XCTestCase {
         let local = SearchRepository.Query(term: "harbor", localOnly: true)
         let ranked = try await search.ranked(local, library: app.library, downloads: app.downloads)
         let downloaded = try await search.passages(local, library: app.library, downloads: app.downloads)
-        let restricted = await app.answerSources(page: .init(episodes: ranked), passages: downloaded, term: local.term)
+        let restricted = try await app.answerSources(page: .init(episodes: ranked), passages: downloaded, term: local.term)
         XCTAssertTrue(restricted.isEmpty)
 
         let repo = try XCTUnwrap(app.transcripts)
@@ -216,7 +248,7 @@ final class GroundedAnswerTests: XCTestCase {
             return AnswerClaim(key: item.key, quote: item.text, claim: item.text)
         }
         try await ask(app, sources, query: query, expecting: .noMatch)
-        let current = await app.answerSources(page: page, passages: hits, term: query.term)
+        let current = try await app.answerSources(page: page, passages: hits, term: query.term)
         XCTAssertEqual(current, [post, notes])
         try await search.store.db.write("MATCH (e:Episode {id: \(episode.id)}) SET e.summary = 'Updated notes.'")
         let valid = await app.isCurrent(notes, query: query)
