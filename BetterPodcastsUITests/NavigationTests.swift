@@ -710,6 +710,93 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertFalse(app.buttons["Open player"].exists)
     }
 
+    private func retryNightCrossing(queued: Bool) -> XCUIApplication {
+        let app = openDiscover(largeText: true, discussion: "episodes", forbidRequests: true)
+        tap(app.buttons["Episodes mentioned on HN"], in: app)
+        let night = app.buttons[atlasNight]
+        XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
+        if queued {
+            tap(night, in: app)
+            tap(app.buttons["Episode options"], in: app)
+            app.buttons["Play Last"].tap()
+        }
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
+        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
+        app.launch()
+        tap(app.buttons["Episodes mentioned on HN"], in: app)
+        XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 8))
+        tap(night, in: app)
+        XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Episode options"].label, "More actions for Night crossing")
+        XCTAssertTrue(app.buttons["Save Episode"].exists)
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].label.contains("Possible match"))
+        capture("Night crossing before local retry")
+        tap(app.buttons["Try again"], in: app)
+        return app
+    }
+
+    func testOfflineRetryWithdrawsOpenEpisodeAndActions() {
+        let app = retryNightCrossing(queued: false)
+        XCTAssertTrue(app.staticTexts["Episode unavailable"].waitForExistence(timeout: 8))
+        capture("Withdrawn listing at Accessibility Large")
+        XCTAssertFalse(app.staticTexts["Night crossing"].exists)
+        for action in ["Episode options", "Save Episode", "Play Night crossing", "Download episode",
+                       "More like this", "Read discussion"] {
+            XCTAssertFalse(app.buttons[action].exists, action)
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons[portLights].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons[atlasNight].exists)
+    }
+
+    func testOfflineRetryKeepsQueuedEpisodeWithoutWithdrawnSource() {
+        let app = retryNightCrossing(queued: true)
+        let fallback = app.buttons["Read discussion"]
+        let showOnly = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Show only'")).firstMatch
+        XCTAssertTrue(showOnly.waitForExistence(timeout: 8))
+        XCTAssertFalse(fallback.label.contains("Possible match"))
+        XCTAssertTrue(app.staticTexts["Night crossing"].exists)
+        XCTAssertTrue(app.buttons["Save Episode"].exists)
+        capture("Queued listing after withdrawal")
+        tap(app.buttons["Episode options"], in: app)
+        XCTAssertTrue(app.buttons["Remove from Queue"].waitForExistence(timeout: 5))
+    }
+
+    func testOfflineRetryUpdatesFilteredShowDiscoverAndPicker() {
+        let app = openDiscover(discussion: "episodes", forbidRequests: true)
+        let trip = app.buttons[firstTrip]
+        XCTAssertTrue(trip.waitForExistence(timeout: 8))
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
+        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
+        app.launch()
+        XCTAssertTrue(trip.waitForExistence(timeout: 8))
+        XCTAssertTrue(trip.label.contains("First trip of the day"))
+        tap(app.buttons["show.atlas"], in: app)
+        let field = app.textFields["Search episodes"]
+        tap(field, in: app)
+        field.typeText("Night\n")
+        XCTAssertTrue(app.buttons[atlasNight].waitForExistence(timeout: 5))
+        app.swipeDown()
+        tap(app.buttons["Try again"], in: app)
+        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
+        XCTAssertEqual(field.value as? String, "Night")
+        XCTAssertFalse(app.buttons[atlasNight].exists)
+        XCTAssertFalse(app.buttons["Play Night crossing"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(trip.waitForExistence(timeout: 5))
+        XCTAssertTrue(trip.label.contains("Episode from 2025-01-02"))
+        openNewPlaylistPicker(app, named: "Crossings")
+        let search = app.textFields["Episode or show"]
+        tap(search, in: app)
+        search.typeText("Night\n")
+        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Night crossing"].exists)
+        XCTAssertFalse(app.buttons["Add"].isEnabled)
+    }
+
     func testOfflineRetryWithdrawalUpdatesSavedQueueAndOpenDetails() {
         let app = openDiscover(discussion: "episodes", forbidRequests: true)
         let trip = app.buttons[firstTrip]

@@ -70,7 +70,7 @@ struct BrowseView: View {
                             let verified = localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil
                             NewEpisodes(topicID: $topicID, localOnly: $localOnly, verified: verified)
                                 .id(verified)
-                                .id(topicID).id(app.snapshot?.id).id(app.feedRevision)
+                                .id(topicID).id(app.listingVersion)
                         }
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
@@ -138,10 +138,10 @@ private struct NewEpisodes: View {
     }
 
     private func load() async {
-        guard let repository = app.episodes else { return }
         do {
-            let page = try await repository.discover(topicID: topicID, verified: verified, after: next)
-            guard !Task.isCancelled else { return }
+            let page = try await app.readListings {
+                try await $0.discover(topicID: topicID, verified: verified, after: next)
+            }
             episodes += page.episodes
             next = page.next
             failed = false

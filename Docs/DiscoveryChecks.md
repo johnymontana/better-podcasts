@@ -75,6 +75,13 @@ Any attempted dispatch fails the run.
   settings. Select Business and **On this device** in New episodes. Expect
   **No reviewed episode mentions yet**, no group headings and **Back to shows**.
   Both filters remain selected.
+- Start with `BP_TEST_DISCUSSION=episodes` and requests forbidden. Relaunch
+  with `BP_TEST_DISCUSSION=withdrawal` and `BP_TEST_DISCUSSION_READ=fail-once`. Open **Night crossing** and tap
+  **Try again**. Expect **Episode unavailable** without any episode actions.
+  Repeat with the episode queued before relaunch. Check for **Show only**
+  and **Remove from Queue**. In another fresh library retry on Atlas after
+  searching for **Night**. The query stays, the match disappears, Discover
+  shows the updated date label and **Add episodes** has no Night match.
 - For the update case omit the strict guard and set `BP_TEST_FEED=normal`.
   Open Atlas’s Lights, turn off Offline mode and tap Atlas. The
   [local feed](../BetterPodcasts/Fixtures/FixtureAtlas.xml) replaces the title
@@ -88,7 +95,7 @@ Any attempted dispatch fails the run.
 
 ### Upgrade and withdrawal
 
-Run these nine cases against temporary stores. The [starter tests](../BetterPodcastsTests/EpisodeRepositoryTests.swift)
+Run these ten cases against temporary stores. The [starter tests](../BetterPodcastsTests/EpisodeRepositoryTests.swift)
 interrupt joint publication, reopen and retry. The [discussion tests](../BetterPodcastsTests/DiscussionRepositoryTests.swift)
 cover mismatches, exact identity, parent evidence and withdrawn legacy references.
 The [feed tests](../BetterPodcastsTests/FeedRefreshTests.swift) protect current
@@ -100,6 +107,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
   -destination "platform=iOS Simulator,name=$device,OS=26.5" \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
   -only-testing:BetterPodcastsTests/EpisodeRepositoryTests/testJointUpgradeResumesAfterStarterAndReusesPublishedListings \
+  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testDiscussionOnlyWithdrawalInvalidatesLocalPagesAndPendingSelections \
   -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testReviewedSourcesNeedExactShowAndCurrentParent \
   -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testWrongDigestsAndCrossShowReviewLeaveThePublishedPairAvailable \
   -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testRejectMixedAndUnknownSeedVersions \
@@ -112,6 +120,15 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
 ```
 
 ### Simulator comparison
+
+December 16, 2026 · Xcode 27.3 (27C47) · iOS Simulator 26.5.
+The production retry tests for D1, D2 and L1 passed on iPhone 17 Pro
+and iPad Pro 11-inch (M5) with requests forbidden. The [unavailable screen](Screenshots/WithdrawnEpisode.png)
+appears after withdrawing the synthetic Atlas episode on iPhone at Accessibility
+Large. Back remains available and the episode menu disappears. With the
+episode queued, **Show only** replaces **Possible match** and **Remove from
+Queue** stays available. Both simulators ran in dark appearance with Reduce
+Motion. XCTest checked labels. Spoken VoiceOver and physical devices remain unverified.
 
 December 15, 2026 · Xcode 27.2 (27B52) · iOS Simulator 26.5 (23F77).
 Both iPhone 17 Pro and iPad Pro 11-inch (M5) passed five UI and eight

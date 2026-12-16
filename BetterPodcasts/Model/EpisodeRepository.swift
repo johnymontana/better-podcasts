@@ -276,6 +276,27 @@ struct EpisodeRepository: Sendable {
         try await page(scope: .discover(topicID: topicID, verified: verified), after: after, limit: limit)
     }
 
+    private static var selectable: Statement {
+        get throws { try "e.interacted = true OR (p.catalog = s.catalog AND \(isListed))" }
+    }
+
+    // The picker can span several pages and searches. Recheck all pending
+    // selections in one snapshot, then restore the listener's order.
+    func playlistSelection(ids: [String]) async throws -> [Episode] {
+        guard !ids.isEmpty else { return [] }
+        let rows = try await store.db.read("""
+            MATCH (s:Player), (p:Podcast)-[:PUBLISHED]->(e:Episode)
+            WHERE e.id IN \(ids) AND (\(Self.selectable))
+            RETURN \(Self.metadata) AS entry
+            """)
+        var entries: [String: Episode] = [:]
+        for row in rows {
+            let episode = try row.decode(Episode.self, column: "entry")
+            entries[episode.id] = episode
+        }
+        return ids.compactMap { entries[$0] }
+    }
+
     func playlistPage(matching query: String, after: Cursor? = nil, limit: Int = 30) async throws -> Page {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return try await page(scope: .playlist(query: term), after: after, limit: limit)
@@ -324,7 +345,7 @@ struct EpisodeRepository: Sendable {
                 if let topicID { topics = try "\(Self.effectiveTopics) WHERE topic.id = \(topicID)" }
             case .playlist(let query):
                 // Retained episodes are selectable even before a seed or feed is published.
-                filter = try "e.interacted = true OR (p.catalog = s.catalog AND \(Self.isListed))"
+                filter = try Self.selectable
                 if !query.isEmpty {
                     search = try "WHERE toLower(entry.title) CONTAINS \(query) OR toLower(p.title) CONTAINS \(query)"
                 }

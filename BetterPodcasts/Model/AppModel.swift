@@ -42,7 +42,9 @@ final class AppModel {
     var transcribing: Bool { speechID != nil && indexWork != nil }
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
-    var discussionVersion: DiscussionRepository.Revision? { discussion?.store.discussionPublication.current }
+    // Listings also publish when the discussion is unavailable or still preparing.
+    var listingVersion: DiscussionRepository.Revision? { episodes?.store.discussionPublication.current }
+    var discussionVersion: DiscussionRepository.Revision? { discussion == nil ? nil : listingVersion }
     var discussionRevision: String? { discussionVersion?.discussion }
     private(set) var search: SearchRepository?
     private(set) var searchFailed = false
@@ -191,18 +193,23 @@ final class AppModel {
         transcriptRevision += 1
     }
 
-    // Use discussionVersion as the view task identity too. A background
-    // publication can invalidate a read even while the view stays on screen.
+    // A local publication can invalidate a read even while its view stays on screen.
+    func readListings<Result: Sendable>(
+        _ read: (EpisodeRepository) async throws -> Result
+    ) async throws -> Result {
+        guard let episodes, let version = listingVersion else { throw CancellationError() }
+        try Task.checkCancellation()
+        let result = try await read(episodes)
+        try Task.checkCancellation()
+        guard version == listingVersion else { throw CancellationError() }
+        return result
+    }
+
     func readDiscussion<Result: Sendable>(
         _ read: (DiscussionRepository) async throws -> Result
     ) async throws -> Result {
-        guard let discussion, let version = discussionVersion, version.discussion != nil
-        else { throw CancellationError() }
-        try Task.checkCancellation()
-        let result = try await read(discussion)
-        try Task.checkCancellation()
-        guard version == discussionVersion else { throw CancellationError() }
-        return result
+        guard let discussion, discussionRevision != nil else { throw CancellationError() }
+        return try await readListings { _ in try await read(discussion) }
     }
 
     func readThread(id: Int, after: DiscussionRepository.ReplyCursor?) async throws -> DiscussionRepository.ThreadPage {
