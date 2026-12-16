@@ -237,6 +237,16 @@ extension XCTestCase {
         XCTAssertTrue(reached(10), "Navigation did not complete")
     }
 
+    func selectEpisodeTopic(_ name: String, in app: XCUIApplication) {
+        tap(app.buttons["Filter episodes, All topics"], in: app)
+        // After scrolling at larger text sizes, the picker can appear before it accepts taps.
+        let option = app.buttons[name]
+        XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        navigate(option, in: app) { timeout in
+            app.buttons["Filter episodes, \(name)"].waitForExistence(timeout: timeout)
+        }
+    }
+
     func openAcquiredFromDiscover(_ app: XCUIApplication) {
         navigate(app.buttons["show.1050462261"], in: app) { timeout in
             app.navigationBars["Show"].waitForExistence(timeout: timeout)

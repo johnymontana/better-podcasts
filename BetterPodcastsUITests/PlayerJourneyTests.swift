@@ -107,9 +107,15 @@ final class PlayerJourneyTests: XCTestCase {
         let mini = app.buttons["Open player"]
         XCTAssertTrue(mini.waitForExistence(timeout: 8))
         XCTAssertTrue(mini.label.contains("Morning ferry"))
+        // Keep the short fixture from advancing while a hosted runner opens Up Next.
+        let toggle = app.buttons["Mini player play or pause"]
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+        XCTAssertTrue(mini.label.contains("Morning ferry"))
         mini.tap()
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
-        capture("Prepared playlist playing")
+        capture("Prepared playlist paused after playback started")
         tap(app.buttons["Up Next"], in: app)
         XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 queued"].exists)

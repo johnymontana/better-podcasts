@@ -199,8 +199,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
 
     func testEmptyCollectionPreservesDiscoverFilters() {
         let app = openDiscover(discussion: "pair")
-        tap(app.buttons["Filter episodes, All topics"], in: app)
-        app.buttons["Business"].tap()
+        selectEpisodeTopic("Business", in: app)
         tap(app.buttons["On this device"], in: app)
         tap(app.buttons["Episodes mentioned on HN"], in: app)
         XCTAssertTrue(app.staticTexts["No reviewed episode mentions yet"].waitForExistence(timeout: 5))
