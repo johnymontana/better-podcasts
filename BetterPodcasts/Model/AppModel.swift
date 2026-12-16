@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
-    private let services: AppServices
+    let services: AppServices
     var policy: NetworkPolicy { services.policy }
     var embeddings: (any EmbeddingProvider)? { services.embeddings }
     private let summaries: SummaryCache
@@ -125,14 +125,12 @@ final class AppModel {
         defer { loading = false }
         startupError = nil
         do {
-            guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
-            else { throw CocoaError(.fileNoSuchFile) }
             if let path = services.databaseURL {
                 try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
             }
             let database = try await LibraryStore.open(at: services.databaseURL)
-            let data = try await Self.catalogData(at: url)
+            let data = try await services.catalogData()
             let (podcasts, loaded) = try await database.load(catalog: data)
             let text = TranscriptRepository(store: database, services: services)
             do { try await text.reconcile() }
@@ -155,9 +153,7 @@ final class AppModel {
             syncArtwork()
             await prepareSnapshot()
             #if DEBUG
-            if services.isGuestReviewFixture {
-                try await installGuestFixture(services)
-            }
+            try await installGuestFixtureIfNeeded()
             #endif
             await prepareSearch()
         } catch {
@@ -172,14 +168,6 @@ final class AppModel {
         saved = state
         library = state
         self.store = store
-    }
-
-    @concurrent
-    private static func catalogData(at url: URL) async throws -> Data {
-        #if DEBUG
-        if AppServices.current.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
-        #endif
-        return try Data(contentsOf: url)
     }
 
     func saveTranscript(_ episode: Episode, language: String) async throws {
@@ -276,10 +264,6 @@ final class AppModel {
         }
     }
 
-    #if DEBUG
-    @ObservationIgnored private var failDiscussionOnce = ProcessInfo.processInfo.environment["BP_TEST_DISCUSSION_READ"] == "fail-once"
-    #endif
-
     func prepareSnapshot() async {
         guard let episodes, let store, !preparingSnapshot else { return }
         preparingSnapshot = true
@@ -292,13 +276,6 @@ final class AppModel {
         if store.discussionPublication.revision != nil { discussion = repository }
         var seed: DiscussionRepository.Seed?
         do {
-            #if DEBUG
-            // Let a UI test retry the incoming review with the previous thread still open.
-            if services.episodeFixture != nil || services.retractPair, failDiscussionOnce {
-                failDiscussionOnce = false
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            #endif
             seed = try await DiscussionRepository.Seed.bundled(services: services)
         } catch {
             discussionFailed = true

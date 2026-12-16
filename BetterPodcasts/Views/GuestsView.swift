@@ -126,10 +126,10 @@ struct GuestsView: View {
 
     @ViewBuilder private func evidence(_ guest: GuestDirectory.Guest) -> some View {
         #if DEBUG
-        if AppServices.current.isGuestReviewFixture {
+        if app.canWithdrawGuestFixture {
             Button("Withdraw review") {
                 Task {
-                    do { try await app.withdrawGuestFixture(.current) }
+                    do { try await app.withdrawGuestFixture() }
                     catch { app.error = "Couldn’t withdraw the test review." }
                 }
             }

@@ -14,8 +14,61 @@ final class FixtureServices: Sendable {
         case normal, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
-    private let isEpisodeReview: Bool
-    let isBaseline: Bool
+    struct Variant: Sendable {
+        enum Review: String, Sendable { case pair, retracted, episodes, withdrawal }
+
+        let review: Review?
+        let isBaseline: Bool
+        let feed: Response
+        let failFirstTranscript: Bool
+        let forbidStreaming: Bool
+        let adAudio: Bool
+
+        init(environment: [String: String]) {
+            isBaseline = environment["BP_TEST_MODE"] == "baseline"
+            failFirstTranscript = environment["BP_TEST_TRANSCRIPT"] == "fail-once"
+            forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
+            adAudio = environment["BP_TEST_AUDIO"] == "ad"
+            let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
+            // Baseline uses its own generated listings but also exercises the pair discussion.
+            review = isBaseline && (requested == .episodes || requested == .withdrawal) ? nil : requested
+            feed = switch environment["BP_TEST_FEED"] {
+            case "topics": .topics
+            case "guests": .guests
+            case "transcripts": .transcripts
+            case "hanging": .slow(.seconds(120))
+            case "offline": .offline
+            default: .normal
+            }
+        }
+
+        var isEpisodeReview: Bool { review == .episodes || review == .withdrawal }
+
+        var isGuestReview: Bool {
+            guard case .guests = feed else { return false }
+            return review == .episodes
+        }
+
+        var resources: AppServices.Resources {
+            switch review {
+            case .episodes:
+                .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureEpisodeDiscussion",
+                      starterCatalog: "FixtureEpisodeStarterCatalog", starterManifest: "FixtureEpisodeStarterManifest")
+            case .withdrawal:
+                .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureWithdrawalDiscussion",
+                      starterCatalog: "FixtureWithdrawalStarterCatalog", starterManifest: "FixtureWithdrawalStarterManifest")
+            case .pair, .retracted:
+                .init(catalog: "FixturePairCatalog", discussion: "FixturePairDiscussion",
+                      starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest")
+            case nil:
+                .init(catalog: "FixtureCatalog", discussion: "FixtureDiscussion",
+                      starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest")
+            }
+        }
+    }
+
+    let variant: Variant
+    private let failDiscussionRead: OSAllocatedUnfairLock<Bool>
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
     private let forbidRequests: Bool
@@ -26,16 +79,30 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isEpisodeReview: Bool = false, isBaseline: Bool = false, holdTransfers: Bool = false,
+    init(variant: Variant = .init(environment: [:]), failDiscussionRead: Bool = false,
+         holdTransfers: Bool = false,
          failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
-        self.isEpisodeReview = isEpisodeReview
-        self.isBaseline = isBaseline
+        self.variant = variant
+        let eligible = variant.isEpisodeReview || variant.review == .retracted
+        self.failDiscussionRead = .init(initialState: eligible && failDiscussionRead)
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
+    }
+
+    func prepareDiscussion(_ seed: inout DiscussionRepository.Seed) throws {
+        try failDiscussionRead.withLock { pending in
+            guard pending else { return }
+            pending = false
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if variant.review == .retracted {
+            seed.revision += "-retracted"
+            seed.mentions.removeAll { $0.post == 12 }
+        }
     }
 
     private func record(_ service: Service) throws {
@@ -55,21 +122,21 @@ final class FixtureServices: Sendable {
         return file
     }
 
-    func feed(from url: URL, response: Response) async throws -> Data {
+    func feed(from url: URL, response: Response? = nil) async throws -> Data {
         try record(.feed)
         let name: String
         switch url.absoluteString {
-        case "https://example.org/atlas.rss" where isEpisodeReview: name = "FixtureAtlas"
-        case "https://example.org/port.rss" where isEpisodeReview: name = "FixturePort"
+        case "https://example.org/atlas.rss" where variant.isEpisodeReview: name = "FixtureAtlas"
+        case "https://example.org/port.rss" where variant.isEpisodeReview: name = "FixturePort"
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
         case "https://fixtures.invalid/atom.xml": name = "FixtureAtom"
         default:
-            guard isBaseline, try BaselineFixture.shows().contains(where: { $0.feed == url })
+            guard variant.isBaseline, try BaselineFixture.shows().contains(where: { $0.feed == url })
             else { throw deny(.feed) }
             name = "FixtureRSS"
         }
         try Task.checkCancellation()
-        switch response {
+        switch response ?? variant.feed {
         case .malformed: return Data("<rss><item></bad>".utf8)
         case .offline: throw URLError(.notConnectedToInternet)
         case .slow(let delay): try await Task.sleep(for: delay)
@@ -83,7 +150,7 @@ final class FixtureServices: Sendable {
 
     func transcript(from url: URL) throws -> Data {
         try record(.transcript)
-        if ProcessInfo.processInfo.environment["BP_TEST_TRANSCRIPT"] == "fail-once", dispatched[.transcript] == 1 {
+        if variant.failFirstTranscript, dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }
         switch url.absoluteString {
@@ -117,7 +184,7 @@ final class FixtureServices: Sendable {
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         try record(.artwork)
         guard url.absoluteString == "https://fixtures.invalid/cover.png"
-            || (isEpisodeReview && url.absoluteString == "https://example.org/art.jpg")
+            || (variant.isEpisodeReview && url.absoluteString == "https://example.org/art.jpg")
         else { throw deny(.artwork) }
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
@@ -125,14 +192,13 @@ final class FixtureServices: Sendable {
 
     func audio(from url: URL, for service: Service) throws -> URL {
         try record(service)
-        if service == .playerItem, ProcessInfo.processInfo.environment["BP_TEST_FORBID_STREAMING"] == "1" {
+        if service == .playerItem, variant.forbidStreaming {
             throw deny(service)
         }
         if url.absoluteString == "https://fixtures.invalid/signals.m4a" {
-            let ad = ProcessInfo.processInfo.environment["BP_TEST_AUDIO"] == "ad"
-            return try file(ad ? "FixtureAd" : "FixtureSignals", "m4a")
+            return try file(variant.adAudio ? "FixtureAd" : "FixtureSignals", "m4a")
         }
-        if isEpisodeReview {
+        if variant.isEpisodeReview {
             let routes = ["atlas/one", "atlas/two", "atlas/three", "atlas/old", "atlas/older",
                           "port/one", "port/two", "port/three", "port/old"]
             guard routes.contains(where: { url.absoluteString == "https://example.org/\($0).mp3" })
@@ -155,16 +221,13 @@ final class FixtureServices: Sendable {
     }
 }
 
-extension AppServices {
-    var isGuestReviewFixture: Bool {
-        episodeFixture == "FixtureEpisode" && ProcessInfo.processInfo.environment["BP_TEST_FEED"] == "guests"
-    }
-}
-
 // Attach explicit credits to review-only listings without making them feed listings.
 extension AppModel {
-    func installGuestFixture(_ services: AppServices) async throws {
-        guard services.episodeFixture == "FixtureEpisode", let episodes,
+    var canWithdrawGuestFixture: Bool { services.fixtures?.variant.isGuestReview == true }
+
+    func installGuestFixtureIfNeeded() async throws {
+        guard canWithdrawGuestFixture else { return }
+        guard let episodes,
               let starter = try await EpisodeRepository.Seed.bundled(services: services)
         else { throw CocoaError(.fileReadCorruptFile) }
         let credit = FeedCredits.Credit(name: "Ari West", attributes: [
@@ -183,8 +246,8 @@ extension AppModel {
         library.following = Set(catalog.map(\.id))
     }
 
-    func withdrawGuestFixture(_ services: AppServices) async throws {
-        guard services.episodeFixture == "FixtureEpisode", let discussion else { return }
+    func withdrawGuestFixture() async throws {
+        guard canWithdrawGuestFixture, let discussion else { return }
         let starter = try await EpisodeRepository.Seed.bundled(services: services)
         var replacement = try await DiscussionRepository.Seed.bundled(services: services)
         replacement.revision += "-deleted"

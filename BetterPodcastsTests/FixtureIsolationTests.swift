@@ -6,9 +6,12 @@ import XCTest
 
 @MainActor
 final class FixtureIsolationTests: XCTestCase {
-    private func testServices(mode: String = "fixtures", discussion: String? = nil) -> AppServices {
+    private func testServices(mode: String = "fixtures", discussion: String? = nil,
+                              feed: String? = nil, failRead: Bool = false) -> AppServices {
         var environment = ["BP_TEST_MODE": mode, "BP_TEST_LIBRARY": UUID().uuidString]
         environment["BP_TEST_DISCUSSION"] = discussion
+        environment["BP_TEST_FEED"] = feed
+        if failRead { environment["BP_TEST_DISCUSSION_READ"] = "fail-once" }
         let services = AppServices(environment: environment)
         addTeardownBlock {
             if let root = services.databaseURL?.deletingLastPathComponent() {
@@ -52,6 +55,111 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertFalse(live.preferences.bool(forKey: "fixtureMarker"))
     }
 
+    func testInjectedReviewResourcesAndRoutesStayIsolated() async throws {
+        let episodes = testServices(discussion: "episodes")
+        let withdrawal = testServices(discussion: "withdrawal")
+        let pair = testServices(discussion: "pair")
+        let ordinary = testServices()
+        let baseline = testServices(mode: "baseline", discussion: "episodes")
+        let live = testServices(mode: "live", discussion: "withdrawal")
+
+        XCTAssertEqual(episodes.resources, .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureEpisodeDiscussion",
+                                                 starterCatalog: "FixtureEpisodeStarterCatalog",
+                                                 starterManifest: "FixtureEpisodeStarterManifest"))
+        XCTAssertEqual(withdrawal.resources, .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureWithdrawalDiscussion",
+                                                   starterCatalog: "FixtureWithdrawalStarterCatalog",
+                                                   starterManifest: "FixtureWithdrawalStarterManifest"))
+        XCTAssertEqual(pair.resources, .init(catalog: "FixturePairCatalog", discussion: "FixturePairDiscussion",
+                                             starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest"))
+        XCTAssertEqual(baseline.resources, ordinary.resources)
+        XCTAssertEqual(testServices(mode: "baseline", discussion: "pair").resources, pair.resources)
+        XCTAssertEqual(live.resources, AppServices(environment: [:]).resources)
+        XCTAssertNil(live.fixtures)
+        XCTAssertTrue(baseline.policy.allowsNetwork)
+        let catalog = try await baseline.catalogData()
+        XCTAssertEqual(try JSONDecoder().decode([Podcast].self, from: catalog).count, 324)
+        let starter = try await EpisodeRepository.Seed.bundled(services: baseline)
+        XCTAssertEqual(starter?.episodes.count, 324 * 3)
+
+        let audio = URL(string: "https://example.org/atlas/old.mp3")!
+        for services in [episodes, withdrawal] {
+            let fixtures = try XCTUnwrap(services.fixtures)
+            XCTAssertTrue(try fixtures.audio(from: audio, for: .playerItem).isFileURL)
+            XCTAssertFalse(services.policy.allowsNetwork)
+        }
+        for services in [pair, ordinary, baseline] {
+            let spy = FixtureServices(variant: try XCTUnwrap(services.fixtures).variant) { _ in }
+            XCTAssertThrowsError(try spy.audio(from: audio, for: .playerItem))
+            XCTAssertEqual(spy.blocked, [.playerItem: 1])
+        }
+    }
+
+    func testMediaRouteSettingsBelongToEachFixture() throws {
+        let ordinary = try XCTUnwrap(testServices().fixtures)
+        let variant = FixtureServices.Variant(environment: [
+            "BP_TEST_TRANSCRIPT": "fail-once", "BP_TEST_AUDIO": "ad", "BP_TEST_FORBID_STREAMING": "1"
+        ])
+        let restricted = FixtureServices(variant: variant) { _ in }
+        let audio = URL(string: "https://fixtures.invalid/signals.m4a")!
+        XCTAssertEqual(try ordinary.audio(from: audio, for: .playerItem).lastPathComponent, "FixtureSignals.m4a")
+        XCTAssertThrowsError(try restricted.audio(from: audio, for: .playerItem))
+        XCTAssertEqual(try restricted.audio(from: audio, for: .backgroundTransfer).lastPathComponent, "FixtureAd.m4a")
+        let transcript = URL(string: "https://fixtures.invalid/signals.vtt")!
+        XCTAssertThrowsError(try restricted.transcript(from: transcript))
+        XCTAssertEqual(try ordinary.transcript(from: transcript), try restricted.transcript(from: transcript))
+    }
+
+    func testGuestActionUsesTheModelsOwnReview() async throws {
+        let guests = AppModel(services: testServices(discussion: "episodes", feed: "guests"))
+        let ordinary = AppModel(services: testServices(discussion: "episodes"))
+        XCTAssertTrue(guests.canWithdrawGuestFixture)
+        XCTAssertFalse(ordinary.canWithdrawGuestFixture)
+        XCTAssertFalse(AppModel(services: testServices(discussion: "withdrawal", feed: "guests")).canWithdrawGuestFixture)
+        XCTAssertFalse(AppModel(services: testServices(discussion: "pair", feed: "guests")).canWithdrawGuestFixture)
+        await guests.load()
+        await ordinary.load()
+        let revision = try XCTUnwrap(ordinary.discussionRevision)
+        XCTAssertEqual(guests.discussionRevision, revision)
+        try await ordinary.withdrawGuestFixture()
+        try await guests.withdrawGuestFixture()
+        XCTAssertEqual(ordinary.discussionRevision, revision)
+        XCTAssertEqual(guests.discussionRevision, revision + "-deleted")
+    }
+
+    func testDiscussionReadFailsOncePerInjectedReview() async throws {
+        let episodes = testServices(discussion: "episodes", failRead: true)
+        let withdrawal = testServices(discussion: "withdrawal", failRead: true)
+        let retracted = testServices(discussion: "retracted", failRead: true)
+        let cases: [(AppServices, [Int]?)] = [(episodes, [2, 2, 3, 3, 4, 4]), (withdrawal, [4, 4]), (retracted, nil)]
+        for (services, posts) in cases {
+            let starter = try await EpisodeRepository.Seed.bundled(services: services)
+            XCTAssertNotNil(starter)
+            do {
+                _ = try await DiscussionRepository.Seed.bundled(services: services)
+                XCTFail("Expected a single failed review read")
+            } catch let error as CocoaError {
+                XCTAssertEqual(error.code, .fileReadCorruptFile)
+            }
+            let review = try await DiscussionRepository.Seed.bundled(services: services)
+            if let posts {
+                XCTAssertEqual(review.starterSHA256, starter?.revision)
+                XCTAssertEqual(review.episodeMentions?.map(\.post), posts)
+            } else {
+                XCTAssertEqual(review.revision, "pair-1-retracted")
+                XCTAssertFalse(review.mentions.contains { $0.post == 12 })
+            }
+            XCTAssertEqual(services.fixtures?.dispatched, [:])
+        }
+
+        let pair = testServices(discussion: "pair", failRead: true)
+        let ordinary = testServices(failRead: true)
+        let pairReview = try await DiscussionRepository.Seed.bundled(services: pair)
+        let ordinaryReview = try await DiscussionRepository.Seed.bundled(services: ordinary)
+        XCTAssertEqual(pairReview.revision, "pair-1")
+        XCTAssertTrue(pairReview.mentions.contains { $0.post == 12 })
+        XCTAssertEqual(ordinaryReview.revision, "test-1")
+    }
+
     func testEpisodeReviewStartsOfflineAndRefreshesWithLocalResponses() async throws {
         let id = UUID().uuidString
         let environment = ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": id, "BP_TEST_DISCUSSION": "episodes"]
@@ -80,7 +188,7 @@ final class FixtureIsolationTests: XCTestCase {
         XCTAssertEqual(fixtures.blocked, [:])
         XCTAssertTrue(AppServices(environment: environment).policy.allowsNetwork)
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "episodes"])
-        XCTAssertNil(live.episodeFixture)
+        XCTAssertNil(live.fixtures)
         XCTAssertEqual(live.catalogName, "Catalog")
     }
 
@@ -197,7 +305,7 @@ final class FixtureIsolationTests: XCTestCase {
         let results = try await FeedClient(fixtures: fixtures).episodes(for: show)
         XCTAssertEqual(results.map(\.showID), [show.id])
         XCTAssertEqual(fixtures.blocked, [:])
-        let spy = FixtureServices(isBaseline: true) { _ in }
+        let spy = FixtureServices(variant: fixtures.variant) { _ in }
         do {
             _ = try await spy.feed(from: URL(string: "https://fixtures.invalid/unknown.xml")!, response: .normal)
             XCTFail("Unexpected feed accepted")
@@ -252,7 +360,8 @@ final class FixtureIsolationTests: XCTestCase {
             XCTAssertEqual(error.localizedDescription, "The publisher's podcast feed couldn’t be read.")
         }
         do {
-            _ = try await FeedClient(fixtures: fixtures, response: .offline).episodes(for: show)
+            let offline = testServices(feed: "offline")
+            _ = try await FeedClient(policy: offline.policy, fixtures: offline.fixtures).episodes(for: show)
             XCTFail("Offline request succeeded")
         } catch let error as URLError {
             XCTAssertEqual(error.code, .notConnectedToInternet)
