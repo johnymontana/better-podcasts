@@ -5,7 +5,7 @@ import XCTest
 @testable import BetterPodcasts
 
 @MainActor
-final class FixtureIsolationTests: XCTestCase {
+final class FixtureIsolationTests: EpisodeSeedFixtures {
     private func testServices(mode: String = "fixtures", discussion: String? = nil,
                               feed: String? = nil, failRead: Bool = false) -> AppServices {
         var environment = ["BP_TEST_MODE": mode, "BP_TEST_LIBRARY": UUID().uuidString]
