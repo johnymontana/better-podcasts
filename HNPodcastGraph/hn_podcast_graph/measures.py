@@ -78,13 +78,20 @@ class Measures(Record):
     included_mentions: int
     shows: list[Discussion]
     episodes: list[Discussion]
-    projection: Projection
     recommenders: int
     supporters: dict[str, int]
     links: list[Recommendation]
     longest_list_size: int
     excluded_contributors: list[str]
     without_longest: list[Recommendation]
+
+    @property
+    def projection(self) -> Projection:
+        """All selected shows, including isolates, and pairs in stable ID order."""
+        return Projection(show_ids=sorted(self.supporters), pairs=[
+            Pair(left=r.left, right=r.right, weight=r.weight)
+            for r in sorted(self.links, key=lambda r: (r.left, r.right))
+        ])
 
 
 def _outcome(parent: PostStance, reply: PostStance | None, available: bool) -> Outcome:
@@ -214,13 +221,9 @@ def measure(capture: Capture, extractions: list[Extraction], resolution: Resolut
     shorter = {k: v for k, v in lists.items() if len(v) < longest}
     supporters, links = _recommendations(show_ids, lists)
     _, without_longest = _recommendations(show_ids, shorter)
-    projection = Projection(show_ids=show_ids, pairs=[
-        Pair(left=r.left, right=r.right, weight=r.weight)
-        for r in sorted(links, key=lambda r: (r.left, r.right))
-    ])
     return Measures(
         analysis_set=analysis_set, total_mentions=len(mentions), included_mentions=len(selected),
-        shows=tables["show"], episodes=tables["episode"], projection=projection,
+        shows=tables["show"], episodes=tables["episode"],
         recommenders=len(lists), supporters=supporters, links=links,
         longest_list_size=longest, excluded_contributors=excluded, without_longest=without_longest,
     )
