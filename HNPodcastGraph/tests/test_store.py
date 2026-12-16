@@ -27,9 +27,15 @@ def inputs():
     capture = Capture.model_validate_json((FIXTURES / "capture.json").read_bytes())
     extractions = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
     resolution = Resolution.model_validate_json((FIXTURES / "resolution.json").read_bytes())
+    prompt_digest = "b" * 64
     provenance = RunProvenance(
         run_id="synthetic", capture_digest=capture.digest, model="fixture",
-        prompt_digest="b" * 64, schema_digest="c" * 64, dependencies={"relate-db": "1.6.0"},
+        prompt_digest=prompt_digest, schema_digest="c" * 64, dependencies={"relate-db": "1.6.0"},
+        budget=Budget(max_usd=Decimal(1), input_usd_per_million=Decimal(1),
+                      output_usd_per_million=Decimal(3)),
+        cost=Cost(attempts=1, prompt_attempts={prompt_digest: 1}, unknown_usage=0,
+                  input_tokens=10, output_tokens=10, measured_usd=Decimal("0.00004"),
+                  reserved_usd=Decimal(0)),
     )
     return capture, extractions, resolution, provenance
 
@@ -99,12 +105,7 @@ async def test_pipeline_replay_and_move(tmp_path, inputs):
     (CandidateOutcome.REJECTED, "rejected", False, False),
 ])
 async def test_candidate_round_trip(tmp_path, inputs, outcome, status, headline, broader):
-    _, _, resolution, provenance = inputs
-    provenance.budget = Budget(max_usd=Decimal(1), input_usd_per_million=Decimal(1),
-                               output_usd_per_million=Decimal(3))
-    provenance.cost = Cost(attempts=1, prompt_attempts={provenance.prompt_digest: 1}, unknown_usage=0,
-                           input_tokens=10, output_tokens=10, measured_usd=Decimal("0.00004"),
-                           reserved_usd=Decimal(0))
+    _, _, resolution, _ = inputs
     candidate = resolution.candidates[0]
     candidate.outcome = outcome
     assert (candidate.status, candidate.headline, candidate.broader) == (status, headline, broader)
@@ -212,11 +213,7 @@ async def test_reject_invalid_graph_before_writing(tmp_path, inputs):
     assert not path.exists()
 
 
-@pytest.mark.parametrize("reviewed", [False, True])
-async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
-    if reviewed:
-        inputs[3].baseline_digest = "d" * 64
-        inputs[3].revision_digest = "e" * 64
+async def stage_analysis(tmp_path, inputs):
     graph = build_graph(*inputs)
     original, = (n.properties for n in graph.nodes if n.label == "Capture")
     path = tmp_path / "stage.rl"
@@ -225,25 +222,46 @@ async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
     headline = measure(*inputs[:3])
     projection = headline.projection
     a, b, c = projection.show_ids
-    supporters = {a: 2, b: 2, c: 1}
     run = GDSRun(projection_digest=projection.digest(), neo4j_version="db", gds_version="plugin",
                  settings={"seed": 2}, rows=[
                      GDSResult(show_id=s, component=int(s == c), community=int(s == c), betweenness=0.0)
                      for s in (c, b, a)
                  ])
-    missing = run.rows.pop()
+    return writer, headline, run, original
+
+
+async def test_reject_missing_gds_row(tmp_path, inputs):
+    writer, headline, run, _ = await stage_analysis(tmp_path, inputs)
+    run.rows.pop()
     with pytest.raises(ValueError, match="missing"):
         writer.write_analysis(headline, run)
-    run.rows.append(missing)
+
+
+async def test_reject_duplicate_pair(tmp_path, inputs):
+    writer, headline, run, _ = await stage_analysis(tmp_path, inputs)
     headline.links.append(headline.links[0])
     with pytest.raises(ValueError, match="duplicate"):
         writer.write_analysis(headline, run)
-    headline.links.pop()
-    headline.supporters[a] = 1
+
+
+async def test_reject_weight_exceeding_show_support(tmp_path, inputs):
+    writer, headline, run, _ = await stage_analysis(tmp_path, inputs)
+    headline.supporters[headline.links[0].left] = 1
     with pytest.raises(ValueError, match="exceeds show support"):
         writer.write_analysis(headline, run)
-    headline.supporters[a] = supporters[a]
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+async def test_analysis_by_id_with_isolate(tmp_path, inputs, reviewed):
+    if reviewed:
+        inputs[3].baseline_digest = "d" * 64
+        inputs[3].revision_digest = "e" * 64
+    writer, headline, run, original = await stage_analysis(tmp_path, inputs)
+    projection = headline.projection
+    a, b, c = projection.show_ids
+    supporters = {a: 2, b: 2, c: 1}
     writer.write_analysis(headline, run)
+    path = writer.path
     reopened = read_graph(path)
     assert evidence_manifest(reopened) == original
     assert read_metrics(reopened) == run.model_copy(update={"rows": list(reversed(run.rows))})
