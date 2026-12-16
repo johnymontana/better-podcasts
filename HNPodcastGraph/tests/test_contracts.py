@@ -202,3 +202,26 @@ def test_review_spans_and_digest(capture, extractions):
             Addition(hn_id=7, mention=second.model_dump() | change, reason="Test")
     with pytest.raises(ValidationError):
         Addition(hn_id=7, mention=second, reason=" ")
+
+
+def test_deep_tree_with_children_first(capture):
+    data = capture.model_dump()
+    root, reply = data["items"][:2]
+    chain = [dict(reply, hn_id=i, parent_id=i - 1) for i in range(10_000, 1, -1)]
+    data["items"] = [*chain, root]
+    assert len(Capture.model_validate(data).items) == 10_000
+
+
+@pytest.mark.parametrize(("index", "change", "reason"), [
+    (0, {"parent_id": 2}, "root has a parent"),
+    (1, {"hn_id": 3}, "duplicate item"),
+    (2, {"ordinal": 0}, "duplicate sibling"),
+    (2, {"parent_id": None}, "missing parent"),
+    (2, {"parent_id": 3}, "cyclic"),
+    (5, {"parent_id": 7}, "cyclic"),
+])
+def test_invalid_tree(capture, index, change, reason):
+    data = capture.model_dump()
+    data["items"][index].update(change)
+    with pytest.raises(ValidationError, match=reason):
+        Capture.model_validate(data)
