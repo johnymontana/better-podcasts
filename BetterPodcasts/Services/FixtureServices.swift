@@ -155,6 +155,47 @@ final class FixtureServices: Sendable {
     }
 }
 
+extension AppServices {
+    var isGuestReviewFixture: Bool {
+        episodeFixture == "FixtureEpisode" && ProcessInfo.processInfo.environment["BP_TEST_FEED"] == "guests"
+    }
+}
+
+// Attach explicit credits to review-only listings without making them feed listings.
+extension AppModel {
+    func installGuestFixture(_ services: AppServices) async throws {
+        guard services.episodeFixture == "FixtureEpisode", let episodes,
+              let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let credit = FeedCredits.Credit(name: "Ari West", attributes: [
+            "role": "guest", "href": "https://fixtures.invalid/people/ari"
+        ])
+        for show in catalog {
+            let title = show.id == "atlas" ? "Night crossing" : "Lights at the harbor"
+            guard let item = starter.episodes.first(where: { $0.showID == show.id && $0.title == title })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            try await episodes.store.db.write { tx in
+                var update = FeedUpdate(status: .init())
+                try EpisodeRepository.updateCredits(.init(episodes: [item.id: [credit]]), for: show,
+                                                    items: [item], update: &update, tx: tx)
+            }
+        }
+        library.following = Set(catalog.map(\.id))
+    }
+
+    func withdrawGuestFixture(_ services: AppServices) async throws {
+        guard services.episodeFixture == "FixtureEpisode", let discussion else { return }
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        var replacement = try await DiscussionRepository.Seed.bundled(services: services)
+        replacement.revision += "-deleted"
+        // Only the reply supplies Night crossing. Its parent and the Port credit survive.
+        guard let reply = replacement.posts.firstIndex(where: { $0.id == 3 })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        replacement.posts[reply].state = .deleted
+        try await discussion.importSeed(replacement, starter: starter)
+    }
+}
+
 actor FixtureSpeech: SpeechProvider {
     enum Mode { case complete, expire, hold, oversized }
     private(set) var status: SpeechAssets = .installed("en_US")

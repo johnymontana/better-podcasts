@@ -2131,6 +2131,40 @@ final class ManualFilterTests: XCTestCase {
 
 @MainActor
 final class GuestJourneyTests: XCTestCase {
+    func testDiscussionOnlyWithdrawalUpdatesOpenGuestAppearances() {
+        let app = openDiscover(largeText: true, feed: "guests", discussion: "episodes", forbidRequests: true)
+        app.buttons["Search"].firstMatch.tap()
+        let guest = app.buttons["guest.Ari West"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 8))
+        XCTAssertTrue(guest.label.contains("Guest spotlight"))
+        XCTAssertTrue(guest.label.contains("2 followed shows"))
+        tap(guest, in: app)
+        XCTAssertTrue(app.staticTexts["Verified guest credits in 2 of 9 cached episodes."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[atlasNight].label.contains("Night crossing"))
+        XCTAssertTrue(app.buttons[portLights].exists)
+        XCTAssertTrue(app.buttons["Play Night crossing"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Episode options").count, 2)
+        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 2)
+        capture("Guest appearances before review withdrawal")
+        tap(app.buttons["Withdraw review"], in: app)
+        XCTAssertTrue(app.staticTexts["No shared guests"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Guest appearances"].exists)
+        let coverage = app.staticTexts["Verified guest credits in 1 of 8 cached episodes."]
+        XCTAssertTrue(coverage.exists)
+        for id in [atlasNight, "Play Night crossing", "Episode options", "Download episode"] {
+            XCTAssertFalse(app.buttons[id].exists, id)
+        }
+        capture("Guest appearances after review withdrawal")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textFields["Shows, episodes, comments"].waitForExistence(timeout: 5))
+        XCTAssertFalse(guest.exists)
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Guests"], in: app)
+        XCTAssertTrue(coverage.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No shared guests"].exists)
+        XCTAssertFalse(guest.exists)
+    }
+
     func testOfflineEvidenceInLibraryAndSearchThenUnfollow() {
         let app = openDiscover(feed: "guests")
         for (id, title) in [("1050462261", "Morning ferry"), ("394775318", "Crossing the bay")] {

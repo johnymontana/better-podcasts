@@ -155,6 +155,11 @@ final class AppModel {
             connectServices()
             syncArtwork()
             await prepareSnapshot()
+            #if DEBUG
+            if services.isGuestReviewFixture {
+                try await installGuestFixture(services)
+            }
+            #endif
             await prepareSearch()
         } catch {
             startupError = error.localizedDescription
@@ -226,9 +231,7 @@ final class AppModel {
     func guestDirectory(topicID: String?) async throws -> GuestDirectory {
         // Wait for optimistic follow edits to commit or roll back before reading the graph.
         await saving?.value
-        try Task.checkCancellation()
-        guard let episodes else { throw CancellationError() }
-        return try await episodes.guestDirectory(topicID: topicID)
+        return try await readListings { try await $0.guestDirectory(topicID: topicID) }
     }
 
     // One coordinator per presented search. A suggestion list can itself open

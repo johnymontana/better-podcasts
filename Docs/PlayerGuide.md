@@ -115,7 +115,7 @@ If preparation fails, **Try again** retries the local import. The previous revie
 
 ## Guest coverage
 
-In **Library → Guests**, check how many cached episodes on followed shows include an explicit guest role and a stable profile link or identifier. Open a show while connected to refresh its feed. A short feed can leave older credits in the cache. Unfollowing a show removes its appearances from results.
+In **Library → Guests**, check how many cached episodes on followed shows include an explicit guest role and a stable profile link or identifier. Open a show while connected to refresh its feed. A short feed can leave older credits in the cache. Unfollowing a show removes its appearances from results. If a withdrawn review was the only reason an episode was listed, it disappears from **Guest appearances** too. The guest drops out of Library and the Search spotlight when fewer than two followed shows have eligible credits.
 
 A name in the notes or a show-level credit can’t establish a guest appearance. None of the [114 initially sampled episodes](DiscoveryLab/feed-coverage.json) listed an explicit guest role. See the [identity rules](adr/0017-guest-credits.md) and [guest checks](CI.md#verified-guests) for a local example with two credits.
 
