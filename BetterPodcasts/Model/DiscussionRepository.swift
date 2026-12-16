@@ -499,15 +499,18 @@ struct DiscussionRepository: Sendable {
         }
     }
 
-    func sources(show: Podcast, episodeID: String? = nil) async throws -> [Source] {
-        let expected = await store.publication.current
-        return try await store.db.read { tx in
+    struct SourcePage: Sendable {
+        let revision: LibraryStore.Revision
+        let items: [Source]
+    }
+
+    func sources(show: Podcast, episodeID: String? = nil) async throws -> SourcePage {
+        try await store.db.read { tx in
             let revision = try LibraryStore.Revision(in: tx)
-            if let expected, revision != expected { throw EpisodeRepository.ExpiredCursor() }
             if let episodeID {
                 let scope = AssociationScope.episode(show: show.id, id: episodeID)
                 if let match = try Self.associations(scope, in: tx, revision: revision).first {
-                    return match.sources
+                    return SourcePage(revision: revision, items: match.sources)
                 }
             }
             let row = try tx.run("""
@@ -516,14 +519,15 @@ struct DiscussionRepository: Sendable {
                 WHERE n.revision = s.discussion AND n.id = p.commentID
                 RETURN p.commentID AS id, n.created AS created, m.context AS context LIMIT 1
                 """).first
-            return [try Source(id: row?.get("id") ?? show.commentID, created: row?.get("created"),
-                               context: row?.get("context"), certainty: nil, explanation: nil,
-                               preorder: 0, start: 0)]
+            let fallback = try Source(id: row?.get("id") ?? show.commentID, created: row?.get("created"),
+                                      context: row?.get("context"), certainty: nil, explanation: nil,
+                                      preorder: 0, start: 0)
+            return SourcePage(revision: revision, items: [fallback])
         }
     }
 
     func source(show: Podcast, episodeID: String? = nil) async throws -> Source {
-        let results = try await sources(show: show, episodeID: episodeID)
+        let results = try await sources(show: show, episodeID: episodeID).items
         return results.first(where: \.isEpisode) ?? results[0]
     }
 

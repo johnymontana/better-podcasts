@@ -93,13 +93,23 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         let collection = try await repo.mentionedEpisodes()
         let id = try XCTUnwrap(collection.items.first?.episode?.id)
         try await repo.store.db.write("MATCH (s:Player) SET s.feedRevision = 'committed'")
+        let committed = try await repo.sources(show: atlas, episodeID: id)
+        XCTAssertEqual(committed.revision.feed, "committed")
+        XCTAssertEqual(committed.items.map(\.id), [2, 3])
+        let showOnly = try await repo.sources(show: atlas)
+        XCTAssertEqual(showOnly.revision, committed.revision)
+        XCTAssertEqual(showOnly.items.map(\.id), [atlas.commentID])
+        XCTAssertNil(showOnly.items.first?.certainty)
+        XCTAssertEqual(app.discussionVersion, collection.revision)
+        XCTAssertNotEqual(committed.revision, app.discussionVersion)
         do {
-            _ = try await app.readDiscussion { try await $0.sources(show: atlas, episodeID: id) }
+            _ = try await app.readSources(show: atlas, episodeID: id)
             XCTFail("A source must belong to the visible publication")
         } catch is EpisodeRepository.ExpiredCursor {}
         try await repo.store.updatePublication()
-        let sources = try await app.readDiscussion { try await $0.sources(show: atlas, episodeID: id) }
-        XCTAssertEqual(sources.map(\.id), [2, 3])
+        let visible = try await app.readSources(show: atlas, episodeID: id)
+        XCTAssertEqual(visible.revision, committed.revision)
+        XCTAssertEqual(visible.items.map(\.id), [2, 3])
         try await repo.store.db.write("MATCH (s:Player) SET s.discussionStarter = 'mismatch'")
         do {
             _ = try await repo.sources(show: atlas, episodeID: id)
@@ -192,11 +202,11 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
             XCTAssertNil(items[2].episode)
             XCTAssertEqual(items[2].id.target, "https://example.org/port/lost")
             mixed = try XCTUnwrap(items.first?.episode)
-            let sources = try await repo.sources(show: atlas, episodeID: mixed.id)
+            let sources = try await repo.sources(show: atlas, episodeID: mixed.id).items
             XCTAssertEqual(sources.map(\.id), [2, 3])
             XCTAssertEqual(sources.map(\.certainty), [.confirmed, .possible])
             XCTAssertEqual(sources.last?.explanation, "The guest appeared twice.")
-            let different = try await repo.sources(show: port, episodeID: mixed.id)
+            let different = try await repo.sources(show: port, episodeID: mixed.id).items
             XCTAssertEqual(different.map(\.id), [4])
             XCTAssertNil(different.first?.certainty)
             let nested = try await repo.thread(id: 3)
@@ -209,11 +219,11 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
             XCTAssertEqual(parent?.associations.map(\.id), [items[0].id, items[1].id])
             let unavailable = try await repo.thread(id: items[2].primary.id)
             XCTAssertEqual(unavailable?.associations.map(\.id), [items[2].id, items[3].id])
-            let sourceOnly = try await repo.sources(show: port, episodeID: items[2].id.target)
+            let sourceOnly = try await repo.sources(show: port, episodeID: items[2].id.target).items
             XCTAssertEqual(sourceOnly.map(\.id), [port.commentID])
             XCTAssertNil(sourceOnly.first?.certainty)
             let possible = try XCTUnwrap(items.last?.episode)
-            let tentative = try await repo.sources(show: atlas, episodeID: possible.id)
+            let tentative = try await repo.sources(show: atlas, episodeID: possible.id).items
             XCTAssertEqual(tentative.map(\.certainty), [.possible])
             XCTAssertEqual(tentative.first?.explanation, "The guest appeared twice.")
             let answers = try await repo.answerSources(show: "atlas", post: 3, term: "guest")
@@ -229,7 +239,8 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(nested?.associations.count, 0)
         let (shows, _) = try await store.load(catalog: catalog)
         let fallback = try await repo.sources(show: XCTUnwrap(shows.first { $0.id == "atlas" }), episodeID: mixed.id)
-        XCTAssertNil(fallback.first?.certainty)
+        XCTAssertEqual(fallback.revision, remaining.revision)
+        XCTAssertNil(fallback.items.first?.certainty)
     }
 
     @MainActor
@@ -290,7 +301,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(collection.items[1].primary.id, 12)
         let nested = try await repo.thread(id: 12)
         XCTAssertEqual(nested?.associations.map(\.id.target), targets.map(\.id))
-        let sources = try await repo.sources(show: acquired, episodeID: mixed.id)
+        let sources = try await repo.sources(show: acquired, episodeID: mixed.id).items
         XCTAssertEqual(sources.map(\.id), [11, 12])
         XCTAssertEqual(sources.map(\.certainty), [.possible, .confirmed])
     }
@@ -710,7 +721,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(listing.id.show, show)
         XCTAssertEqual(listing.title, "How Visa built its payment network")
         XCTAssertEqual(listing.primary.id, 50877348)
-        let sources = try await repo.sources(show: acquired, episodeID: visa)
+        let sources = try await repo.sources(show: acquired, episodeID: visa).items
         XCTAssertEqual(sources.map(\.id), [50877348])
         XCTAssertEqual(sources.map(\.certainty), [.confirmed])
         let reply = try await repo.thread(id: 50877348)
