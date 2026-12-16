@@ -4,7 +4,9 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter
-from contextlib import closing
+from collections.abc import Callable
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 from importlib.metadata import version
 from pathlib import Path
@@ -12,6 +14,7 @@ from pathlib import Path
 from neo4j_graphrag.components.base import Component, DataModel
 from neo4j_graphrag.experimental.pipeline import Pipeline
 from neo4j_graphrag.llm import OpenAILLM
+from neo4j_graphrag.llm.types import LLMResponse, LLMUsage
 from neo4j_graphrag.types import LLMMessage
 from neo4j_graphrag.utils.rate_limit import NoOpRateLimitHandler
 from openai import OpenAIError
@@ -172,35 +175,146 @@ def _cost(budget: Budget, inputs: int, outputs: int) -> Decimal:
             + budget.output_usd_per_million * outputs) / 1_000_000
 
 
-def read_cost(run_dir: Path, budget: Budget) -> Cost:
-    """Reconcile the whole ledger, including unsuccessful and interrupted attempts."""
-    path = run_dir / "extract" / "attempts.sqlite"
-    inputs = outputs = unknown = attempts = 0
-    prompt_attempts = Counter()
-    reserved = Decimal(0)
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        rows = db.execute("SELECT usage, usd, input_bound, versions FROM attempts")
+@dataclass(frozen=True)
+class _Stage:
+    prompt: str
+    versions: str
+    source: Callable[[str], dict] | None = None
+
+    def messages(self, data: str, text: str) -> list[LLMMessage]:
+        messages = [LLMMessage(role="system", content=self.prompt),
+                    LLMMessage(role="user", content=data)]
+        if self.source:
+            messages.append(LLMMessage(role="user", content=_json(self.source(text))))
+        return messages
+
+
+def _stages(capture: Capture, model: str) -> tuple[_Stage, ...]:
+    base = {
+        "model": model, "normalization": capture.normalization,
+        "prompt_digest": PROMPT_DIGEST, "schema_digest": SCHEMA_DIGEST,
+        "max_completion_tokens": MAX_OUTPUT,
+        "packages": {p: version(p) for p in ("neo4j-graphrag", "openai", "pydantic")},
+    }
+
+    def retry(prompt: str, source=None) -> _Stage:
+        versions = base | {"prompt_digest": _digest(prompt), "retry_of": PROMPT_DIGEST}
+        return _Stage(prompt, _json(versions), source)
+
+    return (
+        _Stage(PROMPT, _json(base)),
+        retry(RETRY_PROMPT),
+        retry(SOURCE_PROMPT, lambda text: {"text": text}),
+        retry(SPELLING_PROMPT, lambda text: {"text": text, "words": text.split()}),
+    )
+
+
+@dataclass(frozen=True)
+class _Request:
+    key: str
+    versions: str
+    messages: list[LLMMessage]
+
+
+@dataclass
+class _AttemptLedger:
+    db: sqlite3.Connection
+    budget: Budget
+
+    @staticmethod
+    def path(run_dir: Path) -> Path:
+        return run_dir / "extract" / "attempts.sqlite"
+
+    @classmethod
+    @contextmanager
+    def open(cls, run_dir: Path, budget: Budget, *, replay: bool):
+        path = cls.path(run_dir)
+        if not replay:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        uri = path.resolve().as_uri() + ("?mode=ro" if replay else "")
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if not replay:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS attempts (
+                        id INTEGER PRIMARY KEY, cache_key TEXT, versions TEXT, budget TEXT,
+                        input_bound INTEGER, usd TEXT, status TEXT, usage TEXT, response TEXT
+                    )
+                """)
+            yield cls(db, budget)
+
+    def cached(self, key: str) -> tuple[str, str] | None:
+        return self.db.execute("""
+            SELECT status, response FROM attempts WHERE cache_key = ?
+            AND status IN ('ok', 'unsupported_link', 'unsupported_span',
+                           'unsupported_context', 'duplicate_mention')
+            ORDER BY status = 'ok' DESC, id DESC LIMIT 1
+        """, (key,)).fetchone()
+
+    @contextmanager
+    def reserve(self, request: _Request, input_bound: int):
+        """Commit the debit on successful setup, before dispatch."""
+        reserved = _cost(self.budget, input_bound, MAX_OUTPUT)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            spent = sum(Decimal(row[0]) for row in self.db.execute("SELECT usd FROM attempts"))
+            if reserved + spent > self.budget.max_usd:
+                raise _Failure("budget_exhausted")
+            row = self.db.execute("""
+                INSERT INTO attempts (cache_key, versions, budget, input_bound, usd, status)
+                VALUES (?, ?, ?, ?, ?, 'reserved')
+            """, (request.key, request.versions, self.budget.model_dump_json(), input_bound,
+                  str(reserved)))
+            yield row.lastrowid
+
+    @staticmethod
+    def _measured(usage: LLMUsage | None) -> tuple[int, int] | None:
+        if usage:
+            i, o = usage.request_tokens or 0, usage.response_tokens or 0
+            if i > 0 and o > 0 and usage.total_tokens == i + o:
+                return i, o
+        return None
+
+    def settle(self, attempt: int, status: str, raw: LLMResponse | None = None):
+        usage = raw.usage if raw else None
+        tokens = self._measured(usage)
+        actual = str(_cost(self.budget, *tokens)) if tokens else None
+        with self.db:
+            self.db.execute("""
+                UPDATE attempts SET usd = COALESCE(?, usd), status = ?, usage = ?, response = ?
+                WHERE id = ?
+            """, (actual, status, usage.model_dump_json() if usage else None,
+                  raw.content if raw else None, attempt))
+
+    def read_cost(self) -> Cost:
+        inputs = outputs = unknown = 0
+        prompt_attempts = Counter()
+        reserved = Decimal(0)
+        rows = self.db.execute("SELECT usage, usd, input_bound, versions FROM attempts")
         for usage, usd, bound, versions in rows:
-            attempts += 1
             prompt_attempts[json.loads(versions)["prompt_digest"]] += 1
-            tokens = json.loads(usage) if usage else {}
-            i, o = tokens.get("request_tokens") or 0, tokens.get("response_tokens") or 0
-            if i > 0 and o > 0 and tokens.get("total_tokens") == i + o:
-                inputs += i
-                outputs += o
-                expected = _cost(budget, i, o)
+            tokens = self._measured(LLMUsage.model_validate_json(usage) if usage else None)
+            if tokens:
+                inputs += tokens[0]
+                outputs += tokens[1]
+                expected = _cost(self.budget, *tokens)
             else:
                 unknown += 1
-                expected = _cost(budget, bound, MAX_OUTPUT)
+                expected = _cost(self.budget, bound, MAX_OUTPUT)
                 reserved += expected
             if expected != Decimal(usd):
                 raise ValueError("Inconsistent attempt ledger")
-    measured = _cost(budget, inputs, outputs)
-    if measured + reserved > budget.max_usd:
-        raise ValueError("Run budget exceeded")
-    return Cost(attempts=attempts, prompt_attempts=dict(prompt_attempts),
-                unknown_usage=unknown, input_tokens=inputs, output_tokens=outputs,
-                measured_usd=measured, reserved_usd=reserved)
+        measured = _cost(self.budget, inputs, outputs)
+        if measured + reserved > self.budget.max_usd:
+            raise ValueError("Run budget exceeded")
+        return Cost(attempts=prompt_attempts.total(), prompt_attempts=dict(prompt_attempts),
+                    unknown_usage=unknown, input_tokens=inputs, output_tokens=outputs,
+                    measured_usd=measured, reserved_usd=reserved)
+
+
+def read_cost(run_dir: Path, budget: Budget) -> Cost:
+    """Reconcile the whole ledger, including unsuccessful and interrupted attempts."""
+    with _AttemptLedger.open(run_dir, budget, replay=True) as ledger:
+        return ledger.read_cost()
 
 
 class _Result(DataModel):
@@ -210,36 +324,40 @@ class _Result(DataModel):
 class ExtractMentions(Component):
     """A GraphRAG task for one post. Only the item ID is a pipeline input."""
 
-    def __init__(self, capture: Capture, db: sqlite3.Connection, model: str, budget: Budget,
-                 replay: bool):
+    def __init__(self, capture: Capture, ledger: _AttemptLedger, model: str, replay: bool):
         self.items = {item.hn_id: item for item in capture.items}
-        self.db = db
+        self.ledger = ledger
         self.model = model
-        self.budget = budget
         self.replay = replay
         self.llm = None
-        self.versions = _json({
-            "model": model, "normalization": capture.normalization,
-            "prompt_digest": PROMPT_DIGEST, "schema_digest": SCHEMA_DIGEST,
-            "max_completion_tokens": MAX_OUTPUT,
-            "packages": {p: version(p) for p in ("neo4j-graphrag", "openai", "pydantic")},
-        })
-        if not replay:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS attempts (
-                    id INTEGER PRIMARY KEY, cache_key TEXT, versions TEXT, budget TEXT,
-                    input_bound INTEGER, usd TEXT, status TEXT, usage TEXT, response TEXT
-                )
-            """)
+        self.stages = _stages(capture, model)
 
-    def _prepare_attempt(self, key: str, versions: str, input_bound: int) -> int:
-        reserved = _cost(self.budget, input_bound, MAX_OUTPUT)
-        # Serialize the check and debit. A crash or unknown usage keeps the full debit.
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
-            spent = sum(Decimal(row[0]) for row in self.db.execute("SELECT usd FROM attempts"))
-            if reserved + spent > self.budget.max_usd:
-                raise _Failure("budget_exhausted")
+    def _select(self, window: dict) -> str | _Request:
+        """Reuse a grounded response or choose exactly one request for this resume."""
+        data = _json(window)
+        for stage in self.stages:
+            key = _digest(_json([stage.versions, data]))
+            cached = self.ledger.cached(key)
+            if cached and cached[0] == "ok":
+                return cached[1]
+            # Only grounding rejections advance. Retry the final stage on exhaustion.
+            if not cached or stage is self.stages[-1]:
+                if self.replay:
+                    raise _Failure("cache_miss")
+                return _Request(key, stage.versions, stage.messages(data, window["text"]))
+        raise AssertionError("Missing extraction stages")
+
+    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
+        request = self._select(window)
+        if isinstance(request, str):
+            return _ground(request, window, offset)
+        # Upper bound byte-level tokens by UTF-8 bytes, including the structured
+        # response schema, plus room for chat framing. Guard pathological link lists.
+        input_bound = len(_json([request.messages, Answer.model_json_schema()]).encode()) + 1024
+        if input_bound > 65536:
+            raise _Failure("input_too_large")
+
+        with self.ledger.reserve(request, input_bound) as attempt:
             if self.llm is None:
                 # Neither layer may retry behind the ledger. Resume retries failed windows.
                 try:
@@ -247,63 +365,14 @@ class ExtractMentions(Component):
                                          rate_limit_handler=NoOpRateLimitHandler())
                 except OpenAIError:
                     raise _Failure("provider_configuration") from None
-            row = self.db.execute("""
-                INSERT INTO attempts (cache_key, versions, budget, input_bound, usd, status)
-                VALUES (?, ?, ?, ?, ?, 'reserved')
-            """, (key, versions, self.budget.model_dump_json(), input_bound, str(reserved)))
-            return row.lastrowid
-
-    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
-        data = _json(window)
-        # A resume can clarify a rejected span without invalidating successful
-        # windows. Only one request is sent per window in any invocation.
-        versions = self.versions
-        for prompt in (PROMPT, RETRY_PROMPT, SOURCE_PROMPT, SPELLING_PROMPT):
-            if prompt != PROMPT:
-                versions = _json(json.loads(versions) | {"prompt_digest": _digest(prompt),
-                                                          "retry_of": PROMPT_DIGEST})
-            key = _digest(_json([versions, data]))
-            cached = self.db.execute("""
-                SELECT status, response FROM attempts WHERE cache_key = ?
-                AND status IN ('ok', 'unsupported_link', 'unsupported_span',
-                               'unsupported_context', 'duplicate_mention')
-                ORDER BY status = 'ok' DESC, id DESC LIMIT 1
-            """, (key,)).fetchone()
-            if not cached:
-                break
-            if cached[0] == "ok":
-                return _ground(cached[1], window, offset)
-        if self.replay:
-            raise _Failure("cache_miss")
-
-        messages = [LLMMessage(role="system", content=prompt), LLMMessage(role="user", content=data)]
-        if prompt in (SOURCE_PROMPT, SPELLING_PROMPT):
-            source = {"text": window["text"]}
-            if prompt == SPELLING_PROMPT:
-                source["words"] = window["text"].split()
-            messages.append(LLMMessage(role="user", content=_json(source)))
-        # Upper bound byte-level tokens by UTF-8 bytes, including the structured
-        # response schema, plus room for chat framing. Guard pathological link lists.
-        input_bound = len(_json([messages, Answer.model_json_schema()]).encode()) + 1024
-        if input_bound > 65536:
-            raise _Failure("input_too_large")
-
-        attempt = self._prepare_attempt(key, versions, input_bound)
         try:
-            raw = await self.llm.ainvoke(messages, response_format=Answer,
+            raw = await self.llm.ainvoke(request.messages, response_format=Answer,
                                          max_completion_tokens=MAX_OUTPUT, store=False)
         except Exception:
-            with self.db:
-                self.db.execute("UPDATE attempts SET status = 'provider_failure' WHERE id = ?",
-                                (attempt,))
+            self.ledger.settle(attempt, "provider_failure")
             raise _Failure("provider_failure") from None
 
         usage = raw.usage
-        actual = None
-        if usage and (usage.request_tokens or 0) > 0 and (usage.response_tokens or 0) > 0:
-            if usage.total_tokens == usage.request_tokens + usage.response_tokens:
-                actual = str(_cost(self.budget, usage.request_tokens, usage.response_tokens))
-
         status = "invalid_response"
         try:
             if usage and ((usage.request_tokens or 0) > input_bound
@@ -316,11 +385,7 @@ class ExtractMentions(Component):
             status = str(error)
             raise
         finally:
-            with self.db:
-                self.db.execute("""
-                    UPDATE attempts SET usd = COALESCE(?, usd), status = ?, usage = ?, response = ?
-                    WHERE id = ?
-                """, (actual, status, usage.model_dump_json() if usage else None, raw.content, attempt))
+            self.ledger.settle(attempt, status, raw)
 
     async def run(self, hn_id: int) -> _Result:
         item = self.items[hn_id]
@@ -341,28 +406,24 @@ async def extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget
     """Resume the run, or read cached evidence only. Any failed item blocks publication."""
     if not model.strip():
         raise ValueError("an OpenAI model is required")
-    path = run_dir / "extract" / "attempts.sqlite"
-    if replay and not path.is_file():
+    if replay and not _AttemptLedger.path(run_dir).is_file():
         return [
             Extraction(hn_id=item.hn_id, status="failed", mentions=[], error="cache_miss")
             if item.state == "available"
             else Extraction(hn_id=item.hn_id, status="unavailable", mentions=[])
             for item in capture.items
         ]
-    if not replay:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(path.resolve().as_uri() + ("?mode=ro" if replay else ""), uri=True)
-    task = ExtractMentions(capture, db, model, budget, replay)
-    pipe = Pipeline()
-    pipe.add_component(task, "extract")
-    try:
-        results = []
-        for item in capture.items:
-            run = await pipe.run({"extract": {"hn_id": item.hn_id}})
-            results.append(Extraction.model_validate(run.result["extract"]["extraction"]))
-        validate_extractions(capture, results)
-        return results
-    finally:
-        db.close()
-        if task.llm is not None:
-            await task.llm.aclose()
+    with _AttemptLedger.open(run_dir, budget, replay=replay) as ledger:
+        task = ExtractMentions(capture, ledger, model, replay)
+        pipe = Pipeline()
+        pipe.add_component(task, "extract")
+        try:
+            results = []
+            for item in capture.items:
+                run = await pipe.run({"extract": {"hn_id": item.hn_id}})
+                results.append(Extraction.model_validate(run.result["extract"]["extraction"]))
+            validate_extractions(capture, results)
+            return results
+        finally:
+            if task.llm is not None:
+                await task.llm.aclose()

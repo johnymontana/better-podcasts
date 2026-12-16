@@ -195,6 +195,26 @@ async def test_retry_grounding_on_resume_keeps_original_evidence(single, provide
     assert provider.await_count == 4
 
 
+async def test_last_stage_retries_until_grounded_then_reuses_cache(single, provider, tmp_path):
+    provider.return_value = response(reference("ECHO"))
+    for count in range(1, 5):
+        failed, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
+        assert failed.error == "unsupported_span" and provider.await_count == count
+    miss, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True)
+    assert miss.error == "cache_miss" and provider.await_count == 4
+
+    provider.return_value = response(reference())
+    good = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
+    assert good[0].mentions[0].quote == "Echo"
+    assert provider.await_args_list[4] == provider.await_args_list[3]
+    records = attempts(tmp_path)
+    assert records[4]["cache_key"] == records[3]["cache_key"]
+    for replay in (False, True):
+        assert await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET,
+                                   replay=replay) == good
+    assert provider.await_count == 5 and attempts(tmp_path) == records
+
+
 async def test_parent_is_never_a_reply_span(capture, provider, tmp_path):
     capture.items = capture.items[:2]
     capture.items[0].text = "I recommend Echo"
@@ -228,6 +248,11 @@ async def test_pre_dispatch_and_resume_budget(single, provider, tmp_path, caplog
     records = [dict(row) for row in attempts(tmp_path)]
     assert all(Decimal(row["usd"]) == cost for row in records)
     assert "synthetic-private-key" not in str(records) + caplog.text
+    totals = stage.read_cost(tmp_path, cap)
+    assert totals.unknown_usage == 2 and totals.reserved_usd == cost * 2
+    assert totals.measured_usd == 0
+    with pytest.raises(ValueError, match="Run budget exceeded"):
+        stage.read_cost(tmp_path, limited)
 
 
 async def test_cache_invalidation_usage_and_offline_replay(capture, provider, tmp_path, monkeypatch):
@@ -270,6 +295,8 @@ async def test_no_credentials_for_replay_or_denied_attempt(single, provider, tmp
     assert missing.error == "cache_miss" and not (tmp_path / "extract").exists()
     denied, = await stage.extract(single, tmp_path, model=MODEL, budget=zero)
     assert denied.error == "budget_exhausted" and not attempts(tmp_path)
+    unconfigured, = await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET)
+    assert unconfigured.error == "provider_configuration" and not attempts(tmp_path)
     provider.assert_not_awaited()
 
 
