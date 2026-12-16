@@ -4,8 +4,8 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
-from contextlib import closing, contextmanager, nullcontext
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from importlib.metadata import version
@@ -317,47 +317,27 @@ def read_cost(run_dir: Path, budget: Budget) -> Cost:
         return ledger.read_cost()
 
 
-class _Result(DataModel):
-    extraction: Extraction
+@dataclass(frozen=True)
+class _Replay:
+    cached: Callable[[str], tuple[str, str] | None]
 
 
-class ExtractMentions(Component):
-    """A GraphRAG task for one post. Only the item ID is a pipeline input."""
+@dataclass
+class _Live:
+    ledger: _AttemptLedger
+    model: str
+    llm: OpenAILLM | None = None
 
-    def __init__(self, capture: Capture, ledger: _AttemptLedger | None, model: str, replay: bool):
-        self.items = {item.hn_id: item for item in capture.items}
-        self.ledger = ledger
-        self.model = model
-        self.replay = replay
-        self.llm = None
-        self.stages = _stages(capture, model)
+    def cached(self, key: str) -> tuple[str, str] | None:
+        return self.ledger.cached(key)
 
-    def _select(self, window: dict) -> str | _Request:
-        """Reuse a grounded response or choose exactly one request for this resume."""
-        data = _json(window)
-        for stage in self.stages:
-            key = _digest(_json([stage.versions, data]))
-            cached = self.ledger.cached(key) if self.ledger is not None else None
-            if cached and cached[0] == "ok":
-                return cached[1]
-            # Only grounding rejections advance. Retry the final stage on exhaustion.
-            if not cached or stage is self.stages[-1]:
-                if self.replay:
-                    raise _Failure("cache_miss")
-                return _Request(key, stage.versions, stage.messages(data, window["text"]))
-        raise AssertionError("Missing extraction stages")
-
-    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
-        request = self._select(window)
-        if isinstance(request, str):
-            return _ground(request, window, offset)
+    async def dispatch(self, request: _Request, window: dict, offset: int) -> list[Mention]:
         # Upper bound byte-level tokens by UTF-8 bytes, including the structured
         # response schema, plus room for chat framing. Guard pathological link lists.
         input_bound = len(_json([request.messages, Answer.model_json_schema()]).encode()) + 1024
         if input_bound > 65536:
             raise _Failure("input_too_large")
 
-        assert self.ledger is not None  # Only live requests can reach dispatch.
         with self.ledger.reserve(request, input_bound) as attempt:
             if self.llm is None:
                 # Neither layer may retry behind the ledger. Resume retries failed windows.
@@ -388,6 +368,60 @@ class ExtractMentions(Component):
         finally:
             self.ledger.settle(attempt, status, raw)
 
+
+@asynccontextmanager
+async def _inputs(run_dir: Path, budget: Budget, model: str, *,
+                  replay: bool) -> AsyncIterator[_Live | _Replay]:
+    if replay:
+        if not _AttemptLedger.path(run_dir).exists():
+            yield _Replay(lambda key: None)
+        else:
+            with _AttemptLedger.open(run_dir, budget, replay=True) as ledger:
+                yield _Replay(ledger.cached)
+        return
+
+    with _AttemptLedger.open(run_dir, budget, replay=False) as ledger:
+        live = _Live(ledger, model)
+        try:
+            yield live
+        finally:
+            if live.llm is not None:
+                await live.llm.aclose()
+
+
+class _Result(DataModel):
+    extraction: Extraction
+
+
+class ExtractMentions(Component):
+    """A GraphRAG task for one post. Only the item ID is a pipeline input."""
+
+    def __init__(self, capture: Capture, source: _Live | _Replay, model: str):
+        self.items = {item.hn_id: item for item in capture.items}
+        self.source = source
+        self.stages = _stages(capture, model)
+
+    def _select(self, window: dict) -> str | _Request:
+        """Reuse a grounded response or choose exactly one request for this resume."""
+        data = _json(window)
+        for stage in self.stages:
+            key = _digest(_json([stage.versions, data]))
+            cached = self.source.cached(key)
+            if cached and cached[0] == "ok":
+                return cached[1]
+            # Only grounding rejections advance. Retry the final stage on exhaustion.
+            if not cached or stage is self.stages[-1]:
+                return _Request(key, stage.versions, stage.messages(data, window["text"]))
+        raise AssertionError("Missing extraction stages")
+
+    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
+        request = self._select(window)
+        if isinstance(request, str):
+            return _ground(request, window, offset)
+        if isinstance(self.source, _Replay):
+            raise _Failure("cache_miss")
+        return await self.source.dispatch(request, window, offset)
+
     async def run(self, hn_id: int) -> _Result:
         item = self.items[hn_id]
         if item.state != "available":
@@ -407,18 +441,12 @@ async def extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget
     """Resume the run, or read cached evidence only. Any failed item blocks publication."""
     if not model.strip():
         raise ValueError("an OpenAI model is required")
-    missing = replay and not _AttemptLedger.path(run_dir).exists()
-    with nullcontext() if missing else _AttemptLedger.open(run_dir, budget, replay=replay) as ledger:
-        task = ExtractMentions(capture, ledger, model, replay)
+    async with _inputs(run_dir, budget, model, replay=replay) as source:
         pipe = Pipeline()
-        pipe.add_component(task, "extract")
-        try:
-            results = []
-            for item in capture.items:
-                run = await pipe.run({"extract": {"hn_id": item.hn_id}})
-                results.append(Extraction.model_validate(run.result["extract"]["extraction"]))
-            validate_extractions(capture, results)
-            return results
-        finally:
-            if task.llm is not None:
-                await task.llm.aclose()
+        pipe.add_component(ExtractMentions(capture, source, model), "extract")
+        results = []
+        for item in capture.items:
+            run = await pipe.run({"extract": {"hn_id": item.hn_id}})
+            results.append(Extraction.model_validate(run.result["extract"]["extraction"]))
+        validate_extractions(capture, results)
+        return results
