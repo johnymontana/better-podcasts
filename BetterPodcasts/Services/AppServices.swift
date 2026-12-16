@@ -15,14 +15,21 @@ struct AppServices: Sendable {
         downloadsDirectory.deletingLastPathComponent().appending(component: "PinnedArtwork", directoryHint: .isDirectory)
     }
     let sessionID: String
-    let catalogName: String
+
+    struct Resources: Sendable, Equatable {
+        let catalog, discussion, starterCatalog, starterManifest: String
+
+        static let production = Resources(catalog: "Catalog", discussion: "seed",
+                                          starterCatalog: "StarterCatalog", starterManifest: "StarterManifest")
+    }
+
+    let resources: Resources
+    var catalogName: String { resources.catalog }
     private let artworkSession: URLSession
 
     #if DEBUG
     var fixtures: FixtureServices?
     var artworkResponse: (@Sendable () async throws -> Data)?
-    var retractPair = false
-    var episodeFixture: String?
     #endif
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -38,9 +45,16 @@ struct AppServices: Sendable {
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             let live = environment["BP_TEST_MODE"] == "live"
-            let discussion = environment["BP_TEST_DISCUSSION"]
-            if !live, environment["BP_TEST_MODE"] != "baseline", discussion == "episodes" || discussion == "withdrawal" {
-                episodeFixture = discussion == "withdrawal" ? "FixtureWithdrawal" : "FixtureEpisode"
+            let fixtures = live ? nil : FixtureServices(
+                variant: .init(environment: environment),
+                failDiscussionRead: environment["BP_TEST_DISCUSSION_READ"] == "fail-once",
+                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
+                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
+                forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
+            )
+            self.fixtures = fixtures
+            resources = fixtures?.variant.resources ?? .production
+            if fixtures?.variant.isEpisodeReview == true {
                 // Exercise a fresh offline launch and remember later changes across relaunches.
                 let defaults = UserDefaults(suiteName: sessionID)
                 if defaults?.object(forKey: "offlineMode") == nil { defaults?.set(true, forKey: "offlineMode") }
@@ -48,21 +62,6 @@ struct AppServices: Sendable {
             policy = NetworkPolicy(suite: sessionID)
             localModel = FixtureModel(behavior: environment["BP_TEST_MODEL"])
             if !live, environment["BP_TEST_SPEECH"] == "missing" { speech = FixtureSpeech(missing: true) }
-            fixtures = live ? nil : FixtureServices(
-                isEpisodeReview: episodeFixture != nil,
-                isBaseline: environment["BP_TEST_MODE"] == "baseline",
-                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
-                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
-                forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
-            )
-            if episodeFixture != nil {
-                catalogName = "FixtureEpisodeCatalog"
-            } else if !live, discussion == "pair" || discussion == "retracted" {
-                catalogName = "FixturePairCatalog"
-                retractPair = discussion == "retracted"
-            } else {
-                catalogName = live ? "Catalog" : "FixtureCatalog"
-            }
             artworkSession = URLSession(configuration: .ephemeral)
             return
         }
@@ -76,7 +75,7 @@ struct AppServices: Sendable {
         artworkDirectory = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
         sessionID = base
         policy = NetworkPolicy(suite: nil)
-        catalogName = "Catalog"
+        resources = .production
         artworkSession = .shared
     }
 
@@ -97,6 +96,16 @@ struct AppServices: Sendable {
 
     var preferences: UserDefaults {
         databaseURL == nil ? .standard : UserDefaults(suiteName: sessionID)!
+    }
+
+    @concurrent
+    func catalogData() async throws -> Data {
+        #if DEBUG
+        if fixtures?.variant.isBaseline == true { return try BaselineFixture.catalog() }
+        #endif
+        guard let url = Bundle.main.url(forResource: resources.catalog, withExtension: "json")
+        else { throw CocoaError(.fileNoSuchFile) }
+        return try Data(contentsOf: url)
     }
 
     @concurrent

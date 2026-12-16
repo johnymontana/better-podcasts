@@ -14,9 +14,9 @@ extension EpisodeFixtureTests {
         return result
     }
 
-    func episodeFixture(_ mode: String) -> AppServices {
+    func episodeFixture(_ mode: String, feed: String = "normal") -> AppServices {
         let services = AppServices(environment: ["BP_TEST_MODE": "fixtures", "BP_TEST_LIBRARY": UUID().uuidString,
-                                                 "BP_TEST_DISCUSSION": mode])
+                                                 "BP_TEST_DISCUSSION": mode, "BP_TEST_FEED": feed])
         addTeardownBlock {
             services.preferences.removePersistentDomain(forName: services.sessionID)
             if let folder = services.databaseURL?.deletingLastPathComponent() {
@@ -269,10 +269,9 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
 
     @MainActor
     func testDiscussionOnlyWithdrawalDiscardsDelayedGuestDirectory() async throws {
-        let services = episodeFixture("episodes")
+        let services = episodeFixture("episodes", feed: "guests")
         let app = AppModel(services: services)
         await app.load()
-        try await app.installGuestFixture(services)
         let prior = try XCTUnwrap(app.listingVersion)
         let follows = app.library.following
         let before = try await app.guestDirectory(topicID: nil)
@@ -286,7 +285,7 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
                 let delayed = try await reader.guestDirectory()
                 let guest = try XCTUnwrap(delayed.guests.first)
                 XCTAssertTrue(guest.appearances.contains { $0.episode.title == "Night crossing" })
-                try await app.withdrawGuestFixture(services)
+                try await app.withdrawGuestFixture()
                 return delayed
             }
             XCTFail("A delayed guest directory cannot survive a withdrawn listing")

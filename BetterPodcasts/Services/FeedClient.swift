@@ -26,16 +26,7 @@ struct FeedClient: Sendable {
     #if DEBUG
     var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
     var fixtures = AppServices.current.fixtures
-    var response: FixtureServices.Response = {
-        switch ProcessInfo.processInfo.environment["BP_TEST_FEED"] {
-        case "topics": .topics
-        case "guests": .guests
-        case "transcripts": .transcripts
-        case "hanging": .slow(.seconds(120))
-        case "offline": .offline
-        default: .normal
-        }
-    }()
+    var response: FixtureServices.Response?
     #endif
 
     private static let session: URLSession = {

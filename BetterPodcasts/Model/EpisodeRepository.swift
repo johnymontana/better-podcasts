@@ -38,19 +38,16 @@ struct EpisodeRepository: Sendable {
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed? {
             #if DEBUG
-            if services.fixtures?.isBaseline == true { return try BaselineFixture.seed() }
+            if services.fixtures?.variant.isBaseline == true { return try BaselineFixture.seed() }
             #endif
             struct Manifest: Decodable {
                 let outputSHA256: String
                 let addedListings: Int?
                 let generatorVersion: Int?
             }
-            var prefix = services.catalogName == "Catalog" ? "Starter" : "FixtureStarter"
-            #if DEBUG
-            if let fixture = services.episodeFixture { prefix = fixture + "Starter" }
-            #endif
-            guard let catalog = Bundle.main.url(forResource: prefix + "Catalog", withExtension: "json"),
-                  let manifest = Bundle.main.url(forResource: prefix + "Manifest", withExtension: "json")
+            let resources = services.resources
+            guard let catalog = Bundle.main.url(forResource: resources.starterCatalog, withExtension: "json"),
+                  let manifest = Bundle.main.url(forResource: resources.starterManifest, withExtension: "json")
             else { return nil }
             let digest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))
             guard digest.generatorVersion != 2 || digest.addedListings != nil

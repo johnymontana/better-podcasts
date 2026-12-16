@@ -88,22 +88,11 @@ struct DiscussionRepository: Sendable {
 
         @concurrent
         static func bundled(services: AppServices = .current) async throws -> Seed {
-            var name = switch services.catalogName {
-            case "Catalog": "seed"
-            case "FixturePairCatalog": "FixturePairDiscussion"
-            default: "FixtureDiscussion"
-            }
-            #if DEBUG
-            if let fixture = services.episodeFixture { name = fixture + "Discussion" }
-            #endif
-            guard let url = Bundle.main.url(forResource: name, withExtension: "json")
+            guard let url = Bundle.main.url(forResource: services.resources.discussion, withExtension: "json")
             else { throw CocoaError(.fileNoSuchFile) }
             var seed = try JSONDecoder().decode(Seed.self, from: Data(contentsOf: url))
             #if DEBUG
-            if services.retractPair {
-                seed.revision += "-retracted"
-                seed.mentions.removeAll { $0.post == 12 }
-            }
+            try services.fixtures?.prepareDiscussion(&seed)
             #endif
             return seed
         }
