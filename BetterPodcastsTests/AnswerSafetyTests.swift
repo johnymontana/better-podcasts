@@ -129,7 +129,7 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
         XCTAssertTrue(cleared, id)
         answers.setEnabled(true)
         let page: SearchRepository.Page
-        if query.answerScope == .episodesOnly {
+        if query.episodeOnly {
             let hits = try await search.ranked(query, library: app.library, downloads: app.downloads)
             page = .init(episodes: hits)
         } else {

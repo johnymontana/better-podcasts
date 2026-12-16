@@ -120,7 +120,7 @@ struct SearchView: View {
             }
         }
         let question = answerQuestion
-        if !episodeOnly, question?.show == nil, app.library.following.count > 1 {
+        if !query.episodeOnly, question?.show == nil, app.library.following.count > 1 {
             GuestResults(topicID: query.topicIDs.first) { directory in
                 let guests = directory?.guests.filter { $0.matches(term) } ?? []
                 ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
@@ -133,15 +133,13 @@ struct SearchView: View {
         }
     }
 
-    private var episodeOnly: Bool { query.answerScope == .episodesOnly }
-
     private func results(question: AnswerQuestion?, hasGuests: Bool = false) -> some View {
         let asking = question != nil
         let prefix = "Where do they discuss "
         let location = asking && term.hasSuffix("?") && term.lowercased().hasPrefix(prefix.lowercased())
         let phrase = location ? String(term.dropFirst(prefix.count).dropLast()) : term
         return SearchResults(query: $query, ranking: ranking, term: question?.show?.title ?? phrase,
-                             question: question, episodeOnly: episodeOnly, hasGuests: hasGuests)
+                             question: question, hasGuests: hasGuests)
             .onDisappear { app.answers.cancel() }
             .id(query).id(asking).id(app.snapshot?.id).id(app.feedRevision)
             .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
@@ -295,7 +293,6 @@ private struct SearchResults: View {
     let term: String
     let question: AnswerQuestion?
     private var topicID: String? { query.topicIDs.first }
-    let episodeOnly: Bool
     let hasGuests: Bool
     @State private var request = 0
     @State private var hasMore = false
@@ -323,7 +320,7 @@ private struct SearchResults: View {
     }
 
     private var shows: [Podcast] {
-        if episodeOnly { return [] }
+        if query.episodeOnly { return [] }
         if !term.isEmpty, app.search != nil, page.next != nil || !(loading || failed) { return page.shows }
         // The small catalog is available even during first-run indexing.
         return app.catalog.filter {
@@ -401,7 +398,7 @@ private struct SearchResults: View {
                     if app.searchFailed { Task { await app.prepareSearch() } }
                     else { reload() }
                 }
-            } else if (episodeOnly || !term.isEmpty) && (loading || checking || app.search == nil) {
+            } else if (query.episodeOnly || !term.isEmpty) && (loading || checking || app.search == nil) {
                 ProgressView(app.search == nil ? "Preparing search…" : "Searching…")
             } else if page.next != nil || hasMore {
                 Button("More results") {
@@ -414,10 +411,10 @@ private struct SearchResults: View {
                 } description: {
                     if noRelatedPassages {
                         Text("No related episodes or transcripts match this phrase and your filters.")
-                    } else if topicID != nil && !episodeOnly {
+                    } else if topicID != nil && !query.episodeOnly {
                         Text("No results match this topic. Clear it to search all topics.")
                     } else {
-                        Text(episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
+                        Text(query.episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
                     }
                 } actions: {
                     if topicID != nil { Button("Clear topic") { query.topicIDs.removeAll() } }
@@ -437,7 +434,7 @@ private struct SearchResults: View {
                 reload()
             }
         }
-        .onChange(of: app.library) { if episodeOnly { reload() } }
+        .onChange(of: app.library) { if query.episodeOnly { reload() } }
         .task(id: request) { await loadResults() }
         .task(id: evidence.requestID) { await evidence.load() }
         // Keep this destination outside the lazy rows. Expanding evidence or
@@ -450,7 +447,7 @@ private struct SearchResults: View {
     }
 
     private func loadResults() async {
-        guard episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
+        guard query.episodeOnly || (loading && !term.isEmpty), let repository = app.search else { return }
         var lookup = query
         lookup.term = term
         do {
@@ -460,7 +457,7 @@ private struct SearchResults: View {
             try Task.checkCancellation()
             passages = Array(found.prefix(size))
             hasMore = found.count > size
-            if episodeOnly {
+            if query.episodeOnly {
                 let hits = try await ranking.run(lookup) { bounded in
                     try await repository.ranked(bounded, library: app.library, downloads: app.downloads, limit: size + 1)
                 }

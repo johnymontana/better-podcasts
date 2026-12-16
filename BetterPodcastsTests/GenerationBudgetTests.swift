@@ -141,7 +141,7 @@ final class GenerationBudgetTests: XCTestCase {
         let draft = SearchIntent("45 minutes on ferry trips", controls: .init(), topics: [], catalog: [])
         XCTAssertEqual(draft.minutes, 45)
         for _ in 0..<2 {
-            let privateQuestion = AnswerQuestion("A private question", catalog: [show()])
+            let privateQuestion = AnswerQuestion("A private question", catalog: [show()], query: .init())
             answers.ask(privateQuestion, sources: sources) { _ in true }
             try await waitUntil { answers.state != .working }
             XCTAssertEqual(answers.state, .excerpt(sources[0]))

@@ -3,10 +3,7 @@ import Observation
 
 extension SearchRepository.Query {
     var answerScope: AnswerQuestion.Scope {
-        if seedEpisodeID != nil || seedShowID != nil || showID != nil || localOnly || unfinished
-            || maxMinutes != nil || topicIDs.count > 1 || (searchTerm.isEmpty && !topicIDs.isEmpty) {
-            return .episodesOnly
-        }
+        if episodeOnly { return .episodesOnly }
         return self == .init(term: term) ? .unfiltered : .filtered
     }
 }
@@ -18,7 +15,7 @@ enum AnswerQuestion {
     case search(String)
     case recommendation(Podcast, scope: Scope = .unfiltered)
 
-    init(_ text: String, catalog: [Podcast], query: SearchRepository.Query = .init()) {
+    init(_ text: String, catalog: [Podcast], query: SearchRepository.Query) {
         if text.hasSuffix("?"), let match = catalog.first(where: {
             Self.recommendation($0).text.localizedCaseInsensitiveCompare(text) == .orderedSame
         }) {

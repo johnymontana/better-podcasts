@@ -228,6 +228,13 @@ extension SearchRepository {
         var localOnly = false
         var showID: String?
 
+        // Only a single topic and a nonempty phrase can narrow the mixed
+        // show, comment and episode results. Listening filters rank episodes.
+        var episodeOnly: Bool {
+            seedEpisodeID != nil || seedShowID != nil || showID != nil || localOnly || unfinished
+                || maxMinutes != nil || topicIDs.count > 1 || (searchTerm.isEmpty && !topicIDs.isEmpty)
+        }
+
         var searchTerm: String { String(term.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256)) }
 
         func accepts(_ episode: Episode, in library: Library) -> Bool {

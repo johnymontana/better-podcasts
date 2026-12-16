@@ -84,7 +84,7 @@ final class GroundedAnswerTests: XCTestCase {
         let ordinary = try await app.answerSources(page: page, passages: passages, term: show.title)
         XCTAssertTrue(ordinary.contains { $0.text == episode.summary })
         XCTAssertTrue(ordinary.contains { $0.text.contains("Acquired is on the ferry playlist") })
-        let question = AnswerQuestion("why do people like acquired?", catalog: app.catalog)
+        let question = AnswerQuestion("why do people like acquired?", catalog: app.catalog, query: query)
         XCTAssertEqual(question.show?.id, show.id)
         func recommendations() async throws -> [AnswerSource] {
             try await app.answerSources(page: page, passages: passages, term: show.title, question: question)
@@ -150,11 +150,16 @@ final class GroundedAnswerTests: XCTestCase {
 
     func testSearchFiltersClassifyVisibleDiscussion() {
         typealias Query = SearchRepository.Query
-        XCTAssertEqual(Query(term: "Acquired").answerScope, .unfiltered)
-        XCTAssertEqual(Query(term: "Acquired", topicIDs: ["business"]).answerScope, .filtered)
+        let all = Query(term: "Acquired")
+        let topic = Query(term: "Acquired", topicIDs: ["business"])
+        XCTAssertFalse(all.episodeOnly)
+        XCTAssertFalse(topic.episodeOnly)
+        XCTAssertEqual(all.answerScope, .unfiltered)
+        XCTAssertEqual(topic.answerScope, .filtered)
         for query in [Query(topicIDs: ["business"]), Query(term: "Acquired", topicIDs: ["business", "arts"]),
                       Query(localOnly: true), Query(unfinished: true), Query(maxMinutes: 30),
                       Query(showID: "show"), Query(seedShowID: "seed"), Query(seedEpisodeID: "episode")] {
+            XCTAssertTrue(query.episodeOnly)
             XCTAssertEqual(query.answerScope, .episodesOnly)
         }
     }
@@ -166,19 +171,25 @@ final class GroundedAnswerTests: XCTestCase {
         evidence.begin { [source] }
         await evidence.load()
         let first = try XCTUnwrap(evidence.snapshot)
-        var resume: CheckedContinuation<[AnswerSource], Never>?
-        evidence.begin { await withCheckedContinuation { resume = $0 } }
-        let late = Task { await evidence.load() }
-        let started = try await waitUntil { resume != nil }
-        guard started else { late.cancel(); return }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        var started = false
+        evidence.begin {
+            started = true
+            for await _ in gate.stream { break }
+            return []
+        }
+        async let late: Void = evidence.load()
+        defer { gate.continuation.finish() }
+        let reading = try await waitUntil { started }
+        guard reading else { return }
         evidence.invalidate(source, from: first.id)
         XCTAssertNotNil(evidence.requestID)
         evidence.reset()
         evidence.begin { [source] }
         await evidence.load()
         let current = try XCTUnwrap(evidence.snapshot)
-        resume?.resume(returning: [])
-        await late.value
+        gate.continuation.finish()
+        await late
         evidence.invalidate(source, from: first.id)
         XCTAssertEqual(evidence.snapshot?.id, current.id)
         XCTAssertEqual(evidence.snapshot?.sources, [source])
