@@ -1,21 +1,15 @@
 import json
-from pathlib import Path
 
 import pytest
-from pydantic import TypeAdapter
 
-from hn_podcast_graph.contracts import Capture, Extraction, Mention
+from hn_podcast_graph.contracts import Extraction, Mention
 from hn_podcast_graph.extract import CHUNK
-from .support import guess, responses
-
-FIXTURES = Path(__file__).parent / "fixtures"
+from .support import guess, load_extraction_fixture, responses
 
 
 @pytest.fixture
 def expectations():
-    capture = Capture.model_validate_json((FIXTURES / "capture.json").read_bytes())
-    results = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
-    return capture, results
+    return load_extraction_fixture()
 
 
 def test_responses_follow_capture_order(expectations):

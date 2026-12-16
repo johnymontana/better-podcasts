@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 import relate
 from neo4j_graphrag.experimental.pipeline import Pipeline
-from pydantic import TypeAdapter
 
 from hn_podcast_graph.contracts import (
-    Budget, CandidateOutcome, Capture, Correction, Cost, Extraction, GDSResult, GDSRun,
+    Budget, CandidateOutcome, Correction, Cost, GDSResult, GDSRun,
     Resolution, RunProvenance, stable_id,
 )
 from hn_podcast_graph.measures import measure
 from hn_podcast_graph.store import (
     RelateWriter, build_graph, evidence, evidence_manifest, query, read_graph, read_metrics,
 )
+from .support import load_extraction_fixture
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -24,8 +24,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture
 def inputs():
-    capture = Capture.model_validate_json((FIXTURES / "capture.json").read_bytes())
-    extractions = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
+    capture, extractions = load_extraction_fixture()
     resolution = Resolution.model_validate_json((FIXTURES / "resolution.json").read_bytes())
     prompt_digest = "b" * 64
     provenance = RunProvenance(

@@ -1,13 +1,22 @@
-"""Synthetic SDK and publisher response builders."""
+"""Synthetic study fixtures and response builders."""
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+from pydantic import TypeAdapter
 
-from hn_podcast_graph.contracts import Hypothesis, validate_extractions
+from hn_podcast_graph.contracts import Capture, Extraction, Hypothesis, validate_extractions
 from hn_podcast_graph.extract import _windows
+
+
+def load_extraction_fixture() -> tuple[Capture, list[Extraction]]:
+    fixtures = Path(__file__).parent / "fixtures"
+    capture = Capture.model_validate_json((fixtures / "capture.json").read_bytes())
+    extractions = TypeAdapter(list[Extraction]).validate_json((fixtures / "extractions.json").read_bytes())
+    return capture, extractions
 
 
 def response(*mentions, raw=None, report_usage=True):
