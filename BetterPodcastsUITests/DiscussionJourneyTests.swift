@@ -52,10 +52,10 @@ final class ThreadNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Play Next"].exists)
         XCTAssertFalse(app.buttons["Play Last"].exists)
         capture("Source-only reference beside an eligible listing")
-        tap(app.descendants(matching: .any)["Open item on Hacker News"].firstMatch, in: app)
-        let warning = "Turn off Offline mode to open this website. You can still read the saved discussion."
-        XCTAssertTrue(app.alerts.staticTexts[warning].waitForExistence(timeout: 5))
-        app.alerts.buttons["OK"].tap()
+        let website = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Open item on Hacker News'")
+        ).firstMatch
+        XCTAssertFalse(website.exists)
         XCTAssertTrue(app.staticTexts["Item 4"].exists)
     }
 

@@ -64,8 +64,8 @@ Any attempted dispatch fails the run.
   reason on the row and the source card. The single link on Night crossing
   opens the reply. Use Back to return to details.
 - Port’s **A vanished film** says **Listing unavailable** and opens item 4.
-  Only the other listing has playback, download and menu buttons. Trying the
-  website while offline must leave the reader open with a connection warning.
+  Only the other listing has playback, download and menu buttons. In Offline
+  mode the local thread stays readable and **Open item on Hacker News** is hidden.
 - Save Atlas’s **Lights at the harbor** and choose **Play Last**. Use **Play Next**
   for **Night crossing**, then **Play Last** for **First trip of the day**.
   Relaunch and check Up Next for Night crossing, Lights, then First trip.
