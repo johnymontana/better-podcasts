@@ -345,9 +345,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                          for: episode)
     }
 
-    private func fail(_ episode: Episode, item: DownloadManifest, error: Error,
+    private func fail(_ episode: Episode, item owner: DownloadManifest?, error: Error,
                       stage: URL? = nil, alert: Bool = true) async throws {
-        var item = item
+        var item = owner ?? DownloadManifest(state: .failed, pins: [])
         item.state = .failed
         var retryStage = false
         switch error {
@@ -373,19 +373,22 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             item.taskID = nil
             if let stage { try? await files.remove(stage) }
         }
+        // An unowned failure can signal storage pressure, but cannot claim
+        // a legacy transfer or prevent adoption of another task's audio.
+        guard owner != nil else { return }
         try await commit(item, for: episode)
         if alert, item.pins.contains(.manual), let reason = item.retry { onError?(reason) }
     }
 
-    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest) async throws {
+    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest?) async throws {
         for url in candidates {
             let stage = url.lastPathComponent.hasPrefix(".") ? url : nil
             let audio: VerifiedAudio
             do {
-                audio = try await files.verify(url, for: episode, expected: item.expectedBytes, previous: item.audio)
+                audio = try await files.verify(url, for: episode, expected: item?.expectedBytes, previous: item?.audio)
             } catch {
                 guard url == candidates.last else { continue }
-                try await fail(episode, item: item, error: error, stage: stage, alert: item.state == .pending)
+                try await fail(episode, item: item, error: error, stage: stage, alert: item?.state == .pending)
                 return
             }
 
@@ -400,7 +403,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             } catch {
                 onError?("Couldn’t remove an older copy. Unlock the device and check storage, then try again.")
             }
-            let ready = DownloadManifest(state: .ready, pins: item.pins, receivedBytes: audio.stamp.bytes,
+            let ready = DownloadManifest(state: .ready, pins: item?.pins ?? [.manual], receivedBytes: audio.stamp.bytes,
                                          expectedBytes: audio.stamp.bytes, audio: audio)
             try await commit(ready, for: episode)
             return
@@ -520,10 +523,11 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     private func complete(_ event: TransferCompletion) async throws {
         let episode = event.episode
-        let item = manifest[episode.id] ?? DownloadManifest(
-            state: .pending, taskID: active[episode.id]?.taskIdentifier ?? event.taskID
-        )
-        guard item.taskID == event.taskID else {
+        // Without a manifest or live task, only verified audio establishes ownership.
+        let item = manifest[episode.id] ?? active[episode.id].map {
+            DownloadManifest(state: .pending, taskID: $0.taskIdentifier)
+        }
+        if let item, item.taskID != event.taskID {
             if case .success(let url) = event.result {
                 do { try await files.remove(url) }
                 catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }

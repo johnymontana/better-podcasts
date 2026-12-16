@@ -154,6 +154,32 @@ final class DownloadManifestTests: XCTestCase {
         XCTAssertEqual(task.state, .suspended)
     }
 
+    func testLegacyCompletionSurvivesDuplicateCancellationInEitherOrder() async throws {
+        for successFirst in [false, true] {
+            let services = try sandbox()
+            do {
+                let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+                let (_, library) = try await store.load(catalog: catalog)
+                let downloads = Downloads(services: services)
+                let files = AudioFiles(directory: services.downloadsDirectory)
+                let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
+                let events: [(Int, Result<URL, Error>)] = [
+                    (7, .failure(URLError(.cancelled))), (8, .success(stage))
+                ]
+                for (id, result) in successFirst ? events.reversed() : events {
+                    downloads.received(episode, taskID: id, result: result)
+                }
+                try await downloads.restore(store: store, library: library)
+                XCTAssertNotNil(downloads.localURL(for: episode))
+                try await store.checkpoint()
+            }
+            let (_, reopened) = try await openDownloads(services, catalog: catalog)
+            XCTAssertEqual(reopened.manifest[episode.id]?.pins, [.manual])
+            XCTAssertEqual(reopened.manifest[episode.id]?.state, .ready)
+            XCTAssertNotNil(reopened.localURL(for: episode))
+        }
+    }
+
     func testDeferredOutOfSpacePreservesActionableRetry() async throws {
         let services = try sandbox()
         let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
