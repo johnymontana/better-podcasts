@@ -4,12 +4,30 @@ scheme=${1:?Provide the scheme}
 out=${2:?Provide a result directory}
 lane=${3:-isolated}
 selectors=()
+part=all
 simulator="iPhone 17"
 if [[ $lane == live && $scheme == BetterPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
   selectors=(-only-testing:BetterPodcastsTests/LiveMediaTests
              -only-testing:BetterPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
 elif [[ $lane == isolated || ( $lane == baseline && $scheme == BetterPodcasts ) ]]; then
-  if [[ $lane == baseline ]]; then
+  if [[ $lane == isolated && $scheme == BetterPodcasts && $# -ge 4 ]]; then
+    part=$4
+    case "$part" in
+      core) filter=-skip-testing ;;
+      journeys) filter=-only-testing ;;
+      *) echo "Expected isolated part core or journeys" >&2; exit 1 ;;
+    esac
+    # Keep discovery, flight, benchmarks and the required passes below together in core.
+    journeys=(
+      CachedBrowseTests DiscoverJourneyTests EpisodeMentionJourneyTests GuestJourneyTests
+      LibraryJourneyTests ManualFilterTests MixJourneyTests OfflineSwitchTests
+      PlayerJourneyTests QueueRecoveryTests SupporterNavigationTests ThreadNavigationTests
+      TranscriptReaderTests TranscriptSeekTests TripJourneyTests
+    )
+    for suite in "${journeys[@]}"; do
+      selectors+=("$filter:BetterPodcastsUITests/$suite")
+    done
+  elif [[ $lane == baseline ]]; then
     simulator=${4:?Provide a simulator model}
     selectors=(-only-testing:BetterPodcastsTests/LaunchBaselineTests
                -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
@@ -46,22 +64,42 @@ esac
 device=$(xcrun simctl list devices available --json | jq -er --arg name "$simulator" '
   .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][] | select(.name == $name) | .udid') ||
   { echo "Install a $simulator simulator with iOS 26.5." >&2; exit 1; }
-echo "Testing $scheme on $simulator, iOS 26.5"
+echo "Testing $scheme ($lane, $part) on $simulator, iOS 26.5"
 xcrun simctl bootstatus "$device" -b
 bundle="$out/$scheme.xcresult"
 status=0
-xcodebuild -project "$project" -scheme "$scheme" \
-  -destination "platform=iOS Simulator,id=$device" \
-  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
-  -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
-  -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} -quiet test || status=$?
+run_tests() {
+  xcodebuild -project "$project" -scheme "$scheme" \
+    -destination "platform=iOS Simulator,id=$device" \
+    -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+    -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
+    -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} "$@" test
+}
+
+if [[ $part == all ]]; then
+  run_tests -quiet || status=$?
+else
+  # Stream counts while XCTest runs. pipefail preserves xcodebuild failures.
+  run_tests 2>&1 | awk -v part="$part" '
+    /^Test Case .* (passed|failed|skipped) / {
+      print part, ++count, "tests finished"
+      fflush()
+    }' || status=$?
+fi
 
 if [[ $lane == live && $status == 0 ]]; then
   xcrun xcresulttool get test-results summary --path "$bundle" |
     jq -e '.passedTests == 2 and .skippedTests == 0' >/dev/null || status=1
 fi
 
-if [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
+if [[ $part == journeys && $status == 0 ]]; then
+  xcrun xcresulttool get test-results tests --path "$bundle" |
+    jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") |
+      .nodeIdentifier | split("/")[0]] as $passed |
+      ($ARGS.positional | length > 0) and
+      all($ARGS.positional[]; . as $suite | $passed | index($suite) != null)' --args "${journeys[@]}" >/dev/null ||
+    { echo "Missing passing tests for a selected UI journey" >&2; status=1; }
+elif [[ $lane == isolated && $scheme == BetterPodcasts && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
     jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
       index("AnswerSafetyTests/testAnswerCorpusV1()") != null and

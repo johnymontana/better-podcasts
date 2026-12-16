@@ -11,10 +11,22 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 
 An earlier [serial player job on Xcode 26.6](https://github.com/johnymontana/better-podcasts/actions/runs/49438311870/job/152180932394)
 took 72 minutes 54 seconds. A later [isolated player run](https://github.com/johnymontana/better-podcasts/actions/runs/49689790454/job/153060258480)
-hit the 100-minute test timeout. The test step now gets 140 minutes within a
-150-minute job, leaving 10 minutes for setup and failure reports.
-The design suite gets 25 minutes within a 30-minute job. Individual test limits
-are unchanged.
+hit the 100-minute test timeout. The [retry at 140 minutes](https://github.com/johnymontana/better-podcasts/actions/runs/49705221130/job/153112079562)
+also timed out before producing a final result bundle or search report.
+
+**BetterPodcasts (isolated)** requires both **BetterPodcasts core** and
+**BetterPodcasts UI journeys** to succeed. A failed, skipped or cancelled part
+fails the check. Each part runs serially on its own macOS 26 runner with a
+140-minute test limit and a 150-minute job limit. The design suite gets 25
+minutes within a 30-minute job. Individual test limits are unchanged.
+
+The split uses recorded test durations from a local simulator run. Of 278
+methods, 38 UI tests took 1,592 seconds and the other 240 took 1,590 seconds
+including both live skips. These figures exclude setup and build time.
+[The test script](../scripts/ci/test.sh) selects the same 15 UI classes with
+`-only-testing` for journeys and `-skip-testing` for core. New tests in those
+classes run in journeys. All other tests default to core, which keeps the
+discovery checks, search benchmark and both flight controls together.
 
 The two schemes run independently, including on changes to the mock. The mock uses fixtures
 for [D1, L1 and L2](../DesignSpike/UserStories.md). Verify real playback, downloads and
@@ -58,16 +70,28 @@ bash scripts/ci/test.sh BetterPodcasts "$results/player"
 bash scripts/ci/test.sh BetterPodcastsDesign "$results/design"
 ```
 
+The player command above runs the whole suite. To reproduce the two CI
+parts and the core reports separately, use fresh output directories.
+
+```sh
+results=$(mktemp -d)
+bash scripts/ci/test.sh BetterPodcasts "$results/core" isolated core
+python3 scripts/ci/baselines.py "$results/core/BetterPodcasts.xcresult" --discovery
+bash scripts/ci/export-search.sh "$results/core/BetterPodcasts.xcresult" "$results/search-baseline.json"
+bash scripts/ci/test.sh BetterPodcasts "$results/journeys" isolated journeys
+```
+
 The generation check uses **committed HEAD** in a temporary directory. Commit any changes
 to the manifests, generated projects, shared schemes and plist before comparing.
 The production test command verifies Relate 1.6.0 in `Package.resolved`, restricts SwiftPM
 to the lockfile and fails on a rewrite. CI caches only `SourcePackages` by architecture,
 Xcode build and lockfile hash.
 
-Both commands unset `TEST_RUNNER_BP_LIVE_TESTS`. The summary lists the skipped
+All isolated runs unset `TEST_RUNNER_BP_LIVE_TESTS`. Each split run prints a
+running test count without assertion text or app output. The core summary lists the skipped
 `LiveMediaTests/testDownloadAndPlayLocalEpisode` and `NavigationTests/testAddLiveEpisodeToPlaylist`
 separately. The [judged search baseline](SearchBenchmark.md) stays available as JSON
-for 14 days. On failure, CI also keeps the scheme’s summary log and `.xcresult`
+for 14 days. On failure, CI also keeps each failing job’s summary log and `.xcresult`
 for three days. The log contains counts, timing, exit status and test identifiers. Verbose diagnostics are disabled.
 Result bundles may include test screenshots, so use isolated test data.
 
@@ -698,8 +722,9 @@ cache result, counts, skips and elapsed time for each run.
 1. Start with a cache miss. If a cache already exists, temporarily add a unique suffix
    to the cache key on the rehearsal branch. Check all three results and the two live skips.
 2. Re-run the same commit. Confirm a cache hit and compare counts and timings.
-3. Add `XCTFail("CI rehearsal")` to `FeedClientTests.testRSS()`. Confirm only the
-   production check fails. Inspect the failure log and result bundle, then revert the change.
+3. Add `XCTFail("CI rehearsal")` to `FeedClientTests.testRSS()`. Confirm core and the
+   required player check fail while journeys and the other checks pass. Inspect the
+   failure log and result bundle, then revert the change.
 4. Change the `REFERENCES` target in [ADR-0003](adr/0003-on-device-library.md)
    to `[[adr/9999-missing]]`. Confirm **Check ADR vault** fails in **Projects and ADRs**.
    Restore the reference.
