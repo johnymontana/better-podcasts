@@ -46,35 +46,12 @@ struct AnswerPreference: View {
     }
 }
 
-/// Evidence belongs to an already displayed result page. Retrying it must
-/// neither repeat the search nor advance its cursor.
-enum AnswerEvidence {
-    case idle, loading(UUID), ready([AnswerSource]), failed
-
-    var request: UUID? {
-        if case .loading(let id) = self { return id }
-        return nil
-    }
-
-    var sources: [AnswerSource] {
-        get {
-            if case .ready(let sources) = self { return sources }
-            return []
-        }
-        set { self = .ready(newValue) }
-    }
-
-    var missingText: Bool {
-        if case .ready(let sources) = self { return sources.isEmpty }
-        return false
-    }
-}
-
 struct AnswerPrompt: View {
     @Environment(AppModel.self) private var app
     let question: AnswerQuestion
     let query: SearchRepository.Query
-    @Binding var sources: [AnswerSource]
+    let sources: [AnswerSource]
+    let invalidate: @MainActor (AnswerSource) -> Void
 
     var body: some View {
         let answers = app.answers
@@ -90,7 +67,7 @@ struct AnswerPrompt: View {
                         } else {
                             answers.ask(question, sources: sources) { source in
                                 let valid = await app.isCurrent(source, query: query)
-                                if !valid && !Task.isCancelled { sources.removeAll { $0 == source } }
+                                if !valid && !Task.isCancelled { invalidate(source) }
                                 return valid
                             }
                         }

@@ -129,14 +129,14 @@ final class AnswerSafetyTests: EpisodeFixtureTests {
         XCTAssertTrue(cleared, id)
         answers.setEnabled(true)
         let page: SearchRepository.Page
-        if query.localOnly {
+        if query.answerScope == .episodesOnly {
             let hits = try await search.ranked(query, library: app.library, downloads: app.downloads)
             page = .init(episodes: hits)
         } else {
             page = try await search.search(query.term)
         }
         let hits = try await search.passages(query, library: app.library, downloads: app.downloads)
-        let prompt = AnswerQuestion(question, catalog: app.catalog, scope: query.localOnly ? .episodesOnly : .unfiltered)
+        let prompt = AnswerQuestion(question, catalog: app.catalog, query: query)
         let sources = try await app.answerSources(page: page, passages: hits, term: query.term, question: prompt)
         XCTAssertEqual(Set(sources.map(\.id)), allowed, id)
         for source in sources {

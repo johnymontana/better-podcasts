@@ -124,8 +124,12 @@ final class GroundedAnswerTests: XCTestCase {
         let app = AppModel(services: services)
         await app.load()
         let show = try XCTUnwrap(app.shows["1050462261"])
-        let page = SearchRepository.Page(shows: [show])
-        let question = AnswerQuestion.recommendation(show, scope: .filtered)
+        let topic = try XCTUnwrap(app.topic(for: show)?.id)
+        let page = try await XCTUnwrap(app.search).search(show.title, topicID: topic)
+        let text = AnswerQuestion.recommendation(show).text
+        let query = SearchRepository.Query(term: text, topicIDs: [topic])
+        let question = AnswerQuestion(text, catalog: app.catalog, query: query)
+        XCTAssertEqual(query.answerScope, .filtered)
         let posts = try await app.answerSources(page: page, passages: [], term: show.title, question: question)
         let first = try XCTUnwrap(posts.first)
         app.answers.setEnabled(true)
@@ -135,13 +139,51 @@ final class GroundedAnswerTests: XCTestCase {
             XCTAssertEqual(app.answers.state, .excerpt(first))
         }
         XCTAssertEqual(probe.calls, 2)
-        let local = AnswerQuestion(question.text, catalog: app.catalog, scope: .episodesOnly)
+        let local = AnswerQuestion(text, catalog: app.catalog, query: .init(term: text, unfinished: true))
         XCTAssertEqual(local.show?.id, show.id)
         let hidden = try await app.answerSources(page: page, passages: [], term: show.title, question: local)
         XCTAssertTrue(hidden.isEmpty)
         app.answers.ask(local, sources: posts) { _ in true }
         XCTAssertEqual(app.answers.state, .idle)
         XCTAssertEqual(probe.calls, 2)
+    }
+
+    func testSearchFiltersClassifyVisibleDiscussion() {
+        typealias Query = SearchRepository.Query
+        XCTAssertEqual(Query(term: "Acquired").answerScope, .unfiltered)
+        XCTAssertEqual(Query(term: "Acquired", topicIDs: ["business"]).answerScope, .filtered)
+        for query in [Query(topicIDs: ["business"]), Query(term: "Acquired", topicIDs: ["business", "arts"]),
+                      Query(localOnly: true), Query(unfinished: true), Query(maxMinutes: 30),
+                      Query(showID: "show"), Query(seedShowID: "seed"), Query(seedEpisodeID: "episode")] {
+            XCTAssertEqual(query.answerScope, .episodesOnly)
+        }
+    }
+
+    func testLateReadAndInvalidationCannotReplaceEvidenceFromAnotherPage() async throws {
+        let evidence = AppModel.AnswerEvidence()
+        let episode = try XCTUnwrap(BaselineFixture.seed().episodes.first)
+        let source = AnswerSource(origin: .notes(episode), text: episode.summary)
+        evidence.begin { [source] }
+        await evidence.load()
+        let first = try XCTUnwrap(evidence.snapshot)
+        var resume: CheckedContinuation<[AnswerSource], Never>?
+        evidence.begin { await withCheckedContinuation { resume = $0 } }
+        let late = Task { await evidence.load() }
+        let started = try await waitUntil { resume != nil }
+        guard started else { late.cancel(); return }
+        evidence.invalidate(source, from: first.id)
+        XCTAssertNotNil(evidence.requestID)
+        evidence.reset()
+        evidence.begin { [source] }
+        await evidence.load()
+        let current = try XCTUnwrap(evidence.snapshot)
+        resume?.resume(returning: [])
+        await late.value
+        evidence.invalidate(source, from: first.id)
+        XCTAssertEqual(evidence.snapshot?.id, current.id)
+        XCTAssertEqual(evidence.snapshot?.sources, [source])
+        evidence.invalidate(source, from: current.id)
+        XCTAssertEqual(evidence.snapshot?.sources, [])
     }
 
     func testRecommendationReadFailureCanBeRetriedWithoutClaimingTextIsMissing() async throws {
@@ -165,12 +207,21 @@ final class GroundedAnswerTests: XCTestCase {
             _ = try await read()
             XCTFail("A failed read must reach the search retry control")
         } catch RelateError.unexpectedResult {}
+        let evidence = AppModel.AnswerEvidence()
+        var page = SearchRepository.Page(shows: [show])
+        evidence.prepare(.recommendation(show), page: page, passages: [], term: show.title, using: app)
+        await evidence.load()
+        XCTAssertTrue(evidence.failed)
+        XCTAssertNil(evidence.snapshot)
+        page.shows.removeAll()
         try await discussion.store.db.write("""
             MATCH (n:Post {id: \(post)})-[m:MENTIONS]->(p:Podcast {id: \(show.id)})
             SET m.context = \(excerpt.text)
             """)
-        let recovered = try await read()
-        XCTAssertEqual(recovered.first?.text, excerpt.text)
+        evidence.retry()
+        await evidence.load()
+        XCTAssertFalse(evidence.failed)
+        XCTAssertEqual(evidence.snapshot?.sources.first?.text, excerpt.text)
     }
 
     func testContradictionsInjectionAndFalseClaimsKeepOriginalThread() async throws {

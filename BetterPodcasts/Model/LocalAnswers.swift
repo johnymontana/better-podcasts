@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+extension SearchRepository.Query {
+    var answerScope: AnswerQuestion.Scope {
+        if seedEpisodeID != nil || seedShowID != nil || showID != nil || localOnly || unfinished
+            || maxMinutes != nil || topicIDs.count > 1 || (searchTerm.isEmpty && !topicIDs.isEmpty) {
+            return .episodesOnly
+        }
+        return self == .init(term: term) ? .unfiltered : .filtered
+    }
+}
+
 /// Resolve a show once, before collecting evidence or deciding whether to cache an answer.
 enum AnswerQuestion {
     enum Scope { case unfiltered, filtered, episodesOnly }
@@ -8,11 +18,11 @@ enum AnswerQuestion {
     case search(String)
     case recommendation(Podcast, scope: Scope = .unfiltered)
 
-    init(_ text: String, catalog: [Podcast], scope: Scope = .unfiltered) {
+    init(_ text: String, catalog: [Podcast], query: SearchRepository.Query = .init()) {
         if text.hasSuffix("?"), let match = catalog.first(where: {
             Self.recommendation($0).text.localizedCaseInsensitiveCompare(text) == .orderedSame
         }) {
-            self = .recommendation(match, scope: scope)
+            self = .recommendation(match, scope: query.answerScope)
         } else {
             self = .search(text)
         }
