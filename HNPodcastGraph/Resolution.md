@@ -41,13 +41,14 @@ A second matching directory entry can indicate ambiguity even if its feed
 is missing. Different publisher GUIDs for the same Apple ID disqualify that
 ID across mentions. Retain the conflicting checks on the provisional targets.
 
-Consider only installments with a matching RSS link or normalized title.
-A linked item takes priority over a title match. For short archives, use
-a linked publisher episode page with PodcastEpisode and matching series
-metadata, or audio, an Open Graph title, a matching Apple podcast ID and
-a site linked by the feed. Scope the GUID or canonical episode URL to the
-show. Leave competing identities provisional under the mention ID and
-hypothesis index. A short feed cannot establish that a missing episode
+Prefer an RSS item whose link matches the canonical episode page. Next
+consider an explicitly attributed publisher episode page. It needs
+PodcastEpisode and matching series metadata, or audio, an Open Graph title,
+a matching Apple podcast ID and a site linked by the feed. Fall back to a
+normalized RSS title match. Within the strongest available evidence, group
+items by show-scoped GUID or canonical URL and keep their supporting checks.
+Leave competing identities provisional under the mention ID and hypothesis
+index. A short feed cannot establish that a missing episode
 never existed. Series mentions stay at show level outside both analyses.
 
 ## Which associations count
@@ -168,5 +169,7 @@ matching evidence enters the graph. Missing, inconclusive and failed
 observations survive resume. The publisher client checks frozen URLs
 and digests without DNS or network requests. Reviewed replay requires
 every observation attested by the original graph, even if a new rule
-no longer uses it. Other URLs cannot supply new evidence, even if a file
-for the URL happens to exist in the cache.
+no longer uses it. When several targets cite the same URL, replay compares
+each check to the same saved observation. A successful response may support
+different conclusions for different targets. Other URLs cannot supply new
+evidence, even if a file for the URL happens to exist in the cache.

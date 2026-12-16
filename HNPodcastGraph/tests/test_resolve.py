@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -156,16 +157,21 @@ def sealed_run(bound_run, tmp_path):
     return bound_run
 
 
-@pytest.mark.parametrize("state, message", [
-    ("missing", "Missing resolver revision"),
-    ("different extraction", "Stale resolver revision"),
+def remove_binding(args, binding):
+    binding.unlink()
+
+
+def change_extraction(args, binding):
+    args[1][0].mentions[0].hypotheses[0].confidence = .45
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (remove_binding, "Missing resolver revision for replay"),
+    (change_extraction, "Stale resolver revision, use a new run for a new extraction"),
 ])
-def test_preview_requires_matching_extraction(bound_run, tmp_path, state, message):
+def test_preview_requires_matching_extraction(bound_run, tmp_path, mutate, message):
     args, initial, binding = bound_run
-    if state == "missing":
-        binding.unlink()
-    else:
-        args[1][0].mentions[0].hypotheses[0].confidence = .45
+    mutate(args, binding)
     saved = {p: p.read_bytes() for p in binding.parent.iterdir()}
     with pytest.raises(ValueError, match=message):
         resolve_preview(*args, tmp_path, corrections=[])
@@ -173,22 +179,27 @@ def test_preview_requires_matching_extraction(bound_run, tmp_path, state, messag
     assert {p: p.read_bytes() for p in binding.parent.iterdir()} == saved
 
 
-@pytest.mark.parametrize("state, message", [
-    ("missing", "Missing resolver revision"),
-    ("invalid", "validation"),
-    ("stale", "Stale resolver revision"),
-    ("missing observation", "Missing frozen"),
+def invalidate_binding(args, binding):
+    binding.write_text("{}")
+
+
+def stale_binding(args, binding):
+    binding.write_text(json.dumps(dict(json.loads(binding.read_bytes()), revision="stale")))
+
+
+def remove_observation(args, binding):
+    next(binding.parent.glob("*.json.gz")).unlink()
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (remove_binding, "Missing resolver revision for replay"),
+    (invalidate_binding, "2 validation errors for _Saved"),
+    (stale_binding, "Stale resolver revision, use a new run for a new extraction"),
+    (remove_observation, "Missing frozen metadata for replay"),
 ])
-def test_sealed_binding_and_missing_metadata(sealed_run, tmp_path, state, message):
+def test_sealed_binding_and_missing_metadata(sealed_run, tmp_path, mutate, message):
     args, _, binding = sealed_run
-    if state == "missing":
-        binding.unlink()
-    elif state == "invalid":
-        binding.write_text("{}")
-    elif state == "stale":
-        binding.write_text(json.dumps(dict(json.loads(binding.read_bytes()), revision="stale")))
-    else:
-        next(binding.parent.glob("*.json.gz")).unlink()
+    mutate(args, binding)
     saved = {p: p.read_bytes() for p in binding.parent.iterdir()}
     with pytest.raises(ValueError, match=message):
         resolve_original(*args, tmp_path)
@@ -218,18 +229,24 @@ def test_frozen_preview_preserves_sealed_binding(sealed_run, tmp_path):
     assert binding.read_bytes() == saved
 
 
-@pytest.mark.parametrize("missing", [True, False])
-def test_review_requires_matching_baseline(bound_run, tmp_path, missing):
-    (capture, results), baseline, _ = bound_run
+def changed_baseline(baseline):
+    choice = Correction(mention_id=baseline.candidates[0].mention_id,
+                        hypothesis_index=None, reason="Different choice")
+    return baseline.model_copy(update={"corrections": [choice]})
+
+
+@pytest.mark.parametrize("supply, message", [
+    pytest.param(lambda baseline: None, "Review requires frozen baseline", id="missing-baseline"),
+    (changed_baseline, "Stale review or changed baseline corrections"),
+])
+def test_review_requires_matching_baseline(bound_run, tmp_path, supply, message):
+    (capture, results), baseline, binding = bound_run
     review = Revision(capture_digest=capture.digest, normalization=capture.normalization,
                       baseline_digest="a" * 64)
-    if missing:
-        baseline = None
-    else:
-        baseline.corrections.append(Correction(mention_id=baseline.candidates[0].mention_id,
-                                               hypothesis_index=None, reason="Different choice"))
-    with pytest.raises(ValueError, match="baseline"):
-        resolve_reviewed(capture, results, tmp_path, review=review, baseline=baseline)
+    saved = binding.read_bytes()
+    with pytest.raises(ValueError, match=message):
+        resolve_reviewed(capture, results, tmp_path, review=review, baseline=supply(baseline))
+    assert binding.read_bytes() == saved
 
 
 def test_broader_separates_scores_from_publisher_checks(network, tmp_path):
@@ -548,15 +565,18 @@ def test_recorded_redirect_limit_and_replay(tmp_path, monkeypatch):
 
     def recorded(url):
         visits.append(url)
-        return _publisher.Observation(url=url, retrieved_at=capture.started_at, status=302,
-                                      location=url + "1"), 0
+        record = _publisher.Observation(url=url, retrieved_at=capture.started_at, status=302,
+                                        location=url + "1")
+        return _publisher.Attempt(record)
 
     monkeypatch.setattr(_publisher.time, "sleep", lambda seconds: None)
     client = _publisher.Client(tmp_path, request=recorded)
     checks = []
     assert client.get(PAGE, checks) is None
     assert len(visits) == 4 and "excessive" in checks[-1].reason
-    assert _publisher.Client(tmp_path).get(PAGE, []) is None
+    replay = []
+    assert _publisher.Client.reviewed(tmp_path, checks).get(PAGE, replay) is None
+    assert replay == checks
     assert len(visits) == 4
 
 
@@ -581,3 +601,141 @@ def test_review_ignores_unattested_cached_feed_and_requires_baseline(network, tm
     (folder / (hashlib.sha256(FEED.encode()).hexdigest() + ".json.gz")).unlink()
     with pytest.raises(ValueError, match="Missing frozen"):
         resolve_reviewed(capture, results, tmp_path, review=review, baseline=baseline)
+
+
+@pytest.fixture
+def shared_checks(network, tmp_path, monkeypatch):
+    routes, _, _ = network
+    routes[PAGE] = Route(301, {"Location": "/missing"}, "")
+    routes["https://publisher.example/missing"] = Route(404, {}, "")
+    args = source(("One", "episode", [guess("One", show="Example")], PAGE))
+    baseline = resolve_live(*args, tmp_path)
+    monkeypatch.setattr(_publisher, "_request", lambda url: pytest.fail("publisher request"))
+    return args, baseline
+
+
+def test_review_attests_once_per_url_with_distinct_reasons(shared_checks, tmp_path, monkeypatch):
+    _, baseline = shared_checks
+    checks = [c for target in baseline.targets for c in target.checks]
+    assert len({c.reason for c in checks if c.url == FEED}) == 2
+    reads = []
+    read = _publisher.Client.read
+
+    def counted(client, url):
+        reads.append(url)
+        return read(client, url)
+
+    monkeypatch.setattr(_publisher.Client, "read", counted)
+    client = _publisher.Client.reviewed(tmp_path / "resolve", checks)
+    assert client.request is None
+    assert sorted(reads) == sorted({c.url for c in checks})
+
+
+@pytest.mark.parametrize("target", [0, 1], ids=["first", "last"])
+@pytest.mark.parametrize("url, change, message", [
+    pytest.param(FEED, lambda c: {"digest": "0" * 64},
+                 "Frozen metadata differs from baseline", id="digest"),
+    pytest.param(FEED, lambda c: {"retrieved_at": c.retrieved_at + timedelta(seconds=1)},
+                 "Frozen metadata differs from baseline", id="timestamp"),
+    pytest.param(PAGE, lambda c: {"reason": "HTTP 301. Redirect to " + FEED},
+                 "Frozen redirect differs from baseline", id="redirect"),
+    pytest.param("https://publisher.example/missing", lambda c: {"reason": "Different failure"},
+                 "Frozen lookup failure differs from baseline", id="failure"),
+])
+def test_review_validates_every_check(shared_checks, tmp_path, target, url, change, message):
+    args, baseline = shared_checks
+    assert len(baseline.targets) == 2 and all(any(c.url == url for c in t.checks) for t in baseline.targets)
+    checks = baseline.targets[target].checks
+    index = next(i for i, c in enumerate(checks) if c.url == url)
+    checks[index] = checks[index].model_copy(update=change(checks[index]))
+    review = Revision(capture_digest=args[0].digest, normalization=args[0].normalization,
+                      baseline_digest="a" * 64)
+    with pytest.raises(ValueError, match=message):
+        resolve_reviewed(*args, tmp_path, review=review, baseline=baseline)
+
+
+@pytest.mark.parametrize("status, after, waits", [
+    (429, "7", [7]), (503, "", [1]), (500, "30", [30]), (404, "9", []), (429, "31", []),
+])
+def test_http_retry_and_frozen_failure(network, tmp_path, monkeypatch, status, after, waits):
+    routes, _, visits = network
+    routes[FEED] = Route(status, {"Retry-After": after}, "")
+    delays = []
+    monkeypatch.setattr(_publisher.time, "monotonic", lambda: 100.)
+    monkeypatch.setattr(_publisher.time, "sleep", delays.append)
+    client = _publisher.Client.live(tmp_path)
+    result = client.read(FEED)
+    assert result.status == status
+    assert _publisher.Client(tmp_path).read(FEED) == result
+    assert visits == [FEED] * (1 + len(waits))
+    assert delays == waits
+
+
+def test_retry_transport_error_but_never_denied_destination(network, tmp_path, monkeypatch):
+    lookups, waits = [], []
+
+    def lookup(host, *args, **kwargs):
+        lookups.append(host)
+        if host == "internal.example":
+            return [(0, 0, 0, "", ("127.0.0.1", 443))]
+        raise TimeoutError()
+
+    monkeypatch.setattr(_publisher.socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(_publisher.time, "monotonic", lambda: 100.)
+    monkeypatch.setattr(_publisher.time, "sleep", waits.append)
+    client = _publisher.Client.live(tmp_path)
+    assert client.read(FEED).error == "TimeoutError"
+    assert client.read("https://internal.example/").error == "Non-public destination"
+    assert lookups == ["publisher.example", "publisher.example", "internal.example"]
+    assert waits == [1]
+
+
+@pytest.mark.parametrize("location", [PAGE, "http://unsafe.example/"])
+def test_rejected_redirect_is_attested_offline(network, tmp_path, location):
+    routes, _, visits = network
+    routes[PAGE] = Route(302, {"Location": location}, "")
+    checks = []
+    assert _publisher.Client.live(tmp_path).get(PAGE, checks) is None
+    assert [(c.outcome, c.reason) for c in checks] == [
+        ("failed", "HTTP 302. Invalid, repeated or excessive redirect"),
+    ]
+    replay = []
+    assert _publisher.Client.reviewed(tmp_path, checks).get(PAGE, replay) is None
+    assert replay == checks and visits == [PAGE]
+
+
+@pytest.mark.parametrize("linked, scheme, identity, title, verified", [
+    pytest.param((("Linked", "same", PAGE),), "guid", "same", "Linked", FEED,
+                 id="link-over-page-and-title"),
+    pytest.param((), "url", PAGE, "Page title", PAGE, id="page-over-competing-titles"),
+])
+def test_episode_priority_and_provenance(network, tmp_path, linked, scheme, identity, title, verified):
+    routes, directory, _ = network
+    routes[PAGE] = html("""<html><script type="application/ld+json">
+        {"@type":"PodcastEpisode","name":"Page title",
+         "partOfSeries":{"@type":"PodcastSeries","name":"Example"}}</script></html>""")
+    other = FEED + "2"
+    directory["example"] = [hit(), hit(url=other)]
+    routes[FEED] = feed(episodes=linked + (("Interview", "same", PAGE + "1"),))
+    routes[other] = feed(episodes=(("Interview", "same", PAGE + "1"),
+                                   ("Interview", "other", PAGE + "2")))
+    args = source(("this", "episode", [guess("Interview", show="Example")], PAGE))
+    result = resolve_live(*args, tmp_path)
+    episode = candidate_target(result)
+    assert episode.name == title and result.candidates[0].headline
+    assert episode.show_id == stable_id("show", "apple", "1")
+    assert episode.id == stable_id("episode", episode.show_id, scheme, identity)
+    assert [c.url for c in episode.checks if c.outcome == "verified"] == [verified]
+
+
+def test_duplicate_installment_retains_both_feeds(network, tmp_path):
+    routes, directory, _ = network
+    other = FEED + "2"
+    routes[other] = feed()
+    directory["example"].append(hit(url=other))
+    args = source(("One", "episode", [guess("One", show="Example")], None))
+    result = resolve_live(*args, tmp_path)
+    episode = candidate_target(result)
+    assert result.candidates[0].headline
+    assert episode.id == stable_id("episode", episode.show_id, "guid", "shared")
+    assert {c.url for c in episode.checks if c.outcome == "verified"} == {FEED, other}

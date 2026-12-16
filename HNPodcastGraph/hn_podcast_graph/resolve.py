@@ -131,6 +131,14 @@ def _page(response: Observation) -> _Page:
 
 
 @dataclass
+class _Installment:
+    identity: tuple[str, str]  # GUID or canonical URL, scoped to the selected show
+    title: str
+    kind: Literal["feed_link", "page", "title"]
+    check: PublisherCheck
+
+
+@dataclass
 class _Listing:
     name: str
     check: PublisherCheck
@@ -138,9 +146,11 @@ class _Listing:
     guid: str = ""
     direct: bool = False
     publisher_page: bool = False
-    # Only matching installments, keyed by GUID or canonical URL.
-    episodes: dict[tuple[str, str], str] = field(default_factory=dict)
-    linked: set[tuple[str, str]] = field(default_factory=set)
+    episodes: list[_Installment] = field(default_factory=list)
+
+    @property
+    def linked(self) -> bool:
+        return any(item.kind == "feed_link" for item in self.episodes)
 
 
 def _feed(response: Observation, episode: str, page: _Page) -> _Listing | None:
@@ -175,9 +185,7 @@ def _feed(response: Observation, episode: str, page: _Page) -> _Listing | None:
         guid = _text(item.findtext("guid"))
         if guid or url:
             key = ("guid", guid) if guid else ("url", url)
-            listing.episodes[key] = title
-            if linked:
-                listing.linked.add(key)
+            listing.episodes.append(_Installment(key, title, "feed_link" if linked else "title", listing.check))
     return listing if audio else None
 
 
@@ -325,30 +333,34 @@ def _episode(evidence: _Evidence, rows: list[_Listing], show: Target,
              checks: list[PublisherCheck], provisional: Target) -> _PublisherDecision:
     """Identify an installment only within the established show."""
     page = evidence.page
-    episodes = {k: v for row in rows for k, v in row.episodes.items()}
-    urls = {k for row in rows for k in row.linked}
-    if urls:
-        episodes = {k: episodes[k] for k in urls}
-    sources = [r.check for r in rows if r.episodes and (not urls or r.linked)]
+    matches = [item for row in rows for item in row.episodes]
+    linked = [item for item in matches if item.kind == "feed_link"]
     typed = page.show and _norm(page.show) == _norm(show.name)
     reciprocal = page.apple and any(r.apple == page.apple and r.publisher_page for r in rows)
-    if not urls and page.episode and evidence.page_check and (typed or reciprocal):
+    if linked:
+        matches = linked
+    elif page.episode and evidence.page_check and (typed or reciprocal):
         # A title shared with a different URL in the feed does not establish a GUID.
-        page_key = ("url", page.canonical)
-        episodes = {page_key: page.episode}
-        sources = [evidence.page_check.model_copy(update={
+        check = evidence.page_check.model_copy(update={
             "outcome": "verified", "reason": "Publisher episode page with explicit show attribution",
-        })]
-        urls.add(page_key)
-    if len(episodes) == 1:
-        (scheme, value), title = next(iter(episodes.items()))
-        episode_id = stable_id("episode", show.id, scheme, value)
-        episode = Target(id=episode_id, kind="episode", name=title, show_id=show.id)
-        _merge_checks(episode, checks + [
-            c.model_copy(update={"reason": f"{c.reason}. Episode {scheme} {value}"}) for c in sources
-        ])
-        return _PublisherDecision(episode, "linked" if urls else "verified", show)
-    return _unmatched(evidence, checks, provisional, bool(episodes), show)
+        })
+        matches = [_Installment(("url", page.canonical), page.episode, "page", check)]
+
+    by_identity = defaultdict(list)
+    for item in matches:
+        by_identity[item.identity].append(item)
+    if len(by_identity) != 1:
+        return _unmatched(evidence, checks, provisional, bool(by_identity), show)
+
+    (scheme, value), sources = next(iter(by_identity.items()))
+    best = min(sources, key=lambda item: item.title)
+    episode_id = stable_id("episode", show.id, scheme, value)
+    episode = Target(id=episode_id, kind="episode", name=best.title, show_id=show.id)
+    _merge_checks(episode, checks + [
+        item.check.model_copy(update={"reason": f"{item.check.reason}. Episode {scheme} {value}"})
+        for item in sources
+    ])
+    return _PublisherDecision(episode, "verified" if best.kind == "title" else "linked", show)
 
 
 def _identify(evidence: _Evidence, publishers: _Publishers,
@@ -486,7 +498,8 @@ def resolve_reviewed(capture: Capture, extractions: list[Extraction], run_dir: P
     if (review.capture_digest != capture.digest or review.normalization != capture.normalization
             or correction_digest(saved.corrections) != correction_digest(baseline.corrections)):
         raise ValueError("Stale review or changed baseline corrections")
-    web = Client.reviewed(run_dir / "resolve", baseline)
+    checks = (check for target in baseline.targets for check in target.checks)
+    web = Client.reviewed(run_dir / "resolve", checks)
     return _match(capture, extractions, web, review)
 
 
