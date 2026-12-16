@@ -267,6 +267,67 @@ final class DiscussionRepositoryTests: EpisodeFixtureTests {
         XCTAssertEqual(sources.map(\.certainty), [.possible, .confirmed])
     }
 
+    @MainActor
+    func testDiscussionOnlyWithdrawalInvalidatesLocalPagesAndPendingSelections() async throws {
+        let services = episodeFixture("episodes")
+        let app = AppModel(services: services)
+        await app.load()
+        let repo = try XCTUnwrap(app.discussion)
+        let prior = try XCTUnwrap(app.listingVersion)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        var replacement = try await DiscussionRepository.Seed.bundled(services: services)
+        replacement.revision += "-deleted"
+        let parent = try XCTUnwrap(replacement.posts.firstIndex { $0.id == 2 })
+        replacement.posts[parent].state = .deleted
+
+        let pages = try await app.readListings { reader in
+            [try await reader.discover(limit: 1), try await reader.page(showID: "atlas", limit: 1),
+             try await reader.playlistPage(matching: "Atlas", limit: 1)]
+        }
+        let cursors = try pages.map { try XCTUnwrap($0.next) }
+        let initial = try await app.readListings { try await $0.playlistPage(matching: "Atlas") }
+        let night = try XCTUnwrap(initial.episodes.first { $0.title == "Night crossing" })
+        let trip = try XCTUnwrap(initial.episodes.first { $0.title == "First trip of the day" })
+        let other = try XCTUnwrap(initial.episodes.first { $0.title == "Undated episode 2" })
+        let selected = [other.id, night.id, trip.id]
+        do {
+            _ = try await app.readListings { reader in
+                let delayed = try await reader.discover(after: cursors[0])
+                XCTAssertTrue(delayed.episodes.contains(night))
+                try await repo.importSeed(replacement, starter: starter)
+                return delayed
+            }
+            XCTFail("An old continuation cannot append a withdrawn episode")
+        } catch is CancellationError {}
+        let current = try XCTUnwrap(app.listingVersion)
+        XCTAssertEqual(current.starter, prior.starter)
+        XCTAssertEqual(current.feed, prior.feed)
+        XCTAssertNotEqual(current.discussion, prior.discussion)
+        for cursor in cursors {
+            do {
+                _ = try await app.readListings { reader in
+                    switch cursor.scope {
+                    case .discover: try await reader.discover(after: cursor)
+                    case .show(let id): try await reader.page(showID: id, after: cursor)
+                    case .playlist(let query): try await reader.playlistPage(matching: query, after: cursor)
+                    }
+                }
+                XCTFail("Withdrawn listing cursor was accepted")
+            } catch is EpisodeRepository.ExpiredCursor {}
+        }
+        let updated = try await app.readListings { reader in
+            [try await reader.discover(), try await reader.page(showID: "atlas"),
+             try await reader.playlistPage(matching: "Atlas")]
+        }
+        for page in updated {
+            XCTAssertFalse(page.episodes.contains(night))
+            XCTAssertTrue(page.episodes.contains(trip))
+        }
+        let retained = try await app.readListings { try await $0.playlistSelection(ids: selected) }
+        XCTAssertEqual(retained, [other, trip])
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
     func testReviewedSourcesNeedExactShowAndCurrentParent() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         let catalog = try catalog()

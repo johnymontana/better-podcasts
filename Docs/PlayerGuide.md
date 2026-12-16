@@ -111,7 +111,7 @@ The [local search index](adr/0012-local-text-search.md) covers the first 512 cha
 
 **Collection · Episode details · Nested reply.** These production screens use synthetic Atlas and Port data on an iPad simulator in dark appearance. Details and reply use Accessibility Large. See the [journey checks](DiscoveryChecks.md#episodes-mentioned-on-hn) to repeat them.
 
-If preparation fails, **Try again** retries the local import. The previous review stays visible while it still matches the catalog. A successful empty review offers **Back to shows**. A later withdrawal removes the episode link even from an open thread. Your saved entries and queue stay in place.
+If preparation fails, **Try again** retries the local import. The previous review stays visible while it still matches the catalog. A successful empty review offers **Back to shows**. A later withdrawal removes the episode link even from an open thread. If that review was the only reason an episode was listed, its open details now say **Episode unavailable**. Go back to choose another episode. **Add episodes** drops unavailable selections and keeps the others in order. Saved and queued episodes remain available without the withdrawn source.
 
 ## Guest coverage
 

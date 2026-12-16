@@ -15,7 +15,9 @@ struct FollowButton: View {
 struct ShowView: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
-    @State private var episodes: [Episode] = []
+    @State private var listings: [Episode] = []
+    @State private var loaded: DiscussionRepository.Revision?
+    @State private var readFailed = false
     @State private var query = ""
     @State private var oldestFirst = false
     @State private var unplayed = false
@@ -28,6 +30,8 @@ struct ShowView: View {
     @State private var manualRefresh: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var episodes: [Episode] { loaded == app.listingVersion ? listings : [] }
 
     private var results: [Episode] {
         var matches = localOnly ? app.verifiedEpisodes.filter { $0.showID == show.id } : episodes
@@ -75,10 +79,12 @@ struct ShowView: View {
                             .font(.subheadline.weight(.medium))
                     }
                 }
-                if let source {
+                if loaded == app.listingVersion, let source {
                     Text(source).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if app.preparingSnapshot && app.snapshot == nil {
+                if readFailed {
+                    Button("Couldn’t read episodes. Try again") { Task { await load() } }
+                } else if loaded != app.listingVersion || app.preparingSnapshot && app.snapshot == nil {
                     ProgressView("Preparing episode listings…")
                 } else if !localOnly && episodes.isEmpty && source == nil {
                     ContentUnavailableView("No cached episodes", systemImage: "tray",
@@ -113,8 +119,8 @@ struct ShowView: View {
                             Divider().padding(.vertical, 16)
                         }
                     }
-                    if !localOnly, let next {
-                        Button("More episodes") { Task { await loadMore(after: next) } }
+                    if !localOnly, loaded == app.listingVersion, let next {
+                        Button("More episodes") { Task { await load(after: next) } }
                     }
                 }
                 RecommendedShows(show: show)
@@ -128,8 +134,10 @@ struct ShowView: View {
             if app.policy.allowsNetwork { ShareLink(item: show.feed, subject: Text(show.title)) }
         }
         .refreshable { await startManualRefresh().value }
-        .task(id: phase == .active ? app.snapshot?.id ?? (app.preparingSnapshot ? "preparing" : "empty") : nil) {
-            if phase == .active, app.snapshot != nil || !app.preparingSnapshot {
+        .task(id: app.listingVersion) { await load() }
+        // Read locally first. Replacing a publication only reloads the local rows.
+        .task(id: phase == .active && loaded != nil) {
+            if phase == .active, loaded != nil {
                 await refresh(manual: false)
             } else {
                 cancelRefresh()
@@ -150,35 +158,36 @@ struct ShowView: View {
         manualRefresh?.cancel()
     }
 
-    private func loadMore(after cursor: EpisodeRepository.Cursor) async {
-        let token = request
+    private func load(after cursor: EpisodeRepository.Cursor? = nil) async {
+        guard cursor == nil || (loaded == app.listingVersion && cursor == next) else { return }
+        readFailed = false
         do {
-            guard let page = try await app.episodes?.page(showID: show.id, after: cursor),
-                  request == token, next?.id == cursor.id, next?.revision == cursor.revision else { return }
-            episodes += page.episodes
-            next = page.next
-        } catch is EpisodeRepository.ExpiredCursor {
-            if request == token { await refresh(manual: false) }
-        } catch {
-            if request == token { failure = error.localizedDescription }
-        }
-    }
-
-    private func readLocal(_ token: UUID) async throws {
-        guard let page = try await app.episodes?.page(showID: show.id), request == token,
-              !Task.isCancelled else { throw CancellationError() }
-        episodes = page.episodes
-        next = page.next
-        if let revision = page.revision, !episodes.isEmpty {
-            if let checked = revision.checked {
-                source = "Publisher · \(checked.formatted(date: .abbreviated, time: .shortened))"
+            let page = try await app.readListings { try await $0.page(showID: show.id, after: cursor) }
+            if let cursor {
+                guard next == cursor else { return }
+                listings += page.episodes
             } else {
-                source = "Snapshot · \(revision.captured)"
+                listings = page.episodes
+                if let revision = page.revision, !listings.isEmpty {
+                    if let checked = revision.checked {
+                        source = "Publisher · \(checked.formatted(date: .abbreviated, time: .shortened))"
+                    } else {
+                        source = "Snapshot · \(revision.captured)"
+                    }
+                } else {
+                    listings = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
+                        .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+                    source = listings.isEmpty ? nil : "From your library"
+                }
             }
-        } else {
-            episodes = app.library.records.values.map(\.episode).filter { $0.showID == show.id }
-                .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
-            source = episodes.isEmpty ? nil : "From your library"
+            next = page.next
+            loaded = app.listingVersion
+        } catch is EpisodeRepository.ExpiredCursor {
+            if !Task.isCancelled { await load() }
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled { readFailed = true }
         }
     }
 
@@ -190,11 +199,9 @@ struct ShowView: View {
         failure = nil
         defer { if request == token { loading = false } }
         do {
-            if !manual || episodes.isEmpty { try await readLocal(token) }
             guard app.policy.allowsNetwork else { return }
             let update = try await app.refresh(show, manual: manual)
             guard request == token, !Task.isCancelled else { return }
-            if update.revision != nil { try await readLocal(token) }
             if let message = update.status.lastError {
                 if update.status.serverDeadline, let date = update.status.retry {
                     failure = message + " Retry after \(date.formatted(date: .abbreviated, time: .shortened))."
@@ -415,16 +422,43 @@ struct EpisodeMenu: View {
 struct EpisodeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    let episode: Episode
-    @State private var refreshed: Episode?
-    private var listingVersion: [String?] { [episode.id, app.snapshot?.id, app.feedRevision] }
+    let id: String
+    @State private var result: Result<Episode?, Error>?
 
     var body: some View {
-        let version = listingVersion
-        let episode = refreshed.flatMap { $0.id == episode.id ? $0 : nil } ?? episode
+        Group {
+            switch result {
+            case .success(let episode?):
+                details(episode)
+            case .success(nil):
+                ContentUnavailableView("Episode unavailable", systemImage: "tray",
+                    description: Text("This episode is no longer listed. Go back to choose another episode."))
+            case .failure:
+                ContentUnavailableView {
+                    Label("Couldn’t read episode", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("Try again") { result = nil }
+                }
+            case nil:
+                ProgressView("Loading episode…").task {
+                    do {
+                        result = .success(try await app.readListings { try await $0.episode(id: id) })
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if !Task.isCancelled { result = .failure(error) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
+        .background(Color.sand.ignoresSafeArea())
+    }
+
+    private func details(_ episode: Episode) -> some View {
         let show = app.shows[episode.showID]
         let saved = app.library.records[episode.id]?.saved == true
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 20) {
                 if let show {
                     Cover(show: show, radius: 20).frame(width: 156)
@@ -482,15 +516,7 @@ struct EpisodeView: View {
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)
-        }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
-            .background(Color.sand.ignoresSafeArea())
-            .toolbar { EpisodeMenu(episode: episode) }
-            .task(id: version) {
-                // The navigation stack holds the listing as it was when opened.
-                guard let current = try? await app.episodes?.episode(id: episode.id),
-                      !Task.isCancelled, version == listingVersion
-                else { return }
-                refreshed = current
-            }
+        }
+        .toolbar { EpisodeMenu(episode: episode) }
     }
 }
