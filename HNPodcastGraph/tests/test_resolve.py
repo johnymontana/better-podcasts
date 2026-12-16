@@ -3,60 +3,19 @@
 import gzip
 import hashlib
 import json
-from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import pytest
 
 from hn_podcast_graph import _publisher, resolve as resolver
 from hn_podcast_graph.contracts import (
-    Addition, Capture, Correction, Extraction, Hypothesis, Link, Mention, Revision, stable_id,
+    Addition, Capture, Correction, Extraction, Link, Mention, Revision, stable_id,
 )
 from hn_podcast_graph.resolve import resolve
+from .support import FEED, PAGE, Route, feed, guess, hit, html
 
 
-FEED = "https://publisher.example/feed"
-PAGE = "https://publisher.example/episode"
 STORY = Path(__file__).parent / "fixtures" / "capture.json"
-
-
-@dataclass(frozen=True)
-class Route:
-    status: int
-    headers: dict[str, str]
-    body: str
-
-    def response(self):
-        return httpx.Response(self.status, headers=self.headers, stream=httpx.ByteStream(self.body.encode()))
-
-
-def html(body):
-    return Route(200, {"content-type": "text/html"}, body)
-
-
-def feed(name="Example", episodes=(("One", "shared", PAGE), ("Two", "second", PAGE + "2")), *,
-         publisher_id=""):
-    items = "".join(f"<item><title>{title}</title><guid>{guid}</guid><link>{url}</link>"
-                    '<enclosure type="audio/mpeg" url="https://audio.example/do-not-fetch.mp3"/></item>'
-                    for title, guid, url in episodes)
-    channel = "<channel>"
-    if publisher_id:
-        channel = ('<channel xmlns:podcast="https://podcastindex.org/namespace/1.0">'
-                   f"<podcast:guid>{publisher_id}</podcast:guid>")
-    return Route(200, {"content-type": "application/rss+xml"},
-                 f"<rss>{channel}<title>{name}</title>{items}</channel></rss>")
-
-
-def hit(name="Example", number=1, url=FEED):
-    return {"collectionId": number, "collectionName": name, "feedUrl": url}
-
-
-def guess(name="Example", score=0.95, show=None, url=None):
-    return Hypothesis(name=name, confidence=score, show_hint=show, url=url,
-                      method="context", reason="Possible match")
 
 
 def source(*specs):
@@ -76,38 +35,6 @@ def source(*specs):
         mentions.append(Mention(start=start, end=end, kind=kind, quote=quote,
                                 stance="positive", hypotheses=hypotheses, context_ids=[]))
     return capture, [Extraction(hn_id=root.hn_id, status="ok", mentions=mentions)]
-
-
-@pytest.fixture
-def network(monkeypatch):
-    routes = {FEED: feed()}
-    directory = {"example": [hit()]}
-    visits = []
-
-    @contextmanager
-    def stream(client, method, url, *, headers, extensions):
-        assert method == "GET"
-        assert url.host == "1.1.1.1" and extensions["sni_hostname"] == headers["Host"]
-        assert not client.follow_redirects
-        original = str(url.copy_with(host=headers["Host"]))
-        visits.append(original)
-        if headers["Host"] == "itunes.apple.com":
-            query = parse_qs(urlsplit(original).query)
-            key = (query.get("term") or query["id"])[0]
-            route = Route(200, {"content-type": "application/json"},
-                          json.dumps({"results": directory.get(key, [])}))
-        else:
-            route = routes[original]
-        yield route.response()
-
-    def lookup(host, *args, **kwargs):
-        ip = "127.0.0.1" if host == "internal.example" else "1.1.1.1"
-        return [(0, 0, 0, "", (ip, 443))]
-
-    monkeypatch.setattr(_publisher.socket, "getaddrinfo", lookup)
-    monkeypatch.setattr(httpx.Client, "stream", stream)
-    monkeypatch.setattr(_publisher.time, "sleep", lambda seconds: None)
-    return routes, directory, visits
 
 
 def candidate_target(result, index=0):

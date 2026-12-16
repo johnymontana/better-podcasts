@@ -6,31 +6,20 @@ import sqlite3
 from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from openai import OpenAIError
-from openai.resources.chat.completions import AsyncCompletions
 from pydantic import TypeAdapter
 
 from hn_podcast_graph import extract as stage
 from hn_podcast_graph.contracts import Budget, Capture, Extraction, Link
+from .support import response, responses
 
 pytestmark = pytest.mark.asyncio
 FIXTURES = Path(__file__).parent / "fixtures"
 MODEL = "fixture-2026-01-01"
 BUDGET = Budget(max_usd=Decimal(5), input_usd_per_million=Decimal(1),
                 output_usd_per_million=Decimal(3))
-
-
-@pytest.fixture
-def provider(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-private-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://fixture.invalid/v1")
-    mock = AsyncMock()
-    monkeypatch.setattr(AsyncCompletions, "create", mock)
-    return mock
 
 
 @pytest.fixture
@@ -52,13 +41,6 @@ def reference(quote="Echo", **fields):
                 context_ids=[], hypotheses=[choice]) | fields
 
 
-def response(*mentions, raw=None, report_usage=True):
-    content = json.dumps({"mentions": mentions}) if raw is None else raw
-    usage = SimpleNamespace(prompt_tokens=200, completion_tokens=20, total_tokens=220)
-    choice = SimpleNamespace(message=SimpleNamespace(content=content))
-    return SimpleNamespace(choices=[choice], usage=usage if report_usage else None)
-
-
 def payload(provider, index):
     return json.loads(provider.await_args_list[index].kwargs["messages"][1]["content"])
 
@@ -71,11 +53,7 @@ def attempts(path):
 
 async def test_worked_example_through_graphrag(capture, provider, tmp_path):
     expected = TypeAdapter(list[Extraction]).validate_json((FIXTURES / "extractions.json").read_bytes())
-    provider.side_effect = [
-        response(*(m.model_dump(exclude={"start", "end"}) | {"occurrence": 0}
-                   for m in result.mentions))
-        for result in expected if result.status == "ok"
-    ]
+    provider.side_effect = responses(expected)
     results = await stage.extract(capture, tmp_path, model=MODEL, budget=BUDGET)
     assert results == expected
     assert provider.await_count == 8

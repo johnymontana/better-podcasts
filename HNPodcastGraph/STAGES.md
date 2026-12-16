@@ -11,7 +11,9 @@ source starts at item 50876124.
 | --- | --- | --- |
 | `capture.py` | `capture(run_dir: Path, *, replay: bool = False) -> Capture` | Raw HN responses, normalization and capture manifest |
 | `extract.py` | `async extract(capture: Capture, run_dir: Path, *, model: str, budget: Budget, replay: bool = False) -> list[Extraction]` | GraphRAG extraction, prompts, usage, spend reservations and responses |
-| `resolve.py` | `resolve(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| Revision \| None = None, replay: bool = False, baseline: Resolution \| None = None) -> Resolution` | Publisher evidence, identity, corrections and analysis eligibility |
+| `resolve.py` | `resolve_live(capture, extractions, run_dir, *, corrections=None) -> Resolution` | Fetch or reuse publisher evidence and bind original choices before sealing |
+| `resolve.py` | `resolve_original(capture, extractions, run_dir) -> Resolution` | Reproduce original choices using frozen observations |
+| `resolve.py` | `resolve_reviewed(capture, extractions, run_dir, *, review: Revision, baseline: Resolution) -> Resolution` | Apply review using only observations attested by the verified baseline |
 | `resolve.py` | `resolve_frozen(capture: Capture, extractions: list[Extraction], run_dir: Path, *, corrections: list[Correction] \| None = None) -> Resolution` | In-memory preview from cached observations with only the supplied choices |
 | `pipeline.py` | `async run(directory: Path, *, mode: str, model: str \| None = None, budget: Budget \| None = None, corrections: list[Correction] \| Revision \| None = None) -> Path` | Run, resume, verified replay and publication |
 | `store.py` | `build_graph(capture: Capture, extractions: list[Extraction], resolution: Resolution, provenance: RunProvenance) -> Neo4jGraph`, `RelateWriter(path: Path).write_analysis(headline: Measures, gds_run: GDSRun) -> None` and `add_analysis(graph: Neo4jGraph, headline: Measures, gds_run: GDSRun) -> None` | Checked GraphRAG graph and transactional embedded writer |
@@ -23,9 +25,23 @@ each stage. The pipeline owns orchestration, persists the run provenance and
 publishes the validated file. Place private runs under `runs/<run_id>/` with
 subdirectories `capture/`, `extract/` and `resolve/` for the three network
 stages. Each stage receives the run directory and owns its own subdirectory.
-Resume uses the same directory. Replay reads frozen evidence without network
-requests. A fresh extraction uses a new run ID. The finished file is
-`hn-podcasts-2026.rl`.
+
+A fresh run creates `plan.json` with the directory name as its run ID.
+Resume checks the supplied model and budget against the saved plan.
+Replay restores them from that plan. Both retain the original run ID and
+check normalization, prompt and schema digests, Python and package versions.
+
+| [Command](README.md#capture-and-resume) | Inputs | Publication |
+| --- | --- | --- |
+| `run` or unsealed `resume` | Live with checkpoints | Seal `manifest.json` and publish in the run directory |
+| Sealed `resume` or plain `replay` | Frozen, check against the original manifest | Publish in the run directory |
+| `replay --corrections` | Frozen, require the verified original export | Publish in `revisions/<revision_digest>/` |
+
+The CLI still requires a key and explicit model and prices for `resume`.
+After sealing, use [replay](README.md#replay-and-compare) without credentials.
+The pipeline uses `persistence.save_checkpoint(path, data)` to atomically
+write plans, manifests and canonical reviews before starting GDS. It
+replaces `hn-podcasts-2026.rl` only after reopening and verifying the staged file.
 
 For live extraction, price a worst-case attempt using the configured USD
 rates and bounded input and output token counts. Reserve its cost durably
@@ -61,7 +77,8 @@ cannot fit. A cache hit requires no new reservation.
 
 ## Review provenance
 
-The top-level `manifest.json` seals the run. After sealing, `resolve` enforces
+The top-level `manifest.json` seals the run. The compatibility entry point
+`resolve` then enforces
 the original binding and correction digest even with `replay=False`. Direct
 correction lists are only for unsealed runs. Use `resolve_frozen` to preview
 changes without reading or writing the binding.
