@@ -159,10 +159,15 @@ final class AppModel {
             // records and connect the change handler without another suspension.
             state.records = downloads.connect { [weak self] episode, saved in
                 guard let self else { return }
+                if shows[episode.showID] == nil, let show = downloads.retainedShows[episode.showID] {
+                    shows[show.id] = show
+                    library.retainedShows.append(show)
+                }
                 library.remember(episode)
                 library.records[episode.id]?.downloaded = saved
                 syncArtwork()
             }
+            state.retainedShows = downloads.retainedShows.values.sorted { $0.title < $1.title }
             // Publish repositories only after the last throwing restore step.
             transcripts = text
             selectableTopics = topics

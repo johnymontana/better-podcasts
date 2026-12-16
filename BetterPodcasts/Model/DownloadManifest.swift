@@ -29,15 +29,22 @@ extension LibraryStore {
     }
 
     // The transfer may be the first interaction, or a late callback for a revised listing.
-    func saveDownload(_ item: DownloadManifest, for episode: Episode) async throws {
+    @discardableResult
+    func saveDownload(_ item: DownloadManifest, for episode: Episode) async throws
+        -> (episode: Episode, retiredShow: Podcast?) {
         let json = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
-        let rows = try await db.write("""
-            MATCH (p:Podcast {id: \(episode.showID)})
-            MERGE (e:Episode {id: \(episode.id)}) ON CREATE SET e += \(try CypherValue(encoding: episode))
-            MERGE (p)-[:PUBLISHED]->(e)
-            SET e.interacted = true, e.media = \(json), e.downloaded = \(item.state == .ready)
-            RETURN e.id
-            """)
-        guard !rows.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+        return try await db.write { tx in
+            let rows = try tx.run("""
+                MATCH (p:Podcast {id: \(episode.showID)})
+                OPTIONAL MATCH (s:Player)
+                MERGE (e:Episode {id: \(episode.id)}) ON CREATE SET e += \(try CypherValue(encoding: episode))
+                MERGE (p)-[:PUBLISHED]->(e)
+                SET e.interacted = true, e.media = \(json), e.downloaded = \(item.state == .ready)
+                RETURN \(EpisodeRepository.metadata) AS entry, p, p.catalog <> s.catalog AS retired
+                """)
+            guard let row = rows.first else { throw CocoaError(.fileWriteUnknown) }
+            let retired = try row.get("retired", as: Bool?.self) == true
+            return try (row.decode(Episode.self, column: "entry"), retired ? row.decode(Podcast.self, column: "p") : nil)
+        }
     }
 }

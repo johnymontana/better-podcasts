@@ -280,7 +280,7 @@ final class DownloadManifestTests: XCTestCase {
     }
 
     func testColdRecoveryRespectsCancellationAndNewerTransfer() async throws {
-        for cancelled in [true, false] {
+        for (cancelled, moved) in [(true, false), (true, true), (false, true)] {
             let services = try sandbox()
             let files = AudioFiles(directory: services.downloadsDirectory)
             let owner = cancelled ? DownloadManifest(state: .missing, pins: [])
@@ -290,15 +290,46 @@ final class DownloadManifestTests: XCTestCase {
                 try await store.saveDownload(owner, for: episode)
             }
             let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
-            if !cancelled { _ = try await files.verify(stage, for: episode, expected: nil) }
+            if moved { _ = try await files.verify(stage, for: episode, expected: nil) }
             for _ in 0..<2 {
                 let (_, downloads) = try await openDownloads(services, catalog: catalog)
                 XCTAssertNil(downloads.localURL(for: episode))
                 XCTAssertEqual(downloads.manifest[episode.id]?.pins, owner.pins)
                 XCTAssertEqual(downloads.manifest[episode.id]?.taskID, owner.taskID)
                 XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: files.final(episode, ext: "m4a").path))
             }
         }
+    }
+
+    func testConflictingTransferCannotClaimStageByFilenameOnRetry() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            try await store.saveDownload(.init(state: .pending, taskID: 8), for: episode)
+        }
+        let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        try AudioFiles.Transfer(episode: episode, taskID: 9).attach(to: stage)
+        do {
+            let (_, downloads) = try await openDownloads(services, catalog: catalog)
+            downloads.start(episode)
+            await downloads.waitForIdle()
+            XCTAssertNil(downloads.localURL(for: episode))
+            XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: stage.path))
+        }
+        try AudioFiles.Transfer(episode: episode, taskID: 8).attach(to: stage)
+        let final = files.final(episode, ext: "m4a")
+        do {
+            let (_, downloads) = try await openDownloads(services, catalog: catalog)
+            XCTAssertEqual(downloads.localURL(for: episode), final)
+        }
+        // A committed stamp still identifies the file if cleanup was interrupted.
+        try AudioFiles.Transfer(episode: episode, taskID: 8).attach(to: final)
+        let (_, restored) = try await openDownloads(services, catalog: catalog)
+        XCTAssertEqual(restored.localURL(for: episode), final)
+        XCTAssertNil(try AudioFiles.Transfer.read(from: final))
     }
 
     func testCancelledDuplicateCannotClaimSuspendedLegacyTransfer() async throws {
@@ -376,9 +407,15 @@ final class DownloadManifestTests: XCTestCase {
         let first = clipEpisode("earlier")
         let second = clipEpisode("later")
         let early = try await files.stageFixture(clip, episode: first, taskID: 8)
-        let late = try await files.stageFixture(clip, episode: second, taskID: 9)
+        // Make the second file invisible to the initial inventory scan.
+        let holding = services.downloadsDirectory.deletingLastPathComponent().appending(component: "Waiting")
+        try FileManager.default.createDirectory(at: holding, withIntermediateDirectories: false)
+        let waiting = try await AudioFiles(directory: holding).stageFixture(clip, episode: second, taskID: 9)
+        let late = services.downloadsDirectory.appending(component: waiting.lastPathComponent)
         app.downloads.connect { [weak app] changed, ready in
             if changed.id == first.id, ready {
+                do { try FileManager.default.moveItem(at: waiting, to: late) }
+                catch { return XCTFail("Could not deliver the late fixture") }
                 app?.downloads.received(second, taskID: 9, result: .success(late))
             }
         }
@@ -391,6 +428,26 @@ final class DownloadManifestTests: XCTestCase {
             XCTAssertNotNil(app.downloads.localURL(for: item))
         }
         XCTAssertEqual(listener.fixtures?.dispatched, [:])
+    }
+
+    func testRecoveredEpisodeCanPlayFromARetiredShowOnFirstLaunch() async throws {
+        let services = try sandbox()
+        services.policy.setOffline(true)
+        defer { services.policy.setOffline(false) }
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            try await store.checkpoint()
+        }
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        _ = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        let app = AppModel(services: services)
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertFalse(app.catalog.contains { $0.id == episode.showID })
+        XCTAssertEqual(app.library.retainedShows.map(\.id), [episode.showID])
+        XCTAssertTrue(app.play(episode, localOnly: true))
+        app.player.pause()
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
     }
 
     func testFilenameAloneCannotRestoreReadiness() async throws {
@@ -552,6 +609,88 @@ final class DownloadManifestTests: XCTestCase {
                 XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: services.downloadsDirectory.path),
                                ["clip.m4a"])
                 try await store.checkpoint()
+            }
+        }
+    }
+
+    func testMovedTransferBeatsOlderPlayableFile() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let old = files.final(episode, ext: "caf")
+        let final = files.final(episode, ext: "m4a")
+        let revision = Data(SHA256.hash(data: try Data(contentsOf: clip))).base64EncodedString()
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            try await store.saveDownload(.init(state: .pending, taskID: 2), for: episode)
+            try makePlayableCAF(at: old)
+            _ = try await files.verify(old, for: episode, expected: nil)
+            let stage = try await files.stageFixture(clip, episode: episode, taskID: 2)
+            _ = try await files.verify(stage, for: episode, expected: nil)
+        }
+        for _ in 0..<2 {
+            let (_, downloads) = try await openDownloads(services, catalog: catalog)
+            XCTAssertEqual(downloads.localURL(for: episode), final)
+            XCTAssertEqual(downloads.manifest[episode.id]?.audio?.revision, revision)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        }
+    }
+
+    func testFirstInteractionUsesCurrentListingWhenRecoveringAnOlderTransfer() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let current = Episode(id: episode.id, showID: episode.showID, title: "Corrected title",
+                              summary: "", audioURL: episode.audioURL, published: nil, duration: 31)
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            try await store.db.write("""
+                MATCH (p:Podcast {id: \(current.showID)})
+                CREATE (p)-[:PUBLISHED]->(e:Episode) SET e += \(try CypherValue(encoding: current))
+                """)
+            _ = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        }
+        for _ in 0..<2 {
+            let (_, downloads) = try await openDownloads(services, catalog: catalog)
+            let records = downloads.connect { _, _ in }
+            XCTAssertEqual(records[episode.id]?.episode, current)
+            XCTAssertEqual(records[episode.id]?.downloaded, true)
+        }
+    }
+
+    private func makePlayableCAF(at old: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000))
+        buffer.frameLength = buffer.frameCapacity
+        try XCTUnwrap(buffer.floatChannelData)[0].initialize(repeating: 0, count: 8_000)
+        try AVAudioFile(forWriting: old, settings: format.settings).write(from: buffer)
+    }
+
+    func testBlockedNewerTransferWinsRegardlessOfDeliveryOrder() async throws {
+        for order in [[], [7, 8], [8, 7]] {
+            let services = try sandbox()
+            let files = AudioFiles(directory: services.downloadsDirectory)
+            let old = files.final(episode, ext: "caf")
+            try makePlayableCAF(at: old)
+            let older = try await files.stageFixture(old, episode: episode, taskID: 7)
+            try FileManager.default.removeItem(at: old)
+            let newer = try await files.stageFixture(clip, episode: episode, taskID: 8)
+            let final = files.final(episode, ext: "m4a")
+            try FileManager.default.createDirectory(at: final, withIntermediateDirectories: false)
+            do {
+                let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+                let (_, library) = try await store.load(catalog: catalog)
+                let downloads = Downloads(services: services)
+                for task in order {
+                    downloads.received(episode, taskID: task, result: .success(task == 7 ? older : newer))
+                }
+                try await downloads.restore(store: store, library: library)
+                XCTAssertNil(downloads.manifest[episode.id])
+                XCTAssertTrue(FileManager.default.fileExists(atPath: newer.path))
+            }
+            try FileManager.default.removeItem(at: final)
+            for _ in 0..<2 {
+                let (_, downloads) = try await openDownloads(services, catalog: catalog)
+                XCTAssertEqual(downloads.localURL(for: episode), final)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: older.path))
             }
         }
     }

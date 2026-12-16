@@ -106,35 +106,53 @@ actor AudioFiles {
         }
     }
 
-    struct Inventory: Sendable {
-        var files: [String: [URL]] = [:]
-        var transfers: [URL: Transfer] = [:]
-        var unreadable = false
+    struct Candidate: Sendable {
+        let url: URL
+        let transfer: Transfer
     }
 
-    func inventory(manifest: [String: DownloadManifest]) throws -> Inventory {
+    struct Inventory: Sendable {
+        var files: [String: [URL]] = [:]
+        var transfers: [String: [Candidate]] = [:]
+        var unreadable: [String: URL] = [:]
+    }
+
+    func inventory(committed: [String: VerifiedAudio]) throws -> Inventory {
         var result = Inventory()
         for url in try contents() {
             let name = url.deletingPathExtension().lastPathComponent
             do {
-                if let transfer = try Transfer.read(from: url) {
-                    result.transfers[url] = transfer
-                    // A moved file can outlive its task. A different owner
-                    // may only reuse it if it already committed this file.
-                    if name == transfer.episode.id, let item = manifest[name],
-                       item.taskID != transfer.taskID {
-                        guard let audio = item.audio, audio.ext == url.pathExtension,
-                              try VerifiedAudio.Stamp(url) == audio.stamp else { continue }
-                    }
+                // A commit may have succeeded just before metadata cleanup.
+                if let audio = committed[name], audio.ext == url.pathExtension,
+                   try VerifiedAudio.Stamp(url) == audio.stamp {
+                    result.files[name, default: []].append(url)
+                } else if let transfer = try Transfer.read(from: url) {
+                    let file = Candidate(url: url, transfer: transfer)
+                    result.transfers[transfer.episode.id, default: []].append(file)
+                } else {
+                    result.files[name, default: []].append(url)
                 }
             } catch {
-                result.unreadable = true
-                // A known task can still find its exact stage by name.
-                if !name.hasPrefix(".") { continue }
+                result.unreadable[name] = url
             }
-            result.files[name, default: []].append(url)
         }
         return result
+    }
+
+    func stagedFile(for episode: Episode, taskID: Int) throws -> URL? {
+        let name = ".\(episode.id).\(taskID)"
+        guard let url = try contents().first(where: { $0.deletingPathExtension().lastPathComponent == name })
+        else { return nil }
+        // An absent attribute is valid for a legacy stage. A conflict is not.
+        _ = try Transfer.read(from: url)
+        return url
+    }
+
+    func discard(_ candidate: Candidate) throws {
+        // A different stage may already have replaced the final file.
+        guard let live = try Transfer.read(from: candidate.url), live.taskID == candidate.transfer.taskID,
+              live.episode.id == candidate.transfer.episode.id else { return }
+        try remove(candidate.url)
     }
 
     func finishTransfer(for episode: Episode, audio: VerifiedAudio) throws {

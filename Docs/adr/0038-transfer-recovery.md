@@ -36,9 +36,13 @@ contains no listening state, pins or authorization to start a request.
 
 At reconciliation, respect the current manifest, cancellations and live
 tasks first. Recover staged and already moved files against their exact
-episode and task identity. A blocked stage retains its claim to a retry.
-Do not infer a conflicting transfer from the destination. Preserve
-publisher metadata and listener edits under
+episode and task identity before considering unmarked files. When no
+owner exists, check the highest task ID first across queued completions
+and files found on disk. Only rejected audio permits fallback. A blocked
+stage retains its claim to a retry. Do not infer a conflicting transfer
+from the destination. Publish the stored episode and any retired show
+needed for playback with the launch snapshot. Preserve publisher
+metadata and listener edits under
 [ADR-0004](./0004-library-migration.md). Apply the verification rules of
 [ADR-0006](./0006-media-manifest.md) before adopting legacy audio and the
 pin rules of [ADR-0014](./0014-trip-pins.md) when a manifest exists.
