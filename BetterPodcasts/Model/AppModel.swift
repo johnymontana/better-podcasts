@@ -117,6 +117,11 @@ final class AppModel {
 
     @ObservationIgnored private var loading: Task<Void, Never>?
 
+    func handleBackgroundDownloads(_ completion: @escaping () -> Void) {
+        downloads.beginDelivery(completion)
+        Task { await load() }
+    }
+
     func load() async {
         guard store == nil else { return }
         // A background delivery overlapping launch needs the same failure result.
@@ -180,6 +185,7 @@ final class AppModel {
             await prepareSearch()
         } catch {
             startupError = (.init(error), retry)
+            downloads.failBackgroundLaunch()
         }
     }
 

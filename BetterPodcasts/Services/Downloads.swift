@@ -6,7 +6,6 @@ import UIKit
 final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     // The system can deliver downloads without first displaying a window.
     static let model = AppModel()
-    private static var completions: [() -> Void] = []
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -20,21 +19,11 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         completionHandler: @escaping () -> Void
     ) {
         guard identifier == AppServices.current.sessionID else { return completionHandler() }
-        Self.completions.append(completionHandler)
-        Task {
-            await Self.model.load()
-            if Self.model.startupError != nil { Self.finishEvents() }
-        }
+        Self.model.handleBackgroundDownloads(completionHandler)
     }
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
         Self.model.answers.interrupt()
-    }
-
-    static func finishEvents() {
-        let handlers = completions
-        completions.removeAll()
-        for handler in handlers { handler() }
     }
 }
 
@@ -61,7 +50,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var records = ListeningRecords()
     @ObservationIgnored private var deferredCompletions: [TransferCompletion] = []
-    @ObservationIgnored private var finishAfterRestore = false
+    @ObservationIgnored private var deliveries: [Delivery] = []
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var enabled = false
@@ -141,18 +130,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         for (id, item) in manifest where item.state == .ready {
             if let episode = records[id]?.episode { indexAudio(item, for: episode) }
         }
-        // A transfer can finish before the first manifest or between retries.
-        // Use the fresh task IDs to adopt matching files and retire stale ones.
-        while let next = deferredCompletions.first {
-            try await complete(next)
-            deferredCompletions.removeFirst()
-        }
         try await reconcile(tasks: tasks())
         if library.storedTrips != nil { await reconcileTripPins(library) }
-        if finishAfterRestore {
-            finishAfterRestore = false
-            DownloadAppDelegate.finishEvents()
-        }
+        finishDeliveries()
     }
 
     func setTransfersAllowed(_ permitted: Bool) {
@@ -432,23 +412,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return try await files.contents().first { $0.deletingPathExtension().lastPathComponent == ".\(episode.id).\(taskID)" }
     }
 
-    func reconcile(tasks: [any DownloadTask]) async throws {
+    private func claimTransfers(_ tasks: [any DownloadTask]) {
         if !allowed {
             suspendRunning(tasks)
         }
-        let paths: [URL]
-        do {
-            paths = try await files.contents()
-        } catch {
-            // An inaccessible downloads folder must not prevent opening the library.
-            for (id, record) in records where record.downloaded || manifest[id]?.state == .ready {
-                try await fail(record.episode, item: manifest[id] ?? DownloadManifest(state: .failed),
-                               error: error, alert: false)
-            }
-            onError?("Can’t access downloads. Check storage and unlock the device, then try again.")
-            paths = []
-        }
-        let byName = Dictionary(grouping: paths, by: { $0.deletingPathExtension().lastPathComponent })
         active.removeAll()
         for task in tasks where task.state == .running || task.state == .suspended {
             guard let episode = Self.metadata(for: task.taskDescription), active[episode.id] == nil else {
@@ -464,6 +431,29 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             active[episode.id] = task
             if records[episode.id] == nil { records[episode.id] = ListeningRecord(episode: episode) }
         }
+    }
+
+    func reconcile(tasks: [any DownloadTask]) async throws {
+        // A legacy transfer can predate its manifest. Establish ownership
+        // before replaying completions, and list files after any moves.
+        claimTransfers(tasks)
+        while let next = deferredCompletions.first {
+            try await complete(next)
+            deferredCompletions.removeFirst()
+        }
+        let paths: [URL]
+        do {
+            paths = try await files.contents()
+        } catch {
+            // An inaccessible downloads folder must not prevent opening the library.
+            for (id, record) in records where record.downloaded || manifest[id]?.state == .ready {
+                try await fail(record.episode, item: manifest[id] ?? DownloadManifest(state: .failed),
+                               error: error, alert: false)
+            }
+            onError?("Can’t access downloads. Check storage and unlock the device, then try again.")
+            paths = []
+        }
+        let byName = Dictionary(grouping: paths, by: { $0.deletingPathExtension().lastPathComponent })
         for (id, record) in records {
             let episode = record.episode
             let task = active[id]
@@ -530,7 +520,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     private func complete(_ event: TransferCompletion) async throws {
         let episode = event.episode
-        let item = manifest[episode.id] ?? DownloadManifest(state: .pending, taskID: event.taskID)
+        let item = manifest[episode.id] ?? DownloadManifest(
+            state: .pending, taskID: active[episode.id]?.taskIdentifier ?? event.taskID
+        )
         guard item.taskID == event.taskID else {
             if case .success(let url) = event.result {
                 do { try await files.remove(url) }
@@ -584,12 +576,41 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         DispatchQueue.main.async { self.received(episode, taskID: task.taskIdentifier, result: .failure(error)) }
     }
 
-    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        DispatchQueue.main.async {
-            self.enqueueDelegateEvent(ifUnavailable: { self.finishAfterRestore = true }) {
-                defer { DownloadAppDelegate.finishEvents() }
-                try await self.reconcile(tasks: self.tasks())
-            }
+    private final class Delivery {
+        let completion: () -> Void
+        var ended = false
+
+        init(_ completion: @escaping () -> Void) { self.completion = completion }
+    }
+
+    func beginDelivery(_ completion: @escaping () -> Void) {
+        deliveries.append(Delivery(completion))
+    }
+
+    func failBackgroundLaunch() {
+        for delivery in deliveries { delivery.ended = true }
+        finishDeliveries()
+    }
+
+    private func finishDeliveries() {
+        let finished = deliveries.filter(\.ended)
+        deliveries.removeAll(where: \.ended)
+        for delivery in finished { delivery.completion() }
+    }
+
+    func endDelivery() {
+        // Capture just this batch before queueing. A failed open can release
+        // it while we wait, but a later retry has different handlers.
+        let batch = deliveries
+        enqueue { [self] in
+            for delivery in batch { delivery.ended = true }
+            guard store != nil else { return }
+            defer { finishDeliveries() }
+            try await reconcile(tasks: tasks())
         }
+    }
+
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async { self.endDelivery() }
     }
 }

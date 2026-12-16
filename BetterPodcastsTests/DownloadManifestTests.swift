@@ -82,16 +82,12 @@ final class DownloadManifestTests: XCTestCase {
         downloads.received(episode, taskID: 5, result: .success(inaccessible))
         downloads.received(episode, taskID: 6, result: .success(obsolete))
         downloads.received(episode, taskID: 7, result: .success(staged))
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
         var completions = 0
-        let delegate = DownloadAppDelegate()
-        delegate.application(UIApplication.shared, handleEventsForBackgroundURLSession: AppServices.current.sessionID) {
+        downloads.beginDelivery {
             completions += 1
             XCTAssertNotNil(downloads.localURL(for: self.episode))
         }
-        downloads.urlSessionDidFinishEvents(forBackgroundURLSession: session)
-        await Task.yield()
+        downloads.endDelivery()
         await downloads.waitForIdle()
         XCTAssertEqual(completions, 0)
         try await downloads.restore(store: store, library: library)
@@ -107,6 +103,55 @@ final class DownloadManifestTests: XCTestCase {
         XCTAssertEqual(persisted[episode.id]?.state, .ready)
         XCTAssertEqual(persisted[episode.id]?.pins, pending.pins)
         XCTAssertEqual(downloads.manifest, persisted)
+    }
+
+    func testFailedBackgroundLaunchCannotFinishTheNextDelivery() async throws {
+        var services = try sandbox()
+        services.fixtures = FixtureServices(openFailures: "full", forbidRequests: true)
+        services.policy.setOffline(true)
+        defer { services.policy.setOffline(false) }
+        let app = AppModel(services: services)
+        var finished: [Int] = []
+        app.handleBackgroundDownloads { finished.append(1) }
+        app.downloads.endDelivery()
+        await app.load()
+        await app.downloads.waitForIdle()
+        XCTAssertEqual(app.startupError?.category, .lowSpace)
+        XCTAssertEqual(finished, [1])
+
+        let item = Episode(id: "second", showID: "1050462261", title: "Second", summary: "",
+                           audioURL: episode.audioURL, published: nil, duration: 30)
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let stage = try await files.stageFixture(clip, episode: item, taskID: 8)
+        app.handleBackgroundDownloads { [weak app] in
+            XCTAssertNotNil(app?.downloads.localURL(for: item))
+            finished.append(2)
+        }
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertEqual(finished, [1])
+        app.downloads.received(item, taskID: 8, result: .success(stage))
+        app.downloads.endDelivery()
+        await app.downloads.waitForIdle()
+        XCTAssertEqual(finished, [1, 2])
+        XCTAssertEqual(app.library.records[item.id]?.downloaded, true)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
+    func testCancelledDuplicateCannotClaimSuspendedLegacyTransfer() async throws {
+        let services = try sandbox()
+        let task = FixtureTransfer(id: 8)
+        task.taskDescription = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
+        services.fixtures?.transfers = [task]
+        let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+        let (_, library) = try await store.load(catalog: catalog)
+        let downloads = Downloads(services: services)
+        downloads.received(episode, taskID: 7, result: .failure(URLError(.cancelled)))
+        try await downloads.restore(store: store, library: library)
+        let manifest = try await store.downloadManifest()
+        XCTAssertEqual(manifest[episode.id]?.state, .pending)
+        XCTAssertEqual(manifest[episode.id]?.taskID, task.taskIdentifier)
+        XCTAssertEqual(task.state, .suspended)
     }
 
     func testDeferredOutOfSpacePreservesActionableRetry() async throws {
@@ -474,9 +519,8 @@ final class DownloadManifestTests: XCTestCase {
         try await downloads.reconcile(tasks: [task])
         let files = AudioFiles(directory: services.downloadsDirectory)
         let stage = try await files.stageFixture(clip, episode: episode, taskID: task.taskIdentifier)
-        let delegate = DownloadAppDelegate()
         var completions = 0
-        delegate.application(UIApplication.shared, handleEventsForBackgroundURLSession: AppServices.current.sessionID) {
+        downloads.beginDelivery {
             completions += 1
             XCTAssertNotNil(downloads.localURL(for: self.episode))
         }
