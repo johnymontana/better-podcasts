@@ -51,7 +51,7 @@ private actor Publisher {
     }
 }
 
-final class FeedRefreshTests: XCTestCase {
+final class FeedRefreshTests: EpisodeSeedFixtures {
     private let show = Podcast(id: "1050462261", title: "Acquired", author: "Fixture",
                                artwork: URL(string: "https://fixtures.invalid/cover.png")!,
                                feed: URL(string: "https://fixtures.invalid/rss.xml")!,

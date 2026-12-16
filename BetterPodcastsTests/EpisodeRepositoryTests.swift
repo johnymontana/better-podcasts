@@ -2,7 +2,7 @@ import Relate
 import XCTest
 @testable import BetterPodcasts
 
-class EpisodeFixtureTests: XCTestCase {
+class EpisodeFixtureTests: EpisodeSeedFixtures {
     let show = "1050462261"
 
     func catalog(_ name: String = "FixtureCatalog") throws -> Data {
@@ -15,7 +15,7 @@ class EpisodeFixtureTests: XCTestCase {
     }
 }
 
-extension XCTestCase {
+class EpisodeSeedFixtures: XCTestCase {
     func seed(_ episodes: [Episode], day: String = "2026-12-10",
               addedListings: Int? = nil) throws -> EpisodeRepository.Seed {
         struct Document: Encodable {
