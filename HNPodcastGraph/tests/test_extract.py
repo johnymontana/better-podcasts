@@ -275,6 +275,26 @@ async def test_cache_invalidation_usage_and_offline_replay(capture, provider, tm
     assert Decimal(unknown["usd"]) == stage._cost(BUDGET, unknown["input_bound"], stage.MAX_OUTPUT)
 
 
+async def test_partial_replay_only_reads_cache(capture, provider, tmp_path, monkeypatch):
+    capture.items = capture.items[:2]
+    provider.return_value = response()
+    first, _ = await stage.extract(capture, tmp_path, model=MODEL, budget=BUDGET)
+    cost = stage.read_cost(tmp_path, BUDGET)
+    assert cost.attempts == 2 and cost.measured_usd == Decimal("0.00052")
+    capture.items[1].text += " Changed."
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Replay entered the paid request path")
+
+    monkeypatch.setattr(stage, "OpenAILLM", forbidden)
+    monkeypatch.setattr(stage._AttemptLedger, "reserve", forbidden)
+    monkeypatch.setattr(stage._AttemptLedger, "settle", forbidden)
+    monkeypatch.setattr(stage._Live, "dispatch", forbidden)
+    hit, miss = await stage.extract(capture, tmp_path, model=MODEL, budget=BUDGET, replay=True)
+    assert hit == first and miss.error == "cache_miss"
+    assert provider.await_count == 2 and stage.read_cost(tmp_path, BUDGET) == cost
+
+
 async def test_absent_and_empty_replay_ledgers_agree(capture, tmp_path, monkeypatch):
     monkeypatch.setattr(stage, "OpenAILLM", lambda **kw: pytest.fail("provider created"))
     absent = tmp_path / "absent"
@@ -301,6 +321,8 @@ async def test_corrupt_ledger_is_not_a_cache_miss(single, tmp_path):
     path.write_bytes(b"corrupt")
     with pytest.raises(sqlite3.DatabaseError):
         await stage.extract(single, tmp_path, model=MODEL, budget=BUDGET, replay=True)
+    with pytest.raises(sqlite3.DatabaseError):
+        stage.read_cost(tmp_path, BUDGET)
     assert path.read_bytes() == b"corrupt"
 
 
