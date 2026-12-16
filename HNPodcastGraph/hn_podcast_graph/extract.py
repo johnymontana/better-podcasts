@@ -321,6 +321,10 @@ def read_cost(run_dir: Path, budget: Budget) -> Cost:
 class _Replay:
     cached: Callable[[str], tuple[str, str] | None]
 
+    async def on_miss(self, key: str, stage: _Stage, data: str,
+                      window: dict, offset: int) -> list[Mention]:
+        raise _Failure("cache_miss")
+
 
 @dataclass
 class _Live:
@@ -330,6 +334,11 @@ class _Live:
 
     def cached(self, key: str) -> tuple[str, str] | None:
         return self.ledger.cached(key)
+
+    async def on_miss(self, key: str, stage: _Stage, data: str,
+                      window: dict, offset: int) -> list[Mention]:
+        request = _Request(key, stage.versions, stage.messages(data, window["text"]))
+        return await self.dispatch(request, window, offset)
 
     async def dispatch(self, request: _Request, window: dict, offset: int) -> list[Mention]:
         # Upper bound byte-level tokens by UTF-8 bytes, including the structured
@@ -401,26 +410,17 @@ class ExtractMentions(Component):
         self.source = source
         self.stages = _stages(capture, model)
 
-    def _select(self, window: dict) -> str | _Request:
-        """Reuse a grounded response or choose exactly one request for this resume."""
+    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
         data = _json(window)
         for stage in self.stages:
             key = _digest(_json([stage.versions, data]))
             cached = self.source.cached(key)
-            if cached and cached[0] == "ok":
-                return cached[1]
-            # Only grounding rejections advance. Retry the final stage on exhaustion.
-            if not cached or stage is self.stages[-1]:
-                return _Request(key, stage.versions, stage.messages(data, window["text"]))
-        raise AssertionError("Missing extraction stages")
-
-    async def _extract_window(self, window: dict, offset: int) -> list[Mention]:
-        request = self._select(window)
-        if isinstance(request, str):
-            return _ground(request, window, offset)
-        if isinstance(self.source, _Replay):
-            raise _Failure("cache_miss")
-        return await self.source.dispatch(request, window, offset)
+            if cached is None:
+                break
+            if cached[0] == "ok":
+                return _ground(cached[1], window, offset)
+        # A grounding rejection advances to the next stage or repeats the last.
+        return await self.source.on_miss(key, stage, data, window, offset)
 
     async def run(self, hn_id: int) -> _Result:
         item = self.items[hn_id]
