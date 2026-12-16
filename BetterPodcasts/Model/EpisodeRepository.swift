@@ -218,11 +218,9 @@ struct EpisodeRepository: Sendable {
                 MATCH (s:Player), (e:Episode)
                 WHERE e.pendingSeed IS NULL AND ((e.seedOwned = true AND e.seed IS NULL)
                     OR (e.added = true AND e.seed <> s.seed))
-                    AND coalesce(e.inFeed, false) = false AND coalesce(e.interacted, false) = false
+                    AND coalesce(e.inFeed, false) = false AND NOT \(Self.listenerOwned)
                     AND coalesce(e.saved, false) = false AND coalesce(e.downloaded, false) = false
                     AND coalesce(e.pinned, false) = false AND e.media IS NULL
-                    AND (s.currentID IS NULL OR s.currentID <> e.id)
-                    AND NOT EXISTS { MATCH (:Playlist)-[:CONTAINS]->(e) }
                 WITH e LIMIT \(limit) DETACH DELETE e RETURN 1
                 """)
             if removed.count < limit { break }
@@ -261,8 +259,13 @@ struct EpisodeRepository: Sendable {
     static var isListed: Statement {
         get throws { try "(\(ordinary) OR \(reviewed))" }
     }
+    // Match LibraryStore.load even for cold entries. Keep this two-valued for purgeRetired.
+    private static let listenerOwned: Statement = """
+        (coalesce(e.interacted, false) OR coalesce(s.currentID = e.id, false)
+            OR EXISTS { MATCH (:Playlist)-[:CONTAINS]->(e) })
+        """
     static var isReadable: Statement {
-        get throws { try "(e.interacted = true OR \(isListed))" }
+        get throws { try "(\(listenerOwned) OR \(isListed))" }
     }
     static let metadata = Statement(
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"

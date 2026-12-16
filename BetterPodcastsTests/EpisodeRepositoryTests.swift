@@ -134,6 +134,66 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         }
     }
 
+    func testWithdrawalKeepsColdPlaylistQueueAndPlayerDetailsOnlyForOwners() async throws {
+        let url = try temporaryStore()
+        let catalog = try catalog()
+        let ordinary = episode("ordinary")
+        let queued = episode("queued", title: "Morning ferry")
+        let listed = episode("playlist", title: "Evening ferry")
+        let current = episode("current", title: "Night crossing")
+        let control = episode("control", title: queued.title)
+        let targets = [queued, listed, current, control]
+        let starter = try seed([ordinary] + targets, addedListings: targets.count)
+        let review = try reviewSeed("initial", catalog: catalog, starter: starter, entries: targets.map { reviewed($0) })
+        let replacement = try seed([ordinary], day: "2026-12-11", addedListings: 0)
+
+        var expected = Library()
+        expected.queue.episodeIDs = [queued.id, ordinary.id]
+        expected.playlists = [Playlist(id: "trip", name: "Trip", episodeIDs: [ordinary.id, listed.id])]
+        expected.currentID = current.id
+        for pass in 0...2 {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            let episodes = EpisodeRepository(store: store)
+            let discussion = DiscussionRepository(store: store)
+            if pass == 0 {
+                try await discussion.importSeed(review, starter: starter)
+                let before = try await episodes.discover()
+                XCTAssertEqual(Set(before.episodes), Set(starter.episodes))
+                // Save membership alone. No ListeningRecord edit promotes these cold rows.
+                try await store.save(expected, replacing: Library())
+                try await store.db.write("MATCH (e:Episode {id: \(current.id)}) SET e.interacted = false")
+                for item in [ordinary, queued, listed, current] { expected.remember(item) }
+                let (_, pinned) = try await store.load(catalog: catalog)
+                XCTAssertEqual(pinned, expected)
+                let withdrawn = try reviewSeed("withdrawn", catalog: catalog, starter: starter, entries: [])
+                try await discussion.importSeed(withdrawn, starter: starter)
+            } else if pass == 1 {
+                // Retire the starter too, so purgeRetired must respect the same protections.
+                let next = try reviewSeed("replacement", catalog: catalog, starter: replacement, entries: [])
+                try await discussion.importSeed(next, starter: replacement)
+            }
+
+            let (_, library) = try await store.load(catalog: catalog)
+            XCTAssertEqual(library, expected)
+            for target in targets {
+                let detail = try await episodes.episode(id: target.id)
+                XCTAssertEqual(detail, expected.records[target.id]?.episode, target.id)
+            }
+            let page = try await episodes.discover()
+            XCTAssertEqual(page.episodes, [ordinary])
+            let edges = try await counts(store)
+            XCTAssertNil(edges["EPISODE_MENTION"])
+            XCTAssertNil(edges["REFERS_TO"])
+            XCTAssertNil(edges["VERIFIED_FOR"])
+            let promoted = try await store.db.read("""
+                MATCH (e:Episode) WHERE e.interacted = true OR e.inFeed = true RETURN e.id
+                """)
+            XCTAssertTrue(promoted.isEmpty)
+            try await store.checkpoint()
+        }
+    }
+
     func testInitialImportAndEqualDatesUseOneStableCursor() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())
