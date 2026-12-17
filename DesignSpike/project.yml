@@ -17,6 +17,11 @@ targets:
     info:
       path: Info.plist
       properties:
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIAppFonts: [PublicSans-Regular.ttf, PublicSans-Bold.ttf, FiraCode-Regular.ttf]
     settings:
       base:

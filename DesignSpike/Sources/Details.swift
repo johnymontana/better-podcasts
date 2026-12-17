@@ -47,7 +47,7 @@ struct ShowScreen: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Also recommended").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     RelatedShow(episode: other)
-                    NavigationLink { DiscussionScreen(name: name) } label: {
+                    StudyLink(route: .evidence) {
                         Label("See who recommended both", systemImage: "person.2")
                             .font(.beach(.subheadline)).frame(minHeight: 44)
                     }.foregroundStyle(Color.lagoon)
@@ -82,7 +82,7 @@ struct EpisodeScreen: View {
                 Cover(episode: episode, size: 156).shadow(color: .black.opacity(0.14), radius: 12, y: 6)
                 Text(episode.title).font(.beach(.title)).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: ShowLink(name: episode.show)) {
+                StudyLink(route: .show(episode.show)) {
                     HStack(spacing: 5) {
                         Text(episode.show)
                         Image(systemName: "chevron.right").font(.caption.bold())
@@ -104,7 +104,7 @@ struct EpisodeScreen: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text(episode.summary).lineSpacing(3)
-                NavigationLink { TranscriptScreen(episode: episode) } label: {
+                StudyLink(route: .transcript(episode, "")) {
                     Label("Transcript", systemImage: "text.alignleft").font(.beach(.headline)).frame(minHeight: 44)
                 }.foregroundStyle(Color.lagoon)
             }
@@ -144,7 +144,7 @@ struct EpisodeScreen: View {
 private struct SourceLink: View {
     let source: Sources
     var body: some View {
-        NavigationLink { DiscussionScreen(name: source.name) } label: {
+        StudyLink(route: .thread(source.name)) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.beach(.subheadline))
@@ -152,10 +152,81 @@ private struct SourceLink: View {
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }.foregroundStyle(Color.lagoon)
                 Text(source.excerpt).foregroundStyle(Color.ink).lineSpacing(2)
-                Text("@\(source.handle)  ·  Read discussion").font(.reading(.footnote))
+                Text("HN \(String(source.post)) · Read discussion").font(.code())
                     .foregroundStyle(Color.mutedInk)
             }.padding(17).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain)
+    }
+}
+
+struct MentionedEpisodes: View {
+    var body: some View {
+        DetailPage(title: "Episodes mentioned on HN") {
+            Label("Confirmed mention", systemImage: "quote.bubble").font(.beach(.title2))
+            EpisodeRow(episode: Episode.samples[0])
+            PostLink(id: 50877348, title: "Source")
+            Label("Possible matches", systemImage: "questionmark.circle").font(.beach(.title2))
+            Text("An uncertain reference stays separate from confirmed mentions. No possible listings in this sample.")
+                .foregroundStyle(Color.mutedInk)
+        }
+    }
+}
+
+struct PairEvidence: View {
+    var body: some View {
+        DetailPage(title: "Recommended together") {
+            Text("Acquired and Dan Carlin’s Hardcore History").font(.beach(.title))
+                .accessibilityAddTraits(.isHeader)
+            Text("2 people recommended both shows. Open their posts to see the discussion.")
+            PostLink(id: 50877348, title: "Contributor 7")
+            Divider()
+            PostLink(id: 50876509, title: "Contributor 2")
+        }
+    }
+}
+
+private struct PostLink: View {
+    let id: Int
+    let title: String
+
+    var body: some View {
+        StudyLink(route: .post(id)) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.beach(.headline))
+                Text("HN \(String(id))").font(.code())
+            }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("post.\(id)")
+    }
+}
+
+// Only the two positive pairs contribute. A reply has its own position, never an inferred vote.
+struct PostScreen: View {
+    let id: Int
+
+    var body: some View {
+        DetailPage(title: "Hacker News") {
+            Text("HN \(String(id))").font(.code(.headline)).accessibilityAddTraits(.isHeader)
+            Text("Comment text withheld. These links use the local discussion snapshot.")
+                .foregroundStyle(Color.mutedInk)
+            if id == 50880627 {
+                Text("Reply by contributor 8").font(.beach(.title2))
+                PostLink(id: 50877348, title: "Parent post")
+            } else {
+                Text(id == 50877348 ? "Contributor 7 recommended" : "Contributor 2 recommended")
+                    .font(.beach(.title2))
+                RelatedShow(episode: Episode.samples[0])
+                RelatedShow(episode: Episode.samples[7])
+                if id == 50877348 {
+                    PostLink(id: 50880627, title: "Reply by contributor 8")
+                    PostLink(id: 50876509, title: "Parent post")
+                    Text("Confirmed episode mention").font(.beach(.headline))
+                    EpisodeRow(episode: Episode.samples[0])
+                } else {
+                    PostLink(id: 50877348, title: "Reply by contributor 7")
+                }
+            }
+        }
     }
 }
 
@@ -172,6 +243,7 @@ struct DiscussionScreen: View {
             if let source = Sources.forShow(name) {
                 comment(source.handle, source.post, source.excerpt)
                 if source.post == 50876509 {
+                    PostLink(id: 50877348, title: "Open post and replies")
                     VStack(alignment: .leading, spacing: 16) {
                         comment("joebates", 50877348, "The Visa episode got this listener hooked on Acquired. For Hardcore History, it was the series about the Mongols.")
                         if let visa = demo.episodes.first(where: { $0.id == "visa" }) { EpisodeRow(episode: visa) }
@@ -212,7 +284,7 @@ struct DiscussionScreen: View {
 private struct RelatedShow: View {
     let episode: Episode
     var body: some View {
-        NavigationLink(value: ShowLink(name: episode.show)) {
+        StudyLink(route: .show(episode.show)) {
             HStack(spacing: 14) {
                 Cover(episode: episode, size: 62)
                 VStack(alignment: .leading, spacing: 4) {

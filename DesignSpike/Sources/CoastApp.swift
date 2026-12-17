@@ -17,30 +17,43 @@ struct RelatedPodcastsDesignApp: App {
 
 private struct Shell: View {
     @Environment(Demo.self) private var demo
-    @State private var tab = 0
     @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settings = false
-    @State private var previewPath = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var columns = NavigationSplitViewVisibility.all
+
+    private var foreground: Bool {
+        !demo.showSettings && !demo.showPlayer && !demo.showMix && demo.missing == nil
+    }
 
     var body: some View {
         @Bindable var demo = demo
-        TabView(selection: $tab) {
-            NavigationStack(path: $previewPath) {
-                DiscoverScreen(settings: $settings).demoDestinations()
-            }.tabItem { Label("Discover", systemImage: "safari") }.tag(0)
-            NavigationStack { LibraryScreen().demoDestinations() }
-                .tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
-            NavigationStack { OfflineScreen().demoDestinations() }
-                .tabItem { Label("Offline", systemImage: "arrow.down.circle") }.tag(2)
-            NavigationStack { SearchScreen().demoDestinations() }
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(3)
+        GeometryReader { proxy in
+            if sizeClass == .regular && proxy.size.width >= 760 {
+                split
+                    .onChange(of: proxy.size.width >= 1050 && !typeSize.isAccessibilitySize, initial: true) { _, wide in
+                        columns = wide ? .all : .doubleColumn
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if demo.hasPlayer { InsetPlayer() }
+                    }
+            } else {
+                TabView(selection: $demo.destination) {
+                    ForEach(Destination.allCases) { tab in
+                        NavigationStack(path: $demo[path: tab]) {
+                            root(tab).toolbar(.hidden, for: .navigationBar).demoDestinations()
+                        }
+                        .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }.tag(tab)
+                    }
+                }
+                .modifier(PlayerAccessory())
+            }
         }
-        .modifier(PlayerAccessory())
-        .environment(\.showsArchie, !settings && !demo.showPlayer && !demo.showMix)
+        .environment(\.showsArchie, foreground)
+        .accessibilityHidden(!foreground)
         .sheet(isPresented: $demo.showPlayer) { PlayerScreen() }
         .sheet(isPresented: $demo.showMix) { MixBuilder() }
-        .sheet(isPresented: $settings) { SettingsScreen() }
+        .sheet(isPresented: $demo.showSettings) { SettingsScreen() }
         .alert(item: $demo.missing) { episode in
             Alert(title: Text("Not downloaded"), message: Text("“\(episode.title)” needs a connection. Your place is saved. Turn off Offline mode to download it."),
                   primaryButton: .default(Text("Turn off and download")) {
@@ -57,49 +70,124 @@ private struct Shell: View {
                 demo.tick()
             }
         }
-        .onAppear {
-            // Stable entry points for design review and screenshots.
-            switch UserDefaults.standard.string(forKey: "preview") {
-            case "settings": settings = true
-            case "library": tab = 1
-            case "offline": tab = 2
-            case "search": tab = 3
-            case "player": demo.showPlayer = true
-            case "mix": demo.showMix = true
-            case "show": previewPath.append(ShowLink(name: "Acquired"))
-            case "episode": previewPath.append(demo.current)
-            case "thread": previewPath.append(Preview.thread)
-            case "transcript": previewPath.append(Preview.transcript)
-            default: break
+    }
+
+    private var split: some View {
+        @Bindable var demo = demo
+        let tab = demo.destination
+        return NavigationSplitView(columnVisibility: $columns) {
+            List {
+                ForEach(Destination.allCases) { item in
+                    Button { demo.destination = item } label: {
+                        Label(item.rawValue, systemImage: item.symbol).frame(minHeight: 44)
+                    }
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 16).fill(tab == item ? Color.foam : Color.clear)
+                    )
+                }
+                Section("Shortcuts") {
+                    Button("Offline", systemImage: "arrow.down.circle") { demo.push(.offline) }
+                        .frame(minHeight: 44)
+                    Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") { demo.push(.queue) }
+                        .frame(minHeight: 44)
+                }
             }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 210, ideal: typeSize.isAccessibilitySize ? 360 : 235, max: 380)
+        } content: {
+            root(tab)
+                .id(tab)
+                .environment(\.detailOrigin, tab)
+                .navigationSplitViewColumnWidth(min: 330, ideal: 406, max: 520)
+        } detail: {
+            NavigationStack(path: $demo[path: tab]) {
+                ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
+                    .background(Color.sand.ignoresSafeArea())
+                    .demoDestinations()
+            }
+            .id(tab)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private func root(_ tab: Destination) -> some View {
+        @Bindable var demo = demo
+        return Group {
+            switch tab {
+            case .home: HomeScreen(settings: $demo.showSettings)
+            case .discover: DiscoverScreen(settings: $demo.showSettings)
+            case .library: LibraryScreen()
+            case .search: SearchScreen()
+            }
+        }
+        .environment(\.showsArchie, foreground && demo.paths[tab, default: []].isEmpty)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var detailOrigin: Destination?
+}
+
+// A tap in the middle column replaces the selection. Descendants and compact
+// tabs use native pushes on the same per-destination path.
+struct StudyLink<Label: View>: View {
+    @Environment(\.detailOrigin) private var origin
+    @Environment(Demo.self) private var demo
+    let route: Route
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let origin {
+            Button { demo.paths[origin] = [route] } label: { label() }
+        } else {
+            NavigationLink(value: route, label: label)
         }
     }
 }
 
-private enum Preview: Hashable { case thread, transcript }
-
 extension View {
     func demoDestinations() -> some View {
-        self.navigationDestination(for: Episode.self) { EpisodeScreen(episode: $0) }
-            .navigationDestination(for: ShowLink.self) { ShowScreen(name: $0.name) }
-            .navigationDestination(for: Preview.self) { route in
-                switch route {
-                case .thread: DiscussionScreen(name: "Acquired")
-                case .transcript: TranscriptScreen(episode: Episode.samples[0])
-                }
+        navigationDestination(for: Route.self) { route in
+            switch route {
+            case .catalog: CatalogGrid()
+            case .mentions: MentionedEpisodes()
+            case let .episode(item): EpisodeScreen(episode: item)
+            case let .show(name): ShowScreen(name: name)
+            case .evidence: PairEvidence()
+            case let .thread(name): DiscussionScreen(name: name)
+            case let .post(id): PostScreen(id: id)
+            case let .transcript(item, query): TranscriptScreen(episode: item, query: query)
+            case .offline: OfflineScreen()
+            case .queue: QueueScreen()
+            case .history: LibraryEpisodes(history: true)
+            case .saved: LibraryEpisodes(history: false)
+            case let .playlist(id): PlaylistDetail(id: id)
+            case let .guests(local): GuestScreen(localOnly: local)
             }
+        }
     }
 }
 
 private struct PlayerAccessory: ViewModifier {
+    @Environment(Demo.self) private var demo
+
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.tabViewBottomAccessory { MiniPlayer() }
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: demo.hasPlayer) { MiniPlayer() }
+        } else if #available(iOS 26, *) {
+            content.tabViewBottomAccessory { if demo.hasPlayer { MiniPlayer() } }
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
-                MiniPlayer().padding(.vertical, 6).background(.regularMaterial)
+                if demo.hasPlayer { InsetPlayer() }
             }
         }
+    }
+}
+
+private struct InsetPlayer: View {
+    var body: some View {
+        MiniPlayer().frame(maxWidth: .infinity).padding(.vertical, 6).background(.regularMaterial)
     }
 }
 
@@ -120,7 +208,7 @@ private struct MiniPlayer: View {
                         }
                     }
                     Spacer(minLength: 0)
-                }.contentShape(Rectangle()).frame(minHeight: 44)
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityLabel("Now playing, \(demo.current.title), \(demo.current.show)")
                 .accessibilityIdentifier("mini.open")
             Button { demo.togglePlayback() } label: {
@@ -160,7 +248,7 @@ struct SettingsScreen: View {
                     Toggle("Offline mode", systemImage: "airplane", isOn: $demo.offline).tint(nil)
                     Toggle("On-device answers", systemImage: "sparkles", isOn: $demo.intelligence).tint(nil)
                 } footer: {
-                    Text("Turn off answers to try search without Apple Intelligence. Offline mode limits playback to downloaded episodes.")
+                    Text("Answers are optional examples. Search works with answers off. Offline mode limits playback to downloaded episodes.")
                         .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 Section("About") {
