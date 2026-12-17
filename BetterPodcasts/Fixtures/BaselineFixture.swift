@@ -12,6 +12,24 @@ extension AppServices {
             await policy.setOffline(true)
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fixtures?.variant.downloadedPages == true, !FileManager.default.fileExists(atPath: url.path) {
+            // Restore a real file per record through the normal download reconciliation.
+            guard let clip = Bundle.main.url(forResource: "FixtureClip", withExtension: "m4a")
+            else { throw CocoaError(.fileNoSuchFile) }
+            let store = try await LibraryStore.open(at: url)
+            let (_, empty) = try await store.load(catalog: catalogData())
+            try Self.prepareBackupExcludedDirectory(downloadsDirectory)
+            var library = empty
+            for index in 1...65 {
+                let item = Episode(id: "ferry-\(index)", showID: "1050462261", title: "Ferry \(index)", summary: "",
+                                   audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
+                                   published: Date(timeIntervalSince1970: Double(index) * 86_400), duration: 30)
+                library.records[item.id] = ListeningRecord(episode: item, downloaded: true)
+                try FileManager.default.copyItem(at: clip, to: downloadsDirectory.appending(component: item.id + ".m4a"))
+            }
+            try await store.save(library, replacing: empty)
+            try await store.checkpoint()
+        }
         try await fixtures?.checkLibraryOpen()
     }
 }

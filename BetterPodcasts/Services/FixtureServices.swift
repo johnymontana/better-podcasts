@@ -32,12 +32,14 @@ final class FixtureServices: Sendable {
         let transcript: TranscriptFixture?
         let forbidStreaming: Bool
         let adAudio: Bool
+        let downloadedPages: Bool
 
         init(environment: [String: String]) {
             isBaseline = environment["BP_TEST_MODE"] == "baseline"
             transcript = environment["BP_TEST_TRANSCRIPT"].flatMap(TranscriptFixture.init(rawValue:))
             forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
             adAudio = environment["BP_TEST_AUDIO"] == "ad"
+            downloadedPages = environment["BP_TEST_DOWNLOAD"] == "pages"
             let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
             // Baseline uses its own generated listings but also exercises the pair discussion.
             review = isBaseline && requested?.isEpisodeReview == true ? nil : requested
