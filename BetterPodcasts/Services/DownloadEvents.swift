@@ -132,3 +132,58 @@ struct DeferredTransfers {
         return pending
     }
 }
+
+extension DownloadManifest {
+    func owns(_ taskID: Int) -> Bool { self.taskID == taskID && !pins.isEmpty }
+}
+
+/// A current owner outranks any legacy transfer. Without one, inspect
+/// candidates in descending task order up to the first ambiguous file.
+struct TransferPlan {
+    private(set) var obsolete: [AudioFiles.Candidate] = []
+    private(set) var candidates: [AudioFiles.Candidate] = []
+    private(set) var barrier: DownloadFailure?
+
+    init(_ files: AudioFiles.EpisodeFiles, owner: DownloadManifest?) {
+        for candidate in files.transfers.sorted(by: { $0.taskID > $1.taskID }) {
+            if let owner {
+                if !owner.owns(candidate.taskID) {
+                    obsolete.append(candidate)
+                    continue
+                }
+            } else if let obstacle = Self.barrier(in: files, before: candidate.taskID) {
+                barrier = obstacle
+                return
+            }
+            candidates.append(candidate)
+        }
+        if owner == nil { barrier = Self.barrier(in: files) }
+    }
+
+    // Conflicts prevent automatic adoption. Only access failures should
+    // prevent the listener from explicitly requesting a replacement.
+    private static func barrier(in files: AudioFiles.EpisodeFiles, before taskID: Int? = nil) -> DownloadFailure? {
+        var conflict = false
+        for obstacle in files.obstacles {
+            if let taskID, let other = obstacle.taskID, other < taskID { continue }
+            if obstacle.reason == .locked { return .locked }
+            conflict = true
+        }
+        return conflict ? .invalid : nil
+    }
+}
+
+/// Publish only media changes. The installed library owns all listener edits.
+struct DownloadUpdate {
+    let episode: Episode
+    let downloaded: Bool
+    let retiredShow: Podcast?
+
+    func apply(to library: inout Library) {
+        library.remember(episode)
+        library.records[episode.id]?.downloaded = downloaded
+        if let show = retiredShow, !library.retainedShows.contains(where: { $0.id == show.id }) {
+            library.retainedShows.append(show)
+        }
+    }
+}

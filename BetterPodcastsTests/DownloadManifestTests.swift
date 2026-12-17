@@ -92,7 +92,7 @@ final class DownloadManifestTests: XCTestCase {
             let (store, downloads) = try await openDownloads(services, catalog: catalog)
             downloads.setTransfersAllowed(true)
             var transfers = 0
-            downloads.connect { _, ready, _ in if !ready { transfers += 1 } }
+            downloads.connect { if !$0.downloaded { transfers += 1 } }
             downloads.start(episode, pin: .playlist("queue"))
             downloads.start(episode, pin: .playlist("weekend"))
             downloads.start(episode)
@@ -215,6 +215,25 @@ final class DownloadManifestTests: XCTestCase {
             revisions.insert(audio.revision)
         }
         XCTAssertEqual(revisions.count, 2)
+    }
+
+    func testStaleProgressCannotRestoreRevokedPinsOrOverwriteAReplacement() async throws {
+        let services = try sandbox()
+        let (store, _) = try await openDownloads(services, catalog: catalog)
+        let revoked = DownloadManifest(state: .missing, pins: [])
+        let replacement = DownloadManifest(state: .pending, pins: [.playlist("queue")], taskID: 8, receivedBytes: 50)
+        for current in [revoked, replacement] {
+            try await store.saveDownload(current, for: episode)
+            let stale = try await store.saveDownloadProgress(id: episode.id, taskID: 7, written: 90, expected: 100)
+            XCTAssertNil(stale)
+            let saved = try await store.downloadManifest()
+            XCTAssertEqual(saved[episode.id], current)
+        }
+        let delayed = try await store.saveDownloadProgress(id: episode.id, taskID: 8, written: 20, expected: 100)
+        XCTAssertNil(delayed)
+        let fresh = try await store.saveDownloadProgress(id: episode.id, taskID: 8, written: 80, expected: 100)
+        XCTAssertEqual(fresh?.receivedBytes, 80)
+        XCTAssertEqual(fresh?.pins, replacement.pins)
     }
 
     func testRestoredSuspendedTaskDeduplicationAndCancelBeforeLateCallback() async throws {

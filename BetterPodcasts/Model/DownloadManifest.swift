@@ -30,17 +30,24 @@ extension LibraryStore {
 
     // Progress only advances an already persisted pending transfer. No
     // episode or podcast metadata needs to cross the writer boundary.
-    func saveDownloadProgress(_ item: DownloadManifest, id: String) async throws {
-        guard item.state == .pending else { throw CocoaError(.fileWriteUnknown) }
-        let json = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
+    func saveDownloadProgress(id: String, taskID: Int, written: Int64,
+                              expected: Int64) async throws -> DownloadManifest? {
         try await db.write { tx in
             let rows = try tx.run("""
                 MATCH (e:Episode {id: \(id), interacted: true, downloaded: false})
                 WHERE e.media IS NOT NULL
-                SET e.media = \(json)
-                RETURN e.id AS id
+                RETURN e.media AS media
                 """)
-            guard rows.first != nil else { throw CocoaError(.fileWriteUnknown) }
+            guard let row = rows.first else { return nil }
+            let json: String = try row.get("media")
+            var item = try JSONDecoder().decode(DownloadManifest.self, from: Data(json.utf8))
+            guard item.state == .pending, item.taskID == taskID,
+                  written > item.receivedBytes else { return nil }
+            item.receivedBytes = written
+            if expected > 0 { item.expectedBytes = expected }
+            let updated = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
+            try tx.run("MATCH (e:Episode {id: \(id)}) SET e.media = \(updated)")
+            return item
         }
     }
 

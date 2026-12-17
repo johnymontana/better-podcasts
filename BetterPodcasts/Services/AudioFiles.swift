@@ -60,10 +60,7 @@ actor AudioFiles {
 
     private func contents() throws -> [URL] {
         try AppServices.prepareBackupExcludedDirectory(directory)
-        // A directory at a destination can block a rename, but it is never
-        // a recording to adopt. Keep the stage available for a later retry.
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true }
     }
 
     // ADR-0038. The attribute stays on the same file when verification
@@ -137,9 +134,9 @@ actor AudioFiles {
         fileprivate(set) var finals: [URL] = []
         fileprivate(set) var transfers: [Candidate] = []
         fileprivate var stages: [Int: URL] = [:]
-        private var obstacles: [(url: URL, taskID: Int?, reason: DownloadFailure)] = []
+        private(set) var obstacles: [(url: URL, taskID: Int?, reason: DownloadFailure)] = []
 
-        var hasErrors: Bool { obstacles.contains { $0.reason == .locked } }
+        private(set) var hasErrors = false
 
         func stage(_ taskID: Int?) -> URL? { taskID.flatMap { stages[$0] } }
 
@@ -149,50 +146,18 @@ actor AudioFiles {
             return blocked.first { $0.taskID == nil && (audio == nil || audio?.ext == $0.url.pathExtension) }?.url
         }
 
-        struct TransferPlan {
-            var obsolete: [Candidate] = []
-            var candidates: [Candidate] = []
-            var barrier: DownloadFailure?
-        }
-
-        // An established owner takes precedence over ordering by task ID.
-        // Without one, only inspect candidates above the first ambiguous file.
-        func transferPlan(for owner: DownloadManifest?) -> TransferPlan {
-            var plan = TransferPlan()
-            for candidate in transfers.sorted(by: { $0.taskID > $1.taskID }) {
-                if let owner {
-                    if owner.pins.isEmpty || owner.taskID != candidate.taskID {
-                        plan.obsolete.append(candidate)
-                        continue
-                    }
-                } else if let barrier = adoptionBarrier(before: candidate.taskID) {
-                    plan.barrier = barrier
-                    return plan
-                }
-                plan.candidates.append(candidate)
-            }
-            if owner == nil { plan.barrier = adoptionBarrier() }
-            return plan
-        }
-
-        // Conflicting identities preclude automatic adoption. Only temporary
-        // access failures should prevent the listener requesting a replacement.
-        private func adoptionBarrier(before taskID: Int? = nil) -> DownloadFailure? {
-            var conflict = false
-            for obstacle in obstacles {
-                if let taskID, let other = obstacle.taskID, other < taskID { continue }
-                if obstacle.reason == .locked { return .locked }
-                conflict = true
-            }
-            return conflict ? .invalid : nil
-        }
-
         func ownedFile(taskID: Int) -> URL? {
             transfers.first { $0.taskID == taskID }?.url ?? stages[taskID]
         }
 
         fileprivate mutating func inspect(_ url: URL, id: String, stage: Int?, committed: VerifiedAudio?) {
             do {
+                // A directory at an audio path warrants a warning. It can
+                // block a rename but is never a recording to adopt or remove.
+                if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                    hasErrors = true
+                    return
+                }
                 if stage == nil, let committed, committed.ext == url.pathExtension,
                    try VerifiedAudio.Stamp(url) == committed.stamp {
                     // A commit may have succeeded just before metadata cleanup.
@@ -212,6 +177,7 @@ actor AudioFiles {
                 // Reject an undecodable tag without adopting or deleting the file.
                 return
             } catch {
+                hasErrors = true
                 obstacles.append((url, stage, .locked))
             }
         }
