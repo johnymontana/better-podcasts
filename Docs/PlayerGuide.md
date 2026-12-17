@@ -16,6 +16,7 @@ Open **Offline** from Home or Library. The shortcut counts verified downloads ac
 
 ### Discover
 
+- **Recommended together** appears when the [local discussion](#offline-discussion) shows that someone recommended both the first featured show and another show. Tap either cover to open the show. Choose **See who recommended both** to read the supporting posts and replies offline.
 - In **Discover → From Hacker News**, swipe through the covers. Touch and hold to **Follow** or **Play latest**. A followed show displays **Following**. Open **See all** to search every active show by title, creator or topic. The sliders change the order and layout. The gear on Discover opens Settings.
 - **[Episodes mentioned on HN](#episodes-mentioned-on-hn)** opens a local collection of reviewed episodes and the posts that mention them.
 - **New episodes** lists cached episodes across shows, newest first. Choose a topic to narrow the list. Reviewed publisher categories take precedence over the show topic. If none match the reviewed list, the episode inherits the show topic. A refresh keeps your choice even if its last match disappears. Tap **Show all episodes** to clear the filter. Tap an episode to read its description, check the date, remaining time and download status, or save it.

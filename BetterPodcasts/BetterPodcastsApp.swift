@@ -279,6 +279,7 @@ extension View {
             switch route {
             case .catalog: CatalogGrid()
             case .mentions: EpisodeMentions().id(app.discussionVersion)
+            case .evidence(let seed, let other): RecommendationEvidence(seed: seed, other: other)
             }
         }
         .navigationDestination(for: DetailRoute<ShowSession>.self) { route in

@@ -1,6 +1,9 @@
 import SwiftUI
 
-enum BrowseRoute: Hashable { case catalog, mentions }
+enum BrowseRoute: Hashable {
+    case catalog, mentions
+    case evidence(seed: String, other: String)
+}
 
 // Share the loaded pages with both projections of Discover. A filter or
 // publication change invalidates the cursor and its reading position together.
@@ -30,17 +33,25 @@ struct BrowseView: View {
                                           verified: session.localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil,
                                           version: app.listingVersion)
         GeometryReader { proxy in
-            let inset = max(20, (proxy.size.width - 870) / 2)
+            let inset = max(20, (proxy.size.width - 760) / 2)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        PostcardTitle(title: "Discover")
+                        PostcardTitle(title: "Discover").lineLimit(1).minimumScaleFactor(0.7)
                         Spacer()
                         Button { navigation.settings = true } label: { CircleIcon(name: "gearshape") }
                             .accessibilityLabel("Settings")
                     }
-                    .padding(.horizontal, inset)
-                    Horizon().padding(.vertical, 8)
+                    .padding(.horizontal, inset).padding(.top, 16)
+                    Horizon().padding(.horizontal, inset).padding(.top, 8).padding(.bottom, 20)
+                    if let seed = app.featuredCatalog.first {
+                        RecommendationResults(seed: seed.id, quiet: true) { rows in
+                            if let first = rows.first, let other = app.shows[first.id] {
+                                ConnectedShows(show: seed, other: other, count: first.supporters.count)
+                                    .padding(.horizontal, inset).padding(.bottom, 20)
+                            }
+                        }
+                    }
                     ShowShelf(origin: .discover, inset: inset, width: proxy.size.width)
                     DestinationLink(value: BrowseRoute.mentions) {
                         HStack {
@@ -84,6 +95,71 @@ struct BrowseView: View {
         }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
+    }
+}
+
+private struct ConnectedShows: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let show: Podcast
+    let other: Podcast
+    let count: Int
+
+    var body: some View {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Recommended together")
+                .font(.beach(.title2)).minimumScaleFactor(0.65).lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+            layout {
+                cover(show)
+                if !stacked {
+                    HStack(spacing: 0) {
+                        Circle().fill(PostcardColor.lightBaltic.color).frame(width: 9)
+                        Rectangle().fill(Color.lagoon).frame(height: 2)
+                        Circle().fill(PostcardColor.lightForest.color).frame(width: 9)
+                    }
+                    .frame(width: 44, height: 105).accessibilityHidden(true).allowsHitTesting(false)
+                }
+                cover(other)
+            }
+            Text(SupporterEvidence.reason(count))
+                .font(.reading(typeSize.isAccessibilitySize ? .footnote : .body))
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            DestinationLink(value: BrowseRoute.evidence(seed: show.id, other: other.id)) {
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        Text("See who recommended both")
+                            .font(.beach(.footnote)).lineLimit(3).minimumScaleFactor(0.8)
+                    } else {
+                        Label("See who recommended both", systemImage: "person.2")
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonBorderShape(typeSize.isAccessibilitySize ? .roundedRectangle(radius: 18) : .capsule)
+            .primaryAction()
+            .accessibilityLabel("See who recommended both")
+        }
+        .padding(16)
+        .background(Color.foam, in: RoundedRectangle(cornerRadius: 22))
+        .environment(\.cachedArtworkOnly, true)
+    }
+
+    private func cover(_ podcast: Podcast) -> some View {
+        DestinationLink(value: DetailRoute(ShowSession(podcast))) {
+            VStack(spacing: 8) {
+                Cover(show: podcast).frame(width: 105)
+                Text(podcast.title).font(.beach(.subheadline)).multilineTextAlignment(.center)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(podcast.title)
+        .accessibilityIdentifier("pair." + podcast.id)
     }
 }
 
@@ -351,9 +427,7 @@ struct CatalogGrid: View {
         ScrollView {
             let shows = filtered
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text("\(shows.count) shows").font(.beach(.title2))
-                    Spacer()
+                ShelfHeading(title: "\(shows.count) shows") {
                     TopicMenu(topicID: $session.topicID, subject: "shows")
                 }
                 if shows.isEmpty {

@@ -221,14 +221,14 @@ extension XCTestCase {
         checkOfflineMode(app, on: on)
     }
 
-    func tap(_ element: XCUIElement, in app: XCUIApplication) {
+    func tap(_ element: XCUIElement, in container: XCUIElement) {
         // At accessibility sizes a lazy row may not exist until its page scrolls.
         for _ in 0..<3 {
             if element.waitForExistence(timeout: 2), element.isHittable {
                 element.tap()
                 return
             }
-            app.swipeUp()
+            container.swipeUp()
         }
         XCTFail("Could not reach \(element)")
     }
