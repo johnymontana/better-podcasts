@@ -22,6 +22,27 @@ final class TripPreparationTests: XCTestCase {
         return model
     }
 
+    func testHomeKeepsCurrentFirstAndOnlyRecentUnfinishedHistory() {
+        var library = Library()
+        XCTAssertTrue(library.continueListening.isEmpty)
+        for index in 1...6 {
+            let id = String(index)
+            let episode = Episode(id: id, showID: first.showID, title: id, summary: "",
+                                  audioURL: first.audioURL, published: nil, duration: 120)
+            library.records[id] = ListeningRecord(episode: episode, position: index == 5 ? 0 : 30,
+                                                  lastPlayed: Double(index), finished: index == 6)
+        }
+        library.currentID = "1"
+        library.queue.episodeIDs = ["2", "5"]
+        let original = library
+        XCTAssertEqual(library.continueListening.map(\.id), ["1", "4", "3"])
+        XCTAssertEqual(library, original)
+        library.currentID = "4"
+        XCTAssertEqual(library.continueListening.map(\.id), ["4", "3", "2"])
+        library.currentID = nil
+        XCTAssertEqual(library.continueListening.map(\.id), ["4", "3", "2"])
+    }
+
     func testDuplicateMembershipAndManualCopySurviveEitherListAndReopen() async throws {
         let services = offlineServices()
         do {
@@ -69,7 +90,9 @@ final class TripPreparationTests: XCTestCase {
             XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [show, queue])
             await app.prepareTrip(show, episodes: [first], window: 1)
             XCTAssertEqual(app.downloads.manifest[second.id]?.pins, [.playlist(id)])
+            app.tripChoice = .playlist(id)
             app.deletePlaylist(id)
+            XCTAssertNil(app.tripChoice)
             app.cancelTrip(show)
             await app.checkpoint()
             XCTAssertEqual(tasks.map(\.state), [.running, .completed])
@@ -189,6 +212,9 @@ final class TripPreparationTests: XCTestCase {
         await app.prepareTrip(queue, episodes: items)
         XCTAssertEqual(services.fixtures?.dispatched, [:])
         app.setOffline(false)
+        let shortcut = try await app.tripWindow(for: uncached, limit: 1, refreshIfEmpty: false)
+        XCTAssertTrue(shortcut.isEmpty)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
         let refreshed = try await app.tripWindow(for: uncached, limit: 1)
         XCTAssertEqual(refreshed.count, 1)
         XCTAssertEqual(services.fixtures?.dispatched[.feed], 1)

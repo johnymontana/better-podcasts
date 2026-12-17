@@ -111,10 +111,10 @@ extension AppModel {
         }
     }
 
-    func tripWindow(for show: Podcast, limit: Int) async throws -> [Episode] {
+    func tripWindow(for show: Podcast, limit: Int, refreshIfEmpty: Bool = true) async throws -> [Episode] {
         guard let episodes, Trip.windows.contains(limit) else { return [] }
         let cached = try await episodes.page(showID: show.id, limit: limit).episodes
-        guard cached.isEmpty, policy.allowsNetwork else { return cached }
+        guard refreshIfEmpty, cached.isEmpty, policy.allowsNetwork else { return cached }
         _ = try await refresh(show, manual: true)
         try Task.checkCancellation()
         return try await episodes.page(showID: show.id, limit: limit).episodes

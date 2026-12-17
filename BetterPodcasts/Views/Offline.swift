@@ -1,9 +1,7 @@
 import SwiftUI
 
 struct DownloadsView: View {
-    var isTabRoot = true
     @Environment(AppModel.self) private var app
-    @State private var choice: DownloadManifest.Pin?
     @State private var choosingShow = false
 
     var body: some View {
@@ -11,7 +9,7 @@ struct DownloadsView: View {
             .filter { app.downloads.manifest[$0.id]?.pins.isEmpty == false }
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         let totals = app.tripSummary(records)
-        let pin = choice ?? .playlist(app.library.queue.id)
+        let pin = app.tripChoice ?? .playlist(app.library.queue.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PostcardTitle(title: "Offline")
@@ -19,10 +17,7 @@ struct DownloadsView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     readiness(totals)
                     if totals.ready.isEmpty {
-                        NavigationLink {
-                            PlaylistView(id: app.library.queue.id)
-                                .environment(\.cachedArtworkOnly, true)
-                        } label: {
+                        NavigationLink(value: LibraryRoute.playlist(app.library.queue.id)) {
                             Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
                                 .font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                         }
@@ -37,10 +32,10 @@ struct DownloadsView: View {
                     let title = heading("Prepare for a trip")
                     let selector = Menu {
                         ForEach([app.library.queue] + app.library.playlists) { list in
-                            Button(list.name) { choice = .playlist(list.id) }
+                            Button(list.name) { app.tripChoice = .playlist(list.id) }
                         }
                         ForEach(app.library.trips.filter { $0.window != nil }, id: \.pin) { trip in
-                            Button(app.pinName(trip.pin)) { choice = trip.pin }
+                            Button(app.pinName(trip.pin)) { app.tripChoice = trip.pin }
                         }
                         Button("Shows") { choosingShow = true }
                     } label: {
@@ -53,7 +48,7 @@ struct DownloadsView: View {
                         HStack { title.fixedSize(); Spacer(); selector.fixedSize() }
                         VStack(alignment: .leading) { title; selector }
                     }
-                    TripPanel(pin: pin).id(pin)
+                    TripPanel(pin: pin, window: Bindable(app).tripWindowDraft, fromShortcut: true).id(pin)
                 }
                 if !totals.missing.isEmpty {
                     heading(app.policy.allowsNetwork ? "Transfers and missing audio" : "Paused and missing audio")
@@ -80,16 +75,16 @@ struct DownloadsView: View {
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity)
         }
+        .padding(.top, 4)
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .environment(\.cachedArtworkOnly, true)
+        .accessibilityIdentifier("offline.scroll")
         .sheet(isPresented: $choosingShow) {
             let selectedID: String? = if case .show(let id) = pin { id } else { nil }
             ShowPicker(selectedID: selectedID, allowsNone: false) { id in
-                if let id { choice = .show(id) }
+                if let id { app.tripChoice = .show(id) }
             }
-        }
-        .onChange(of: app.library.playlists) {
-            if case .playlist(let id) = choice, app.library.playlist(id) == nil { choice = nil }
         }
     }
 
@@ -124,10 +119,11 @@ struct DownloadsView: View {
 struct TripButton: View {
     @Environment(AppModel.self) private var app
     @State private var showing = false
+    @State private var window: Int?
     let pin: DownloadManifest.Pin
 
     var body: some View {
-        Button { showing = true } label: {
+        Button { window = nil; showing = true } label: {
             Label("Make available offline", systemImage: "arrow.down.circle").frame(minHeight: 44)
         }
         .sheet(isPresented: $showing) {
@@ -135,7 +131,7 @@ struct TripButton: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         PostcardTitle(title: app.pinName(pin))
-                        TripPanel(pin: pin)
+                        TripPanel(pin: pin, window: $window)
                     }.padding(20).frame(maxWidth: 700)
                 }
                 .background(Color.sand.ignoresSafeArea())
@@ -200,7 +196,8 @@ private struct TripPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     let pin: DownloadManifest.Pin
-    @State private var window: Int?
+    @Binding var window: Int?
+    var fromShortcut = false
     @State private var preview: [Episode] = []
     @State private var free: Int64?
     @State private var covers: Int?
@@ -209,6 +206,7 @@ private struct TripPanel: View {
     @State private var confirming = false
     @State private var removing = false
     @State private var reload = UUID()
+    @State private var requestedRefresh = false
 
     private var plan: Trip? { app.library.trip(pin) }
     private var limit: Int { window ?? plan?.window ?? 5 }
@@ -238,7 +236,7 @@ private struct TripPanel: View {
             } else if episodes.isEmpty {
                 if case .show = pin {
                     Text(app.policy.allowsNetwork ? "No episodes available." : "No cached episodes. Turn off Offline mode to refresh.")
-                    if app.policy.allowsNetwork { Button("Try again") { reload = UUID() } }
+                    if app.policy.allowsNetwork { Button("Try again") { requestedRefresh = true; reload = UUID() } }
                 } else {
                     Text("Add an episode or choose another playlist.").foregroundStyle(Color.mutedInk)
                 }
@@ -366,18 +364,24 @@ private struct TripPanel: View {
             await app.prepareTrip(pin, episodes: episodes, window: size)
             free = await app.capacity()
             preparing = false
-            if selected == window { window = nil }
+            if selected == window, !fromShortcut || app.tripChoice == pin { window = nil }
         }
     }
 
     private func loadWindow() async {
         guard case .show(let id) = pin, let show = app.shows[id], window != nil || plan == nil else { return }
         loading = true
-        let items = try? await app.tripWindow(for: show, limit: limit)
+        let refresh = requestedRefresh || !fromShortcut
+        requestedRefresh = false
+        let items = try? await app.tripWindow(for: show, limit: limit, refreshIfEmpty: refresh)
         guard !Task.isCancelled else { return }
         preview = items ?? []
         loading = false
     }
+}
+
+struct OfflineEpisode: Hashable {
+    let id: String
 }
 
 private struct MissingAudio: View {
@@ -390,9 +394,7 @@ private struct MissingAudio: View {
         DisclosureGroup(isExpanded: showing) {
             ForEach(episodes) { episode in
                 let show = app.shows[episode.showID]?.title ?? "Unknown show"
-                NavigationLink {
-                    EpisodeView(id: episode.id).id(app.listingVersion).environment(\.cachedArtworkOnly, true)
-                } label: {
+                NavigationLink(value: OfflineEpisode(id: episode.id)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(episode.title).font(.beach(.headline)).foregroundStyle(Color.ink)

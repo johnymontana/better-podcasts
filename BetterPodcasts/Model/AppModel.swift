@@ -26,12 +26,18 @@ final class AppModel {
                 library.playlists != oldValue.playlists || library.currentID != oldValue.currentID {
                 library.pruneTrips()
             }
+            if case .playlist(let id) = tripChoice, library.playlist(id) == nil { tripChoice = nil }
             if store != nil { scheduleSave() }
         }
     }
     private(set) var startupError: (category: LibraryStore.OpenFailure, repeated: Bool)?
     var error: String?
     var showingPlayer = false
+    // One draft per listening session, shared by Offline and mix recovery.
+    var tripChoice: DownloadManifest.Pin? {
+        didSet { if oldValue != tripChoice { tripWindowDraft = nil } }
+    }
+    var tripWindowDraft: Int?
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
     private(set) var transcripts: TranscriptRepository?

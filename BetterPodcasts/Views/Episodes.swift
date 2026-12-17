@@ -12,18 +12,36 @@ struct FollowButton: View {
     }
 }
 
+// The path owns the in-memory page and filters. Rebuilding a split view
+// is neither a new selection nor permission to check the publisher again.
+@MainActor @Observable
+final class ShowSession: Identifiable {
+    nonisolated let id: String
+    let show: Podcast
+    let listing = ShowListing()
+    var query = ""
+    var oldestFirst = false
+    var unplayed = false
+    var localOnly = false
+    var checked = false
+    var failure: String?
+    var lastCheck: Date?
+    var position: String?
+
+    init(_ show: Podcast) {
+        id = show.id
+        self.show = show
+    }
+}
+
 struct ShowView: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
-    @State private var listing = ShowListing()
-    @State private var query = ""
-    @State private var oldestFirst = false
-    @State private var unplayed = false
-    @State private var localOnly = false
+    @Bindable var session: ShowSession
+    @Environment(\.activeDestination) private var active
+    private var listing: ShowListing { session.listing }
     @State private var loading = false
-    @State private var failure: String?
     @State private var request = UUID()
-    @State private var lastCheck: Date?
     @State private var manualRefresh: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -35,7 +53,7 @@ struct ShowView: View {
         case .downloads: return "On this device"
         case .listings:
             if let checked = page.revision?.checked {
-                let date = max(checked, lastCheck ?? checked)
+                let date = max(checked, session.lastCheck ?? checked)
                 return "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
             }
             return page.revision.map { "Snapshot · \($0.captured)" }
@@ -43,11 +61,11 @@ struct ShowView: View {
     }
 
     var body: some View {
-        let input = app.showLookup(show.id, title: query, oldestFirst: oldestFirst,
-                                   unplayed: unplayed, localOnly: localOnly)
+        let input = app.showLookup(show.id, title: session.query, oldestFirst: session.oldestFirst,
+                                   unplayed: session.unplayed, localOnly: session.localOnly)
         let page = listing.result(for: input)
         let preparing = app.preparingSnapshot && app.snapshot == nil
-        let checkPublisher = phase == .active && !preparing && listing.opened(show.id)
+        let checkPublisher = active && phase == .active && !preparing && listing.opened(show.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 let header = typeSize >= .xxLarge
@@ -74,13 +92,13 @@ struct ShowView: View {
                     if loading || listing.reading { ProgressView().controlSize(.small).accessibilityLabel("Refreshing episodes") }
                     if !typeSize.isAccessibilitySize { Spacer() }
                     Menu {
-                        Picker("Sort", selection: $oldestFirst) {
+                        Picker("Sort", selection: $session.oldestFirst) {
                             Text("Newest first").tag(false)
                             Text("Oldest first").tag(true)
                         }
-                        Toggle("Unplayed only", isOn: $unplayed)
+                        Toggle("Unplayed only", isOn: $session.unplayed)
                     } label: {
-                        Label(oldestFirst ? "Oldest first" : "Newest first", systemImage: "arrow.up.arrow.down")
+                        Label(session.oldestFirst ? "Oldest first" : "Newest first", systemImage: "arrow.up.arrow.down")
                             .font(.reading(.subheadline)).frame(minHeight: 44)
                     }
                     .accessibilityHint("Choose the episode order or show unplayed episodes only")
@@ -97,7 +115,7 @@ struct ShowView: View {
                 if !app.policy.allowsNetwork {
                     Text("Turn off Offline mode to check for new episodes.")
                         .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
-                } else if let failure {
+                } else if let failure = session.failure {
                     VStack(alignment: .leading, spacing: 8) {
                         if page?.episodes.isEmpty == false {
                             Text("Episodes may be out of date.").font(.beach(.subheadline))
@@ -106,28 +124,28 @@ struct ShowView: View {
                         Button("Try again") { _ = startManualRefresh() }
                     }
                 }
-                AvailabilityPicker(localOnly: $localOnly)
+                AvailabilityPicker(localOnly: $session.localOnly)
                 if listing.failed {
                     Text("Couldn’t read the local episode list.")
                     Button("Retry local search") { Task { await listing.load(input, in: app) } }
                 }
                 if input.filtered || page?.empty == false {
-                    SearchField(text: $query, prompt: "Search episodes")
+                    SearchField(text: $session.query, prompt: "Search episodes")
                 }
                 if let page {
                     if input.filtered && page.episodes.isEmpty && !listing.failed && !preparing {
                         ContentUnavailableView {
-                            Label(localOnly ? "No matching downloads" : "No matching episodes", systemImage: "magnifyingglass")
+                            Label(session.localOnly ? "No matching downloads" : "No matching episodes", systemImage: "magnifyingglass")
                         } actions: {
-                            Button("Show all episodes") { query = ""; unplayed = false; localOnly = false }
+                            Button("Show all episodes") { session.query = ""; session.unplayed = false; session.localOnly = false }
                         }
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(page.episodes) { episode in
-                            EpisodeRow(episode: episode)
+                            EpisodeRow(episode: episode).id(episode.id)
                             Divider().padding(.vertical, 16)
                         }
-                    }
+                    }.scrollTargetLayout()
                     if page.next != nil {
                         Button("More episodes") { Task { await listing.append(page, in: app) } }
                             .frame(minHeight: 44).disabled(listing.reading)
@@ -137,6 +155,8 @@ struct ShowView: View {
             }
             .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
         }
+        .accessibilityIdentifier("show.scroll")
+        .scrollPosition(id: $session.position, anchor: .top)
         .scrollDismissesKeyboard(.interactively)
         .background(Color.sand.ignoresSafeArea())
         .navigationTitle("Show").navigationBarTitleDisplayMode(.inline)
@@ -146,16 +166,19 @@ struct ShowView: View {
         .refreshable { await startManualRefresh().value }
         .task(id: phase == .active ? input : nil) {
             guard phase == .active else { return }
-            if localOnly || page == nil { await listing.load(input, in: app) }
+            if session.localOnly || page == nil { await listing.load(input, in: app) }
         }
         // Only opening the show or returning to the foreground starts an automatic check.
         .task(id: checkPublisher) {
             if checkPublisher {
+                guard !session.checked, !Task.isCancelled else { return }
+                session.checked = true
                 await refresh(manual: false)
             } else {
                 cancelRefresh()
             }
         }
+        .onChange(of: phase) { if phase == .background { session.checked = false } }
         .onDisappear { listing.cancel(); cancelRefresh() }
     }
 
@@ -176,7 +199,7 @@ struct ShowView: View {
         let token = UUID()
         request = token
         loading = true
-        failure = nil
+        session.failure = nil
         defer { if request == token { loading = false } }
         do {
             guard app.policy.allowsNetwork else { return }
@@ -184,16 +207,16 @@ struct ShowView: View {
             guard request == token, !Task.isCancelled else { return }
             if let message = update.status.lastError {
                 if update.status.serverDeadline, let date = update.status.retry {
-                    failure = message + " Retry after \(date.formatted(date: .abbreviated, time: .shortened))."
+                    session.failure = message + " Retry after \(date.formatted(date: .abbreviated, time: .shortened))."
                 } else {
-                    failure = message
+                    session.failure = message
                 }
             } else if let date = update.status.checked {
-                lastCheck = date
+                session.lastCheck = date
             }
         } catch {
             guard request == token, !Task.isCancelled else { return }
-            if !(error is CancellationError) { failure = "Couldn’t update the local episode list. Try again." }
+            if !(error is CancellationError) { session.failure = "Couldn’t update the local episode list. Try again." }
         }
     }
 }
@@ -220,6 +243,7 @@ struct EpisodeRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
     var mention: DiscussionRepository.Source?
+    var onHome = false
 
     var body: some View {
         let show = app.shows[episode.showID]
@@ -228,7 +252,7 @@ struct EpisodeRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 4))
         layout {
-            NavigationLink(value: DetailRoute(episode)) {
+            DestinationLink(value: DetailRoute(episode)) {
                 HStack(spacing: 12) {
                     if let show, typeSize < .xxLarge {
                         Cover(show: show, radius: 9).frame(width: 64)
@@ -260,10 +284,25 @@ struct EpisodeRow: View {
                 }.contentShape(Rectangle())
             }
             .accessibilityIdentifier("episode." + episode.id)
-            HStack(spacing: 0) {
-                PlayButton(episode: episode)
-                DownloadButton(episode: episode)
-                EpisodeMenu(episode: episode)
+            if onHome {
+                let local = app.downloads.localURL(for: episode) != nil
+                if local || app.policy.allowsNetwork || app.player.episode?.id == episode.id && app.player.isPlaying {
+                    PlayButton(episode: episode, prominent: true, localOnly: local)
+                        .fixedSize(horizontal: typeSize < .xxLarge, vertical: true)
+                } else {
+                    Button { app.download(episode) } label: {
+                        Label("Download options", systemImage: "arrow.down.circle")
+                            .font(.beach(.subheadline)).frame(minHeight: 44).foregroundStyle(Color.lagoon)
+                    }
+                    .disabled(app.policy.state == .stopping)
+                    .accessibilityHint(episode.title)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    PlayButton(episode: episode)
+                    DownloadButton(episode: episode)
+                    EpisodeMenu(episode: episode)
+                }
             }
         }.buttonStyle(.plain)
     }
@@ -290,6 +329,7 @@ struct PlayButton: View {
                 }
                 if prominent { Text(action).font(.beach(.headline)) }
             }
+            .padding(.horizontal, prominent ? 10 : 0)
             .foregroundStyle(prominent ? Color.actionInk : Color.lagoon)
             .frame(minWidth: 36, maxWidth: prominent ? .infinity : 36, minHeight: prominent ? 50 : 36)
             .background(prominent ? Color.action : Color.seaGlass, in: Capsule())
@@ -380,7 +420,7 @@ struct EpisodeMenu: View {
                 Button { app.enqueue(episode, next: true) } label: { Label("Play Next", systemImage: "text.insert") }
                 Button { app.enqueue(episode, next: false) } label: { Label("Play Last", systemImage: "text.append") }
             }
-            NavigationLink(value: SimilarRoute(episode: episode)) {
+            DestinationLink(value: DetailRoute(SearchSession(seed: episode))) {
                 Label("More like this", systemImage: "square.stack")
             }
             Divider()
@@ -450,7 +490,7 @@ struct EpisodeView: View {
                 Text(episode.title).font(.beach(.title)).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 if let show {
-                    NavigationLink(value: DetailRoute(show)) {
+                    NavigationLink(value: DetailRoute(ShowSession(show))) {
                         HStack {
                             Text(show.title)
                             Image(systemName: "chevron.right").font(.caption.bold())
@@ -500,7 +540,7 @@ struct EpisodeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TranscriptSection(episode: episode)
                 if let show { DiscussionSource(show: show, episodeID: episode.id) }
-                NavigationLink(value: SimilarRoute(episode: episode)) {
+                NavigationLink(value: DetailRoute(SearchSession(seed: episode))) {
                     HStack {
                         Text("More like this").font(.beach(.title2))
                         Spacer()

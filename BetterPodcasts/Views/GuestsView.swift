@@ -58,7 +58,7 @@ struct GuestLink: View {
     var topicID: String?
 
     var body: some View {
-        NavigationLink(value: GuestRoute(id: guest.id, topicID: topicID)) {
+        DestinationLink(value: GuestRoute(id: guest.id, topicID: topicID)) {
             HStack(spacing: 14) {
                 if !size.isAccessibilitySize {
                     ZStack {
@@ -139,7 +139,7 @@ struct GuestsView: View {
         ForEach(guest.shows, id: \.self) { id in
             if let show = app.shows[id] {
                 Divider()
-                NavigationLink(value: DetailRoute(show)) {
+                NavigationLink(value: DetailRoute(ShowSession(show))) {
                     HStack {
                         Text(show.title).font(.beach(.title2))
                         Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)

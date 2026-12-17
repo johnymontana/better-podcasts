@@ -92,6 +92,7 @@ final class DiscoverJourneyTests: XCTestCase {
 
         app.terminate()
         app.launch()
+        showDiscover(app)
         tap(app.buttons[ferry], in: app)
         XCTAssertTrue(app.buttons["Remove from Saved"].waitForExistence(timeout: 5))
         app.buttons["Episode options"].tap()
@@ -151,6 +152,7 @@ final class TopicFilterTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "normal"
         app.launch()
+        showDiscover(app)
         selectEpisodeTopic("Science", in: app)
         XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
         acquired.tap()
@@ -182,7 +184,7 @@ final class DiscoveryJourneyTests: XCTestCase {
                 app.terminate()
                 app.launch()
             }
-            tap(app.buttons["Offline"].firstMatch, in: app)
+            openOffline(app)
             if firstInstall {
                 toggleOfflineMode(app, on: true)
             } else {

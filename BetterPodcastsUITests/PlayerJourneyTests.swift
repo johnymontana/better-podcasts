@@ -16,7 +16,7 @@ final class PlayerJourneyTests: XCTestCase {
         let mini = app.buttons["Open player"]
         XCTAssertTrue(mini.waitForExistence(timeout: 8))
         app.buttons["Mini player play or pause"].tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         mini.tap()
         let position = app.descendants(matching: .any)["Playback position"]
         XCTAssertTrue(position.waitForExistence(timeout: 5))
@@ -136,7 +136,7 @@ final class QueueRecoveryTests: XCTestCase {
         toggle.tap()
         XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
         let time = try XCTUnwrap(mini.value as? String)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
 
         let hit = app.buttons.matching(NSPredicate(

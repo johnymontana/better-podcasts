@@ -206,7 +206,7 @@ private struct SourceLinks: View {
 
     private func link(_ source: DiscussionRepository.Source, action: String, identifier: String,
                       @ViewBuilder heading: () -> some View) -> some View {
-        NavigationLink(value: DiscussionRoute(id: source.id)) {
+        DestinationLink(value: DiscussionRoute(id: source.id)) {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     heading()
@@ -378,7 +378,7 @@ private struct DiscussionShowLink: View {
     let detail: String
 
     var body: some View {
-        NavigationLink(value: DetailRoute(show)) {
+        NavigationLink(value: DetailRoute(ShowSession(show))) {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 9).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
@@ -464,7 +464,7 @@ struct SupporterEvidence: View {
                 let seed = supporter.seedPosts.contains(id)
                 let candidate = supporter.candidatePosts.contains(id)
                 let title = seed && candidate ? "Both shows" : seed ? show.title : other.title
-                NavigationLink(value: DiscussionRoute(id: id)) {
+                DestinationLink(value: DiscussionRoute(id: id)) {
                     Label("\(title) · Item \(String(id))", systemImage: "bubble.left")
                         .font(.reading(.subheadline)).multilineTextAlignment(.leading).frame(minHeight: 44)
                 }.accessibilityIdentifier("evidence.\(id)")

@@ -15,6 +15,7 @@ final class CachedBrowseTests: XCTestCase {
 
     private func open(_ id: String, in app: XCUIApplication) {
         app.launch()
+        showDiscover(app)
         let link = app.buttons["show." + id]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.tap()
@@ -48,7 +49,7 @@ final class CachedBrowseTests: XCTestCase {
             format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Morning ferry'"
         )).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
-        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Acquired"].exists)
         XCTAssertTrue(app.buttons["Following"].exists)
@@ -92,7 +93,7 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertFalse(app.buttons["More episodes"].exists)
         reset.tap()
         XCTAssertTrue(app.buttons["More episodes"].waitForExistence(timeout: 6))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
         app.terminate()

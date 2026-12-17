@@ -11,7 +11,7 @@ final class FlightTests: XCTestCase {
             "BP_TEST_FEED": "normal", "BP_TEST_DOWNLOAD": "partial"
         ]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         openNewPlaylistPicker(app, named: "Flight")
         let field = app.textFields["Episode or show"]
         field.tap()

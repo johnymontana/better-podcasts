@@ -150,6 +150,7 @@
 		EB26AC16BCB91A1B34469274 /* SearchIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8E800638A0CA51EB2AB5EA3 /* SearchIntent.swift */; };
 		EB9E18AB98560A8A473C533C /* LibrarySchemaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EED2240D6A1974F6AB29942 /* LibrarySchemaTests.swift */; };
 		ECCE0D74496F932F79A525BB /* SpeechPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72750C1137297E27EF864F39 /* SpeechPreparation.swift */; };
+		EF4B8EA8093EEE31A9DEB9A2 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B9BE5F2A72522ABC984222F /* HomeView.swift */; };
 		F020E9387766E7E7832CA646 /* FixturePairDiscussion.json in Resources */ = {isa = PBXBuildFile; fileRef = 932573A22AFC91301A09FC7D /* FixturePairDiscussion.json */; };
 		F139DF672AE726BBE99D905F /* EpisodeRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F867EEEC95A6AA98B51E2C /* EpisodeRepositoryTests.swift */; };
 		F1ABD0869544D6987D25991A /* RankingEvaluationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB6BA6AD8A6C81B4CB0B706 /* RankingEvaluationTests.swift */; };
@@ -276,6 +277,7 @@
 		87D91D0140D6BEB56311C1A4 /* LocalModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalModel.swift; sourceTree = "<group>"; };
 		88690EC370A613B38CB8DE3D /* FoundationModels.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FoundationModels.framework; path = System/Library/Frameworks/FoundationModels.framework; sourceTree = SDKROOT; };
 		88C5BEE21774EB600B4E20CB /* FixtureEpisodeStarterManifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FixtureEpisodeStarterManifest.json; sourceTree = "<group>"; };
+		8B9BE5F2A72522ABC984222F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		8C326D3109EE0BC9C78C157A /* DownloadFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadFileTests.swift; sourceTree = "<group>"; };
 		8FCF1EF13615499D3EB923AE /* LibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStoreTests.swift; sourceTree = "<group>"; };
 		8FF9E37858B32B7F7B7490AF /* FixtureEpisodeDiscussion.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FixtureEpisodeDiscussion.json; sourceTree = "<group>"; };
@@ -423,6 +425,7 @@
 				6659D66E2A0B4D0BA7E438E2 /* Discussion.swift */,
 				F03A64831EB0DD28A62B4920 /* Episodes.swift */,
 				26EA638A7B43BAA8D4538956 /* GuestsView.swift */,
+				8B9BE5F2A72522ABC984222F /* HomeView.swift */,
 				09D16EBC46377A59833310BA /* IntentReview.swift */,
 				F40E3582FC9F3153213E16BA /* LibraryUnavailable.swift */,
 				DC4F93F8844E60D28FA09B78 /* LibraryViews.swift */,
@@ -916,6 +919,7 @@
 				813C15588E35BF877772D2A5 /* FixtureServices.swift in Sources */,
 				70F0541FE31D79C03915A455 /* GuestCredits.swift in Sources */,
 				A5A5560E2E428438020D33A1 /* GuestsView.swift in Sources */,
+				EF4B8EA8093EEE31A9DEB9A2 /* HomeView.swift in Sources */,
 				FD46407163D920A911A7C8AA /* HybridSearch.swift in Sources */,
 				CDCE33097813C18A6FD75A81 /* IndexJob.swift in Sources */,
 				3471FA8CE734C1E7A652D63C /* IndexPreparation.swift in Sources */,

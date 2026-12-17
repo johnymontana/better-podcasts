@@ -85,7 +85,7 @@ struct AnswerPrompt: View {
         }
         ForEach(orderedSources) { source in
             let selected = answers.state == .excerpt(source)
-            NavigationLink(value: SourceRoute(source: source, query: query)) {
+            DestinationLink(value: SourceRoute(source: source, query: query)) {
                 VStack(alignment: .leading, spacing: 8) {
                     if selected {
                         Label("On-device selection", systemImage: "sparkles").font(.beach(.headline))

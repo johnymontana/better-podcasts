@@ -6,6 +6,14 @@
 
 In **Settings → Appearance**, choose **System** to follow changes on your iPhone or iPad, or choose **Light** or **Dark** to keep one appearance. Related Podcasts remembers the setting on this device, even when you reopen offline. Changing it keeps your search, playback position and queue edits in place.
 
+### Home
+
+On first launch, open a show from **From Hacker News** or tap **See all** to browse the full catalog in Discover. Until artwork is cached, a show’s first letter takes its place. You can follow a show before you download anything.
+
+**Continue listening** starts with the current episode and shows up to three titles, including your most recent unfinished episodes. Returning to Home keeps playback as it was. After reopening the app, tap **Resume** when you’re ready. If the file is missing in Offline mode, **Download options** lets you reconnect or stay offline without losing your place. **Up Next** shows the pending queue.
+
+Open **Offline** from Home or Library. The shortcut counts verified downloads across the whole library. Your trip selection is shared until you close the app. **Back** returns to the screen you came from. On a wide iPad the sidebar also opens Offline and Up Next. Select a show or episode to read beside the list.
+
 ### Discover
 
 - In **Discover → From Hacker News**, swipe through the covers. Touch and hold to **Follow** or **Play latest**. A followed show displays **Following**. Open **See all** to search every active show by title, creator or topic. The sliders change the order and layout. The gear on Discover opens Settings.
@@ -33,7 +41,7 @@ In **Settings → Appearance**, choose **System** to follow changes on your iPho
 
 ### Downloads and trips
 
-- Switch on **Offline mode** in **Offline** or **Discover → Settings**. The choice survives relaunch. The app blocks new requests immediately. Wait for “Network activity is paused” while the app stops streams and pauses transfers. Downloaded audio keeps playing. Cached listings, artwork and discussions remain available. Uncached covers show the first letter of the title.
+- Switch on **Offline mode** in **Offline** or **Settings** on Home or Discover. The choice survives relaunch. The app blocks new requests immediately. Wait for “Network activity is paused” while the app stops streams and pauses transfers. Downloaded audio keeps playing. Cached listings, artwork and discussions remain available. Uncached covers show the first letter of the title.
 - If you see **No audio downloaded**, you’ll need a connection and Offline mode turned off to download audio. **View Up Next** opens your queue without starting playback. **Ready to play** counts verified files across the library. **All downloads played** means those files remain available for replay.
 - In **Offline → Prepare for a trip**, tap the current selection to choose Up Next, a playlist or **Shows**. Find a show by part of its title or creator, tap **Done** and choose the newest 1–20 episodes. **Cancel** in the chooser keeps your previous selection. You can also open **Make available offline** from a show or list.
 - Check the selected list’s ready count, space estimate and free storage. Expand **Missing audio** to see the titles in order. A single missing item is already expanded. Tap a title for details. After **Download options → Stay offline**, use Back to return to the same selection. With a connection and Offline mode off, tap **Make available offline → Prepare now** to pin it. Downloads can use cellular data if iOS allows it.

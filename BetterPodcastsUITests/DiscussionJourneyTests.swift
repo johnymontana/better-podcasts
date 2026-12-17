@@ -265,7 +265,7 @@ final class GuestJourneyTests: XCTestCase {
             XCTAssertTrue(app.buttons["Play " + title].waitForExistence(timeout: 5))
             app.navigationBars.buttons.firstMatch.tap()
         }
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"

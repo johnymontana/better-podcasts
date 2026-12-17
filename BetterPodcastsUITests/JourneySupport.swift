@@ -2,6 +2,53 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
+    func destination(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        let tab = app.buttons[title].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad && !tab.isHittable {
+            let sidebar = app.buttons["Show Sidebar"].firstMatch
+            if sidebar.isHittable { sidebar.tap() }
+        }
+        return tab
+    }
+
+    func showDiscover(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
+        let discover = destination("Discover", in: app)
+        if !discover.isSelected { discover.tap() }
+        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+    }
+
+    func waitForSnapshot(_ app: XCUIApplication) {
+        showDiscover(app)
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+    }
+
+    // Keep Discover, Library and Search histories available while checking a trip.
+    func openOffline(_ app: XCUIApplication) {
+        let home = destination("Home", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        if !home.isSelected { home.tap() }
+        let status = app.descendants(matching: .any)["Offline audio"].firstMatch
+        if !status.exists {
+            let link = app.buttons["offline.open"]
+            if !link.exists, app.navigationBars.buttons["BackButton"].exists {
+                app.navigationBars.buttons["BackButton"].tap()
+            }
+            tap(link, in: app)
+        }
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+    }
+
+    func tapShowControl(_ control: XCUIElement, in app: XCUIApplication) {
+        let show = app.scrollViews["show.scroll"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        if !control.waitForExistence(timeout: 3) || !control.isHittable || control.frame.midY > show.frame.maxY {
+            show.swipeUp()
+        }
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        control.tap()
+    }
+
     func revealFirstEpisode(_ control: XCUIElement, in app: XCUIApplication) {
         // Compact screens can leave the first lazy row below the show controls.
         if !control.waitForExistence(timeout: 2) || !control.isHittable {
@@ -32,7 +79,7 @@ extension XCTestCase {
     }
 
     // Hold before lifting so screenshots capture a stopped offset, without a fling.
-    func dragContent(in app: XCUIApplication, by distance: CGFloat) {
+    func dragContent(in app: XCUIElement, by distance: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8))
         let end = start.withOffset(CGVector(dx: 0, dy: -distance))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
@@ -74,7 +121,7 @@ extension XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
-        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+        showDiscover(app)
         return app
     }
 
@@ -115,7 +162,7 @@ extension XCTestCase {
     }
 
     func openPreparedPlaylist(_ app: XCUIApplication, named name: String) {
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Prepare Up Next"], in: app)
         app.buttons[name].firstMatch.tap()
     }
@@ -204,13 +251,13 @@ extension XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         return app
     }
 
     func openOfflineCatalog() -> XCUIApplication {
         let app = openBaselineCatalog(largeText: false)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -259,7 +306,7 @@ extension XCTestCase {
     }
 
     func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement) {
-        let tab = app.buttons[title].firstMatch
+        let tab = self.destination(title, in: app)
         navigate(tab, in: app) { timeout in
             tab.wait(for: \.isSelected, toEqual: true, timeout: timeout)
         }
@@ -313,7 +360,7 @@ extension XCTestCase {
         }
         app.navigationBars.buttons.firstMatch.tap()
 
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         return app
     }
@@ -337,7 +384,7 @@ extension XCTestCase {
         }
         tap(app.buttons["Save text for offline reading"], in: app)
         XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"

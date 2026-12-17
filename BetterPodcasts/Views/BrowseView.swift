@@ -1,48 +1,27 @@
 import SwiftUI
 
-struct BrowseView: View {
-    private enum Route: Hashable { case catalog, mentions }
+enum BrowseRoute: Hashable { case catalog, mentions }
 
+struct BrowseView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var widthClass
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
-    @State private var topicID: String?
-    @State private var settings = false
-    @State private var localOnly = false
+    @Environment(ListeningNavigation.self) private var navigation
 
     var body: some View {
+        @Bindable var navigation = navigation
         GeometryReader { proxy in
-            let wide = widthClass == .regular && proxy.size.width > 630
             let inset = max(20, (proxy.size.width - 870) / 2)
-            let tile = typeSize.isAccessibilitySize
-                ? min(accessibleTileWidth, max(0, proxy.size.width - 2 * inset))
-                : wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HomeHeader(settings: $settings, inset: inset)
-                        .background(Color.navy.ignoresSafeArea(edges: .top))
-                        .padding(.bottom, 12)
-                    section("From Hacker News") {
-                        NavigationLink(value: Route.catalog) {
-                            HStack(spacing: 4) {
-                                Text("See all")
-                                Image(systemName: "chevron.right").font(.caption.bold())
-                            }
-                        }.accessibilityLabel("See all shows")
-                    }.padding(.horizontal, inset)
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(app.featuredCatalog.prefix(15)) { show in
-                                ShowTile(show: show).frame(width: tile)
-                            }
-                        }.scrollTargetLayout()
+                    HStack {
+                        PostcardTitle(title: "Discover")
+                        Spacer()
+                        Button { navigation.settings = true } label: { CircleIcon(name: "gearshape") }
+                            .accessibilityLabel("Settings")
                     }
-                    .contentMargins(.horizontal, inset, for: .scrollContent)
-                    .scrollTargetBehavior(.viewAligned)
-                    .scrollIndicators(.hidden)
-                    .padding(.bottom, 14)
-                    NavigationLink(value: Route.mentions) {
+                    .padding(.horizontal, inset)
+                    Horizon().padding(.vertical, 8)
+                    ShowShelf(origin: .discover, inset: inset, width: proxy.size.width)
+                    DestinationLink(value: BrowseRoute.mentions) {
                         HStack {
                             Label("Episodes mentioned on HN", systemImage: "bubble.left.and.bubble.right.fill")
                             Spacer()
@@ -56,10 +35,10 @@ struct BrowseView: View {
                     .accessibilityIdentifier("Episodes mentioned on HN")
                     .padding(.horizontal, inset).padding(.bottom, 16)
                     VStack(alignment: .leading, spacing: 10) {
-                        section("New episodes") {
-                            TopicMenu(topicID: $topicID, subject: "episodes")
+                        ShelfHeading(title: "New episodes") {
+                            TopicMenu(topicID: $navigation.topicID, subject: "episodes")
                         }
-                        AvailabilityPicker(localOnly: $localOnly)
+                        AvailabilityPicker(localOnly: $navigation.localOnly)
                         if let message = app.snapshotError {
                             Text(message).font(.reading(.subheadline))
                             Button("Try again") { Task { await app.prepareSnapshot() } }
@@ -71,28 +50,68 @@ struct BrowseView: View {
                             ProgressView("Preparing episode listings…")
                         }
                         if app.snapshot != nil || !app.preparingSnapshot {
-                            let verified = localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil
-                            NewEpisodes(topicID: $topicID, localOnly: $localOnly, verified: verified)
+                            let verified = navigation.localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil
+                            NewEpisodes(topicID: $navigation.topicID, localOnly: $navigation.localOnly, verified: verified)
                                 .id(verified)
-                                .id(topicID).id(app.listingVersion)
+                                .id(navigation.topicID).id(app.listingVersion)
                         }
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
             }
         }
-        .navigationDestination(for: Route.self) { route in
-            switch route {
-            case .catalog: CatalogGrid()
-            case .mentions: EpisodeMentions().id(app.discussionVersion)
-            }
-        }
-        .sheet(isPresented: $settings) { SettingsView() }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
     }
+}
 
-    private func section(_ title: String, @ViewBuilder action: () -> some View) -> some View {
+struct ShowShelf: View {
+    @Environment(AppModel.self) private var app
+    @Environment(ListeningNavigation.self) private var navigation
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
+    let origin: Destination
+    let inset: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        @Bindable var navigation = navigation
+        let tile = typeSize.isAccessibilitySize
+            ? min(accessibleTileWidth, max(0, width - 2 * inset))
+            : min(148, max(110, width * 0.323))
+        ShelfHeading(title: "From Hacker News") {
+            Button {
+                navigation.selection = .discover
+                navigation.push(BrowseRoute.catalog)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("See all")
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("See all shows")
+        }.padding(.horizontal, inset)
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(app.featuredCatalog.prefix(15)) { show in
+                    ShowTile(show: show).frame(width: tile)
+                }
+            }.scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, inset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $navigation.shelves[origin], anchor: .leading)
+        .scrollIndicators(.hidden)
+        .padding(.bottom, 14)
+    }
+}
+
+private struct ShelfHeading<Action: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout())
@@ -270,61 +289,70 @@ struct ShowPicker: View {
     }
 }
 
-private struct CatalogGrid: View {
+@MainActor @Observable
+final class CatalogSession {
+    var query = ""
+    var alphabetical = false
+    var listMode = false
+    var topicID: String?
+    var position: String?
+}
+
+struct CatalogGrid: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var query = ""
-    @State private var alphabetical = false
-    @State private var listMode = false
-    @State private var topicID: String?
+    @Environment(ListeningNavigation.self) private var navigation
+    private var session: CatalogSession { navigation.catalog }
 
     private var filtered: [Podcast] {
-        let result = (alphabetical ? app.catalog : app.featuredCatalog).filter {
+        let result = (session.alphabetical ? app.catalog : app.featuredCatalog).filter {
             let topic = app.topic(for: $0)
-            return (topicID == nil || topicID == topic?.id) &&
-                ($0.matchesTitleOrCreator(query) ||
-                 topic?.terms.contains(where: { $0.localizedStandardContains(query) }) == true)
+            return (session.topicID == nil || session.topicID == topic?.id) &&
+                ($0.matchesTitleOrCreator(session.query) ||
+                 topic?.terms.contains(where: { $0.localizedStandardContains(session.query) }) == true)
         }
-        return alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return session.alphabetical ? result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
                             : result
     }
 
     var body: some View {
+        @Bindable var session = session
         ScrollView {
             let shows = filtered
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     Text("\(shows.count) shows").font(.beach(.title2))
                     Spacer()
-                    TopicMenu(topicID: $topicID, subject: "shows")
+                    TopicMenu(topicID: $session.topicID, subject: "shows")
                 }
                 if shows.isEmpty {
                     ContentUnavailableView {
                         Label("No matching shows", systemImage: "magnifyingglass")
                     } actions: {
-                        Button("Show all shows") { query = ""; topicID = nil }
+                        Button("Show all shows") { session.query = ""; session.topicID = nil }
                     }
-                } else if listMode || typeSize.isAccessibilitySize {
+                } else if session.listMode || typeSize.isAccessibilitySize {
                     LazyVStack(spacing: 15) {
-                        ForEach(shows) { ShowLink(show: $0) }
-                    }
+                        ForEach(shows) { ShowLink(show: $0).id($0.id) }
+                    }.scrollTargetLayout()
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 137), spacing: 14, alignment: .top)], spacing: 22) {
-                        ForEach(shows) { ShowTile(show: $0) }
-                    }
+                        ForEach(shows) { ShowTile(show: $0).id($0.id) }
+                    }.scrollTargetLayout()
                 }
             }.padding(20).frame(maxWidth: 920).frame(maxWidth: .infinity)
         }
+        .scrollPosition(id: $session.position, anchor: .top)
         .foregroundStyle(Color.ink).background(Color.sand)
         .navigationTitle("From Hacker News").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Shows, creators and topics")
+        .searchable(text: $session.query, prompt: "Shows, creators and topics")
         .toolbar {
             Menu {
-                Picker("Sort by", selection: $alphabetical) {
+                Picker("Sort by", selection: $session.alphabetical) {
                     Text("Featured").tag(false)
                     Text("Title").tag(true)
                 }
-                Picker("Layout", selection: $listMode) {
+                Picker("Layout", selection: $session.listMode) {
                     Label("Grid", systemImage: "square.grid.2x2").tag(false)
                     Label("List", systemImage: "list.bullet").tag(true)
                 }
@@ -342,7 +370,7 @@ struct ShowTile: View {
     let show: Podcast
 
     var body: some View {
-        NavigationLink(value: DetailRoute(show)) {
+        DestinationLink(value: DetailRoute(ShowSession(show))) {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(show: show).padding(.bottom, 7)
                 Text(show.title).font(.beach(.subheadline))
@@ -425,7 +453,7 @@ struct ShowLink: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        NavigationLink(value: DetailRoute(show)) {
+        DestinationLink(value: DetailRoute(ShowSession(show))) {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 10).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
