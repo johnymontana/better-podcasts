@@ -171,6 +171,96 @@ preparation. No run identifies the first possible touch exactly.
 The [#18 device tester](#hardware-run-sheet-for-18) must verify the target
 on signed hardware before a release decision.
 
+### Cold launch after the schema checkpoint fix
+
+[#59](https://github.com/johnymontana/better-podcasts/issues/59) · 1G · D1 and L1 ·
+December 16, 2026 · Xcode 27.3 (27C47), iPhone 17 Simulator, iOS 26.5 (23F77),
+BetterPodcasts Debug, Relate 1.6.0, dark appearance and Reduce Motion.
+The control is `9e445f1`, which includes #70. Both builds used
+`full-v2-324x3` with the offline feed and 972 local listings.
+
+**XCTest still exceeds two seconds.** The four serial tests above passed
+on both builds with zero skips, stalls or measured playback lag. These
+runs used the original hit check without any timing probes in the app.
+
+| XCTest, ms | Fresh | Cold | Cold mean | Sample variance, ms² | Warm |
+| --- | ---: | --- | ---: | ---: | --- |
+| Control | 2,391 | 2,316 / 2,285 / 2,309 | 2,303.33 | 264.33 | 355 / 368 / 279 |
+| Updated | 2,475 | 2,258 / 2,313 / 2,270 | 2,280.33 | 836.33 | 337 / 341 / 339 |
+
+**Where the time went.** In a separate control run, we matched XCTest
+activity timestamps to app events on the same clock. At the first
+display-link callback with a nonempty Acquired tile, we checked that the
+window was key, its scene was active and a hit at the tile center reached
+a view inside the window. This estimates readiness. A separate UI test
+verified navigation by tapping the tile.
+
+| Cold launch from XCTest, ms | 1 | 2 | 3 |
+| --- | ---: | ---: | ---: |
+| Start of idle wait | 932 | 949 | 993 |
+| Window check | 1,447 | 1,443 | 1,515 |
+| First accessibility query | 2,100 | 2,109 | 2,167 |
+| Positive hit check | 2,279 | 2,300 | 2,343 |
+| Window check to positive hit | 832 | 857 | 828 |
+
+The final 828–857 ms included 652–666 ms before the first query and
+176–191 ms for queries. Part of the idle wait overlaps launch, so the
+full gap cannot be attributed exclusively to XCTest.
+
+**App Launch trace.** We profiled both builds with the same published library
+using Instruments App Launch and Points of Interest. We used temporary fixed-name
+signposts, with no listener content. Times start at first main-thread
+scheduling. The simulator returned no lifecycle rows. Discover appearance
+precedes rendering, and the display link estimates frame delivery.
+
+| App Launch, ms | Control | Updated |
+| --- | ---: | ---: |
+| App initialization | 717 | 687 |
+| Begin / finish `LibraryStore.open` | 919 / 1,035 | 876 / 932 |
+| Restored library ready to install | 1,067 | 953 |
+| Discover appeared | 1,240 | 1,117 |
+| First display link / window check | 1,443 / 1,444 | 1,320 / 1,320 |
+
+**What improved.** Reading the bundled catalog overlaps verified store
+open. Discover assigns each show its sorting priority once. Covers start
+loading when they enter the shelf’s horizontal viewport. All titles
+still contribute to the shelf height. In the
+[390-point shelf test](../BetterPodcastsTests/OfflineArtworkTests.swift),
+initial artwork requests fell from 15 to 3. Scrolling to the last show
+loads its cover. Schema checks, migration and media recovery still finish
+before the app accepts listener edits.
+
+To check the trace result, we alternated builds outside XCTest in the order
+`ABBA BAAB ABBA` with A as control. We terminated the app between launches
+and reused the published library. Times include dispatch, from just before
+`simctl launch` through the window check. Other builds were active in the
+first comparison. We repeated the sequence after those builds finished.
+
+| Cold launches, ms | Control | Updated |
+| --- | --- | --- |
+| Busy host | 2,544 / 889 / 1,215 / 1,229 / 955 / 932 | 1,224 / 1,425 / 1,408 / 906 / 1,255 / 864 |
+| Repeat | 819 / 843 / 841 / 771 / 775 / 769 | 964 / 798 / 797 / 788 / 773 / 852 |
+
+In the repeat, median time from completed recovery through catalog install
+and service setup fell from 7.3 to 1.5 ms. Median time from app initialization
+to Discover appearance fell from 258.7 to 248.6 ms. End-to-end medians
+were 797.0 and 797.6 ms. All 12 updated samples were under two seconds,
+but the trace difference of 124 ms did not repeat consistently.
+
+**Early taps and recovery.** The [cold-tap test](../BetterPodcastsUITests/CachedBrowseTests.swift)
+held the next preparation until Follow. At the first positive hit check,
+tapping Acquired opened the correct show with the previous snapshot. The
+show stayed open and Local episode 1 was tappable after the edit. This passed
+on iPhone 17 and iPad Pro 11-inch (M5). The offline shelf retained its
+long title, category and follow label at accessibility sizes on both.
+On iPhone, [offline relaunch tests](../BetterPodcastsUITests/LibraryJourneyTests.swift)
+verified playback position, saved episodes, queue and playlist order, and
+download state across three cold and warm cycles per library, including
+an upgrade from the legacy schema.
+
+The [#18 hardware check](#hardware-run-sheet-for-18) remains open. Confirm
+actual touch latency on the oldest test phone before claiming the release target.
+
 ### Home launch comparison
 
 December 16, 2026 · D1, L1 · Debug 1.0 (1) · Relate 1.6.0 · local Xcode

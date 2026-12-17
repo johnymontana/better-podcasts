@@ -10,8 +10,9 @@ final class DiscoverJourneyTests: XCTestCase {
         let offline = ["-offlineMode", "YES"]
         app.launchArguments = offline
         app.launch()
-        let acquired = app.buttons["show.1050462261"]
-        let history = app.buttons["show.173001861"]
+        let home = app.scrollViews["home.scroll"]
+        let acquired = home.buttons["show.1050462261"]
+        let history = home.buttons["show.173001861"]
         XCTAssertTrue(acquired.waitForExistence(timeout: 10))
         acquired.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Play latest"].waitForExistence(timeout: 5))
@@ -24,12 +25,14 @@ final class DiscoverJourneyTests: XCTestCase {
             app.launchArguments = offline + ["-UIPreferredContentSizeCategoryName", size]
             app.launch()
             XCTAssertTrue(acquired.waitForExistence(timeout: 10))
-            dragContent(in: app, by: acquired.frame.minY - 100)
+            dragContent(in: home, by: acquired.frame.minY - home.frame.minY - 100)
             XCTAssertEqual(acquired.label, "Acquired, Business, Following")
             XCTAssertGreaterThan(acquired.frame.width, original)
             XCTAssertEqual(acquired.frame.minY, history.frame.minY, accuracy: 1)
             capture("Following · \(size)")
-            if !app.frame.contains(history.frame) { acquired.swipeLeft() }
+            // On iPad an offscreen tile can fall inside the adjacent detail column.
+            if history.frame.maxX > home.frame.maxX { acquired.swipeLeft() }
+            XCTAssertLessThanOrEqual(history.frame.maxX, home.frame.maxX)
             XCTAssertEqual(history.label, "Dan Carlin’s Hardcore History, History")
             XCTAssertTrue(history.isHittable)
             capture("Long title · \(size)")

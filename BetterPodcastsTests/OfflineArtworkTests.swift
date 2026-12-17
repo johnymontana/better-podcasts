@@ -1,10 +1,50 @@
 #if DEBUG
 import MediaPlayer
+import SwiftUI
 import XCTest
 @testable import RelatedPodcasts
 
 @MainActor
 final class OfflineArtworkTests: XCTestCase {
+    func testDiscoverDoesNotFetchTheEntireShelfAtLaunch() async throws {
+        let services = offlineServices()
+        let fixtures = try XCTUnwrap(services.fixtures)
+        let app = AppModel(services: services)
+        let store = try await LibraryStore.open(at: services.databaseURL)
+        app.install(Library(), catalog: try BaselineFixture.shows(), store: store)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        var scroll: ScrollViewProxy?
+        let shelf = NavigationStack {
+            ScrollViewReader { proxy in
+                FeaturedShelf(tile: 128, inset: 20).frame(width: 390)
+                    .onAppear { scroll = proxy }
+            }
+        }.environment(app)
+        window.rootViewController = UIHostingController(rootView: shelf)
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let shows = app.featuredCatalog.prefix(15)
+        let first = try XCTUnwrap(shows.first)
+        XCTAssertEqual(first.id, "1050462261")
+        let distant = try XCTUnwrap(shows.last)
+        func waitForCover(_ show: Podcast) async throws -> Bool {
+            try await waitUntil("Visible cover did not load for \(show.id)") {
+                await app.artwork.cachedCover(show) != nil
+            }
+        }
+        // At 390 points, two tiles are fully visible and a third is partly visible.
+        for show in shows.prefix(3) {
+            guard try await waitForCover(show) else { return }
+        }
+        let offscreen = await app.artwork.cachedCover(distant)
+        XCTAssertNil(offscreen)
+        XCTAssertEqual(fixtures.dispatched[.artwork], 3)
+        try XCTUnwrap(scroll).scrollTo(distant.id, anchor: .trailing)
+        _ = try await waitForCover(distant)
+    }
+
     private func open(_ services: AppServices) async -> AppModel {
         let app = AppModel(services: services)
         await app.load()

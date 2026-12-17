@@ -167,7 +167,6 @@ private struct ConnectedShows: View {
 }
 
 struct ShowShelf: View {
-    @Environment(AppModel.self) private var app
     @Environment(ListeningNavigation.self) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
@@ -193,18 +192,9 @@ struct ShowShelf: View {
             }
             .accessibilityLabel("See all shows")
         }.padding(.horizontal, inset)
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(app.featuredCatalog.prefix(15)) { show in
-                    ShowTile(show: show).frame(width: tile)
-                }
-            }.scrollTargetLayout()
-        }
-        .contentMargins(.horizontal, inset, for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $navigation.shelves[origin], anchor: .leading)
-        .scrollIndicators(.hidden)
-        .padding(.bottom, 14)
+        FeaturedShelf(tile: tile, inset: inset)
+            .scrollPosition(id: $navigation.shelves[origin], anchor: .leading)
+            .padding(.bottom, 14)
     }
 }
 
@@ -224,6 +214,46 @@ private struct ShelfHeading<Action: View>: View {
         }.padding(.bottom, 6)
     }
 
+}
+
+struct FeaturedShelf: View {
+    @Environment(AppModel.self) private var app
+    let tile: CGFloat
+    let inset: CGFloat
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            // Size the shelf to its tallest title, including offscreen shows at large text sizes.
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(app.featuredCatalog.prefix(15)) { show in
+                    ShowTile(show: show, cover: ShelfCover(show: show)).frame(width: tile)
+                }
+            }.scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, inset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+    }
+}
+
+private struct ShelfCover: View {
+    let show: Podcast
+    @State private var revealed = false
+
+    var body: some View {
+        if revealed {
+            Cover(show: show)
+        } else {
+            // Reserve the cover's exact space until it first enters the shelf's viewport.
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    guard let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return false }
+                    return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+                } action: { visible in
+                    if visible { revealed = true }
+                }
+        }
+    }
 }
 
 private struct NewEpisodes: View {
@@ -445,7 +475,9 @@ struct CatalogGrid: View {
                     }.scrollTargetLayout()
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 137), spacing: 14, alignment: .top)], spacing: 22) {
-                        ForEach(shows) { ShowTile(show: $0).id($0.id) }
+                        ForEach(shows) { show in
+                            ShowTile(show: show, cover: Cover(show: show)).id(show.id)
+                        }
                     }.scrollTargetLayout()
                 }
             }.padding(20).frame(maxWidth: 920).frame(maxWidth: .infinity)
@@ -473,14 +505,15 @@ struct CatalogGrid: View {
     }
 }
 
-struct ShowTile: View {
+private struct ShowTile<Artwork: View>: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
+    let cover: Artwork
 
     var body: some View {
         DestinationLink(value: DetailRoute(ShowSession(show))) {
             VStack(alignment: .leading, spacing: 2) {
-                Cover(show: show).padding(.bottom, 7)
+                cover.padding(.bottom, 7)
                 Text(show.title).font(.beach(.subheadline))
                 if let topic = app.topic(for: show) {
                     Text(topic.label).font(.reading(.caption)).foregroundStyle(Color.mutedInk)
