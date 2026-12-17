@@ -47,7 +47,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private let files: AudioFiles
     private(set) var manifest: [String: DownloadManifest] = [:]
     private var readyByShow: [String: [String: VerifiedAudio]] = [:]
-    private(set) var verifiedCount = 0
+    private(set) var verifiedEpisodeIDs: Set<String> = []
+    var verifiedCount: Int { verifiedEpisodeIDs.count }
     @ObservationIgnored private(set) var countCheck: Task<Void, Never>?
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var recoveredShows: [String: Podcast] = [:]
@@ -181,6 +182,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let audio = item.state == .ready ? item.audio : nil
         guard readyByShow[episode.showID]?[episode.id] != audio else { return }
         readyByShow[episode.showID, default: [:]][episode.id] = audio
+        // A replacement with the same ID must pass its own check before being shown as local.
+        verifiedEpisodeIDs.remove(episode.id)
         refreshVerifiedCount()
     }
 
@@ -197,7 +200,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             await services.fixtures?.beforePublishingDownloadCount?()
             #endif
             guard !Task.isCancelled else { return }
-            verifiedCount = ids.count
+            verifiedEpisodeIDs = ids
         }
     }
 

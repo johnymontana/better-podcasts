@@ -63,6 +63,9 @@ final class NavigationTests: XCTestCase {
             app.buttons["Save Episode"].tap()
             app.buttons["Download episode"].tap()
             XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Morning ferry' AND label CONTAINS 'Downloaded'"
+            )).firstMatch.exists)
         }
         capture("Episodes")
         options.tap()
@@ -428,12 +431,17 @@ final class PostcardShellTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
         }
         XCTAssertTrue(app.staticTexts["Continue listening"].exists)
-        XCTAssertEqual(app.buttons.matching(identifier: "Play First").count, 1)
-        XCTAssertEqual(app.buttons["Play First"].label, "Resume First")
         let shortcut = app.buttons.matching(identifier: "offline.open")
             .matching(NSPredicate(format: "value == %@", "1 downloaded")).firstMatch
         XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
-        let queue = app.scrollViews["home.scroll"].buttons["Up Next"]
+        let home = app.scrollViews["home.scroll"]
+        XCTAssertEqual(home.buttons.matching(identifier: "Play First").count, 1)
+        XCTAssertEqual(home.buttons["Play First"].label, "Resume First")
+        XCTAssertEqual(home.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'First' AND label CONTAINS 'Downloaded'"
+        )).count, 1)
+        XCTAssertEqual(home.buttons.matching(identifier: "Download options").count, 2)
+        let queue = home.buttons["Up Next"]
         XCTAssertEqual(queue.value as? String, "2")
         capture("Paused legacy listener · Home")
         shortcut.tap()
