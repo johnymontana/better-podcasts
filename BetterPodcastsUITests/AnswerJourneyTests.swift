@@ -20,7 +20,7 @@ final class AnswerSettingsTests: XCTestCase {
         app.buttons["show.1050462261"].tap()
         tap(app.buttons["Download episode"].firstMatch, in: app)
         XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 6))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Morning ferry"], in: app)
         let mini = app.buttons["Open player"]
@@ -121,7 +121,7 @@ final class AnswerSettingsTests: XCTestCase {
 final class CitationJourneyTests: XCTestCase {
     func testReviewedReplyAndParentOffline() {
         let app = openDiscover(model: "extract")
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.buttons["Search"].firstMatch.tap()
         tap(app.buttons["Why do people like Acquired?"], in: app)
@@ -170,7 +170,7 @@ final class CitationJourneyTests: XCTestCase {
         XCTAssertTrue(play.label.contains("Play from 0:13"))
         XCTAssertFalse(app.buttons["Open player"].exists)
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
@@ -209,7 +209,7 @@ final class AnswerFallbackTests: XCTestCase {
     private func checkAcquiredQuestion(offline: Bool) {
         let app = openBaselineCatalog(largeText: false, discussion: "reviewed", model: "missing")
         if offline {
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             toggleOfflineMode(app, on: true)
             app.terminate()
             app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -315,7 +315,7 @@ final class AnswerFallbackTests: XCTestCase {
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
 
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)

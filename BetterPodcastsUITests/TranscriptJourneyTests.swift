@@ -22,7 +22,7 @@ final class TranscriptReaderTests: XCTestCase {
         tap(app.buttons["Save text for offline reading"], in: app)
         XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Not downloaded"].exists)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
@@ -74,7 +74,7 @@ final class SpeechJourneyTests: XCTestCase {
         tap(app.buttons["show.1050462261"], in: app)
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Install language"], in: app)
         let ready = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'Ready offline'")).firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 5))
@@ -151,7 +151,7 @@ final class TranscriptSeekTests: XCTestCase {
 
     func testDeleteDownloadBetweenSearchAndTapKeepsQueueAndText() {
         let (app, hit) = search()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
@@ -179,7 +179,7 @@ final class IndexPreparationTests: XCTestCase {
         app.buttons["Play Last"].tap()
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Morning ferry"], in: app)
         let toggle = app.buttons["Mini player play or pause"]
@@ -202,7 +202,7 @@ final class IndexPreparationTests: XCTestCase {
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         XCTAssertTrue(app.staticTexts["Prepared notes · 1"].waitForExistence(timeout: 6))
         app.buttons["Search"].firstMatch.tap()

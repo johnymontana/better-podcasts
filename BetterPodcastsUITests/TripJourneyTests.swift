@@ -17,8 +17,8 @@ final class TripJourneyTests: XCTestCase {
         ]
         if strict {
             app.launch()
-            XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
-            app.buttons["Offline"].firstMatch.tap()
+            waitForSnapshot(app)
+            openOffline(app)
             toggleOfflineMode(app, on: true)
             app.terminate()
             app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -27,7 +27,7 @@ final class TripJourneyTests: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName",
                                largest ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryXS"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         func requests() -> String {
             app.buttons["Search"].firstMatch.tap()
             tap(app.buttons["Filters"], in: app)
@@ -38,7 +38,7 @@ final class TripJourneyTests: XCTestCase {
             let reading = counter.label
             XCTAssertTrue(reading.hasSuffix("blocked 0"))
             app.buttons["Done"].tap()
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             return reading
         }
         let before = requests()
@@ -117,7 +117,7 @@ final class TripJourneyTests: XCTestCase {
         tap(app.buttons["show.1050462261"], in: app)
         tap(app.buttons["Episode options"].firstMatch, in: app)
         app.buttons["Play Last"].tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         let audio = app.descendants(matching: .any)["Offline audio"].firstMatch
         func checkEmpty() {
             XCTAssertTrue(audio.waitForExistence(timeout: 8))
@@ -155,7 +155,7 @@ final class TripJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         checkEmpty()
         waitForOfflineProgress(app, ready: 0, total: 1)
@@ -210,7 +210,7 @@ final class TripJourneyTests: XCTestCase {
             XCTAssertGreaterThan(try XCTUnwrap(mini.value as? String), time)
         }
 
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         waitForOfflineProgress(app, ready: 0, total: 2)
         prepareQueue()
         waitForOfflineProgress(app, ready: 2, total: 2)
@@ -233,7 +233,7 @@ final class TripJourneyTests: XCTestCase {
         XCTAssertTrue(mini.label.contains("Local episode 1"))
         XCTAssertEqual(mini.value as? String, bookmark)
         XCTAssertEqual(toggle.label, "Play")
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         XCTAssertTrue(total.waitForExistence(timeout: 8))
         waitForOfflineProgress(app, ready: 1, total: 1)
@@ -253,7 +253,7 @@ final class TripJourneyTests: XCTestCase {
         tap(app.buttons["show.1050462261"], in: app)
         tap(app.buttons["Episode options"].firstMatch, in: app)
         app.buttons["Play Last"].tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
         let cancel = app.buttons["Cancel preparation"]

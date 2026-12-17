@@ -1,13 +1,87 @@
 import SwiftUI
 
-private enum LibraryRoute: Hashable {
-    case saved, history, guests, playlists, playlist(String)
+enum LibraryRoute: Hashable {
+    case offline, saved, history, guests, playlists, playlist(DetailRoute<PlaylistEditor>)
+
+    @MainActor static func playlist(_ id: String) -> Self {
+        .playlist(DetailRoute(PlaylistEditor(id)))
+    }
+}
+
+// Mounted above the adaptive navigation, and once inside each independent
+// sheet. SwiftUI keeps the native text fields and staged picker selections alive.
+@MainActor @Observable
+final class LibraryPresentation {
+    struct Review {
+        let title: String
+        let message: String
+        let action: String
+        var role: ButtonRole? = .destructive
+        let confirm: () -> Void
+    }
+
+    enum Name {
+        case create(Episode?)
+        case rename(Playlist)
+
+        var initial: String {
+            if case .rename(let list) = self { return list.name }
+            return ""
+        }
+    }
+
+    var name: Name?
+    var review: Review?
+    var adding: Playlist?
+    var choosingShow = false
+    var trip: DownloadManifest.Pin?
+    var preparing = Set<DownloadManifest.Pin>()
+
+    var active: Bool { name != nil || review != nil || adding != nil || choosingShow || trip != nil }
+}
+
+struct LibraryPresenter: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @State private var presentation = LibraryPresentation()
+
+    func body(content: Content) -> some View {
+        let name = presentation.name
+        content
+            .environment(presentation)
+            .transformEnvironment(\.showsArchie) { $0 = $0 && !presentation.active }
+            .playlistNameAlert(isPresented: presented($presentation.name), initialName: name?.initial ?? "") {
+                switch name {
+                case .create(let episode): app.createPlaylist($0, episode: episode)
+                case .rename(let list): app.renamePlaylist(list.id, to: $0)
+                case nil: break
+                }
+            }
+            .alert(presentation.review?.title ?? "", isPresented: presented($presentation.review),
+                   presenting: presentation.review) { review in
+                Button("Cancel", role: .cancel) {}
+                Button(review.action, role: review.role, action: review.confirm)
+            } message: { Text($0.message) }
+            .sheet(item: $presentation.adding) { EpisodePicker(list: $0).environment(\.cachedArtworkOnly, true) }
+            .sheet(isPresented: $presentation.choosingShow) {
+                let selectedID: String? = if case .show(let id) = app.tripChoice { id } else { nil }
+                ShowPicker(selectedID: selectedID, allowsNone: false) { id in
+                    if let id { app.tripChoice = .show(id) }
+                }
+            }
+            .sheet(isPresented: presented($presentation.trip)) {
+                if let pin = presentation.trip { TripSheet(pin: pin).modifier(LibraryPresenter()) }
+            }
+    }
+
+    private func presented<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
 }
 
 struct LibraryView: View {
+    @Environment(LibraryPresentation.self) private var presentation
     @Environment(AppModel.self) private var app
-    @State private var creating = false
-    @State private var buildingMix = false
+    @Environment(ListeningNavigation.self) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 98
     @ScaledMetric private var symbolWidth = 26
@@ -17,18 +91,20 @@ struct LibraryView: View {
         let followed = library.following.compactMap { app.shows[$0] }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let history = library.history
-        let unfinished = history.filter {
-            let record = library.records[$0.id]
-            return record?.finished != true && (record?.position ?? 0) > 0
-        }
+        let unfinished = library.unfinished
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 HStack {
                     PostcardTitle(title: "Library")
                     Spacer()
-                    Button { creating = true } label: { CircleIcon(name: "plus") }
+                    Button { presentation.name = .create(nil) } label: { CircleIcon(name: "plus") }
                         .accessibilityLabel("New Playlist")
                 }
+                Button { navigation.mix = .init() } label: {
+                    Label("Build a mix", systemImage: "slider.horizontal.3")
+                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                }
+                OfflineShortcut()
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Following").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     if followed.isEmpty {
@@ -37,7 +113,7 @@ struct LibraryView: View {
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: 16) {
                                 ForEach(followed) { show in
-                                    NavigationLink(value: DetailRoute(show)) {
+                                    DestinationLink(value: DetailRoute(ShowSession(show))) {
                                         VStack(alignment: .leading, spacing: 8) {
                                             Cover(show: show)
                                             Text(show.title).font(.reading(.subheadline)).lineLimit(2)
@@ -61,23 +137,14 @@ struct LibraryView: View {
                     collection("Guests", "person.2", nil, .guests)
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-                    layout {
-                        NavigationLink(value: LibraryRoute.playlists) {
-                            HStack {
-                                Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("Playlists")
-                        if !typeSize.isAccessibilitySize { Spacer() }
-                        Button { buildingMix = true } label: {
-                            Label("Build a mix", systemImage: "slider.horizontal.3")
-                                .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-                        }
-                    }
+                    DestinationLink(value: LibraryRoute.playlists) {
+                        HStack {
+                            Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("Playlists")
                     ForEach(library.playlists) { PlaylistLink(list: $0) }
-                    Button { creating = true } label: {
+                    Button { presentation.name = .create(nil) } label: {
                         Label("New playlist", systemImage: "plus.circle").frame(minHeight: 44)
                     }
                 }
@@ -90,22 +157,10 @@ struct LibraryView: View {
             .padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity)
         }
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .playlistNameAlert(isPresented: $creating) { app.createPlaylist($0) }
-        .sheet(isPresented: $buildingMix) { MixView() }
-        .navigationDestination(for: LibraryRoute.self) { route in
-            switch route {
-            case .saved: CollectionView(saved: true)
-            case .history: CollectionView(saved: false)
-            case .guests: GuestsView()
-            case .playlists: PlaylistsView()
-            case .playlist(let id): PlaylistView(id: id)
-            }
-        }
     }
 
     private func collection(_ title: String, _ symbol: String, _ count: Int?, _ route: LibraryRoute) -> some View {
-        NavigationLink(value: route) {
+        DestinationLink(value: route) {
             HStack(spacing: 12) {
                 Image(systemName: symbol).fixedSize().frame(minWidth: symbolWidth).foregroundStyle(Color.lagoon)
                 let layout = typeSize.isAccessibilitySize
@@ -128,7 +183,7 @@ struct LibraryView: View {
     }
 }
 
-private struct CollectionView: View {
+struct CollectionView: View {
     @Environment(AppModel.self) private var app
     let saved: Bool
     var body: some View {
@@ -181,7 +236,7 @@ private struct PlaylistLink: View {
     let list: Playlist
 
     var body: some View {
-        NavigationLink(value: LibraryRoute.playlist(list.id)) {
+        DestinationLink(value: LibraryRoute.playlist(list.id)) {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12).fill(Color.seaGlass)
@@ -209,12 +264,12 @@ private struct PlaylistLink: View {
 
 struct PlaylistsView: View {
     @Environment(AppModel.self) private var app
-    @State private var creating = false
+    @Environment(LibraryPresentation.self) private var presentation
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                Button { creating = true } label: {
+                Button { presentation.name = .create(nil) } label: {
                     Label("New Playlist", systemImage: "plus.circle").frame(minHeight: 44)
                 }
                 if app.library.playlists.isEmpty {
@@ -226,16 +281,16 @@ struct PlaylistsView: View {
             .padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity)
         }
         .background(Color.sand.ignoresSafeArea())
+        .accessibilityIdentifier("playlists.scroll")
         .navigationTitle("Playlists")
-        .playlistNameAlert(isPresented: $creating) { app.createPlaylist($0) }
     }
 }
 
 struct PlaylistPlaybackControls: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(LibraryPresentation.self) private var presentation
     let list: Playlist
-    @State private var replacement: Order?
 
     private enum Order: String { case play = "Play", shuffle = "Shuffle" }
 
@@ -250,14 +305,6 @@ struct PlaylistPlaybackControls: View {
             }.buttonStyle(.bordered)
         }
         .controlSize(.large).buttonBorderShape(.capsule)
-        .alert("Replace Up Next?", isPresented: Binding(
-            get: { replacement != nil }, set: { if !$0 { replacement = nil } }
-        ), presenting: replacement) { order in
-            Button("Cancel", role: .cancel) {}
-            Button(order.rawValue, role: .destructive) { app.playList(list, shuffle: order == .shuffle) }
-        } message: { order in
-            Text("\(order.rawValue) “\(list.name)” and replace your queue when playback starts? Files pinned only to removed entries will be released.")
-        }
     }
 
     private func request(_ order: Order) {
@@ -266,19 +313,41 @@ struct PlaylistPlaybackControls: View {
         } else if app.library.queue.episodeIDs.isEmpty {
             app.playList(list, shuffle: order == .shuffle)
         } else {
-            replacement = order
+            let queue = app.library.queue.episodeIDs
+            presentation.review = .init(
+                title: "Replace Up Next?",
+                message: "\(order.rawValue) “\(list.name)” and replace your queue when playback starts? Files pinned only to removed entries will be released.",
+                action: order.rawValue
+            ) { [app, list] in
+                guard app.library.playlist(list.id) == list, app.library.queue.episodeIDs == queue else {
+                    app.error = "The playlist or queue changed. Review it before replacing Up Next."
+                    return
+                }
+                app.playList(list, shuffle: order == .shuffle)
+            }
         }
     }
 }
 
+@MainActor @Observable
+final class PlaylistEditor: Identifiable {
+    nonisolated let id: String
+    var mode = EditMode.inactive
+
+    init(_ id: String) { self.id = id }
+}
+
 struct PlaylistView: View {
+    @Environment(LibraryPresentation.self) private var presentation
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let id: String
-    @State private var renaming = false
-    @State private var confirming = false
-    @State private var choosing = false
-    @State private var mode = EditMode.inactive
+    @State private var editor: PlaylistEditor
+
+    init(id: String, editor: PlaylistEditor? = nil) {
+        self.id = id
+        _editor = State(initialValue: editor ?? PlaylistEditor(id))
+    }
 
     private var isQueue: Bool { id == app.library.queue.id }
     private var list: Playlist? {
@@ -286,6 +355,7 @@ struct PlaylistView: View {
     }
 
     var body: some View {
+        @Bindable var editor = editor
         if let list {
             let episodes = app.library.episodes(in: list)
             List {
@@ -318,7 +388,7 @@ struct PlaylistView: View {
                             "Add episodes here or from an episode’s menu."))
                         .listRowBackground(Color.clear)
                 } else {
-                    if !mode.isEditing {
+                    if !editor.mode.isEditing {
                         PlaylistPlaybackControls(list: list).listRowBackground(Color.clear)
                     }
                     if isQueue {
@@ -326,7 +396,7 @@ struct PlaylistView: View {
                             .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
                     }
                     ForEach(episodes) { episode in
-                        if mode.isEditing, let index = list.episodeIDs.firstIndex(of: episode.id) {
+                        if editor.mode.isEditing, let index = list.episodeIDs.firstIndex(of: episode.id) {
                             VStack(alignment: .leading) {
                                 Text(episode.title).font(.beach(.headline))
                                 HStack {
@@ -347,52 +417,58 @@ struct PlaylistView: View {
                         var ids = list.episodeIDs
                         ids.remove(atOffsets: offsets)
                         app.replaceEpisodes(in: id, with: ids)
-                        if ids.isEmpty { mode = .inactive }
+                        if ids.isEmpty { editor.mode = .inactive }
                     }
                     .onMove { move(list, from: $0, to: $1) }
                     .listRowBackground(Color.clear)
                 }
-                if !mode.isEditing {
+                if !editor.mode.isEditing {
                     TripButton(pin: .playlist(id)).listRowBackground(Color.clear)
                 }
                 if !isQueue {
-                    Button { choosing = true } label: {
+                    Button { presentation.adding = list } label: {
                         Label("Add episodes", systemImage: "plus.circle").foregroundStyle(Color.lagoon).frame(minHeight: 44)
                     }.listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain).scrollContentBackground(.hidden).background(Color.sand.ignoresSafeArea())
-            .environment(\.editMode, $mode)
+            .environment(\.editMode, $editor.mode)
             .navigationTitle(list.name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !episodes.isEmpty {
-                    Button(mode.isEditing ? "Done" : "Edit") { mode = mode.isEditing ? .inactive : .active }
+                    Button(editor.mode.isEditing ? "Done" : "Edit") { editor.mode = editor.mode.isEditing ? .inactive : .active }
                 }
                 Menu {
                     if !isQueue {
-                        Button("Add episodes", systemImage: "plus") { choosing = true }
-                        Button("Rename", systemImage: "pencil") { renaming = true }
+                        Button("Add episodes", systemImage: "plus") { presentation.adding = list }
+                        Button("Rename", systemImage: "pencil") { presentation.name = .rename(list) }
                     }
                     Button(isQueue ? "Clear Queue" : "Delete Playlist", systemImage: "trash",
-                           role: .destructive) { confirming = true }
+                           role: .destructive) { confirmRemoval(list) }
                 } label: { Label(isQueue ? "Queue options" : "Playlist options", systemImage: "ellipsis.circle") }
             }
-            .playlistNameAlert(isPresented: $renaming, initialName: list.name) { app.renamePlaylist(id, to: $0) }
-            .alert(isQueue ? "Clear this queue?" : "Delete “\(list.name)”?", isPresented: $confirming) {
-                Button("Cancel", role: .cancel) {}
-                Button(isQueue ? "Clear Queue" : "Delete Playlist", role: .destructive) {
-                    if isQueue {
-                        app.replaceEpisodes(in: id, with: [])
-                        mode = .inactive
-                    } else {
-                        dismiss()
-                        app.deletePlaylist(id)
-                    }
-                }
-            } message: {
-                Text("Manual downloads and shared files stay. Other files pinned only here are removed. Your history, follows and saved episodes are unchanged.")
+        } else {
+            Color.clear.onAppear { dismiss() }
+        }
+    }
+
+    private func confirmRemoval(_ list: Playlist) {
+        let queue = isQueue
+        presentation.review = .init(
+            title: queue ? "Clear this queue?" : "Delete “\(list.name)”?",
+            message: "Manual downloads and shared files stay. Other files pinned only here are removed. Your history, follows and saved episodes are unchanged.",
+            action: queue ? "Clear Queue" : "Delete Playlist"
+        ) { [app, editor, id] in
+            guard app.library.playlist(id) == list else {
+                app.error = "The list changed. Review it before removing episodes."
+                return
             }
-            .sheet(isPresented: $choosing) { EpisodePicker(list: list) }
+            if queue {
+                app.replaceEpisodes(in: id, with: [])
+                editor.mode = .inactive
+            } else {
+                app.deletePlaylist(id)
+            }
         }
     }
 

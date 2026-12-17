@@ -25,7 +25,7 @@ final class MixJourneyTests: XCTestCase {
         XCTAssertTrue(seed.waitForExistence(timeout: 5))
         XCTAssertEqual(seed.value as? String, "None")
         app.navigationBars.buttons["Cancel"].tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         XCTAssertTrue(app.staticTexts["No downloads"].exists)
     }
@@ -35,7 +35,7 @@ final class MixJourneyTests: XCTestCase {
         tap(app.buttons["show.1050462261"], in: app)
         tap(app.buttons["Episode options"].firstMatch, in: app)
         app.buttons["Play Last"].tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         tap(app.buttons["Build a mix"], in: app)
@@ -58,7 +58,7 @@ final class MixJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '45 minutes'")).firstMatch.exists)
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertFalse(app.buttons["Open player"].exists)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         waitForOfflineProgress(app, ready: 0, total: 1)
     }
@@ -103,7 +103,7 @@ final class MixJourneyTests: XCTestCase {
 
     func testEditedMixKeepsQueueOnlyDownloadsOffline() {
         let app = queueLocalEpisodes(3)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
         waitForOfflineProgress(app, ready: 3, total: 3)

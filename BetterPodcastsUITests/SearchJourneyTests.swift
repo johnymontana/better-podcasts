@@ -195,14 +195,14 @@ final class ManualFilterTests: XCTestCase {
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         if strict {
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             toggleOfflineMode(app, on: true)
         }
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = strict ? "normal" : "offline"
         app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
         app.launch()
-
+        showDiscover(app)
         tap(local, in: app)
         XCTAssertTrue(hit.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons[ferry].exists)
@@ -233,7 +233,7 @@ final class ManualFilterTests: XCTestCase {
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch, in: app)
         tap(app.buttons["evidence.50876509"], in: app)
         XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
@@ -261,7 +261,7 @@ final class ManualFilterTests: XCTestCase {
             tap(app.buttons["Filters"], in: app)
             XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
             app.buttons["Done"].tap()
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             checkOfflineMode(app, on: true)
         }
         app.buttons["Discover"].firstMatch.tap()
@@ -340,13 +340,14 @@ final class SimilarityJourneyTests: XCTestCase {
         tap(app.buttons["show.173001861"], in: app)
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
         app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
         app.launch()
+        showDiscover(app)
         tap(app.buttons[ferry], in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
         return app
@@ -391,7 +392,7 @@ final class SimilarityJourneyTests: XCTestCase {
         let pause = app.buttons["Pause Crossing the bay"].firstMatch
         XCTAssertTrue(pause.waitForExistence(timeout: 8))
         pause.tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()

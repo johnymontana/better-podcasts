@@ -19,7 +19,7 @@ final class LaunchBaselineUITests: XCTestCase {
         }
 
         discover("fresh_discover", launch: app.launch)
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         for _ in 0..<3 {
             app.terminate()
             discover("cold_discover", launch: app.launch)

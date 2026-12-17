@@ -132,7 +132,7 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.title).font(.beach(.title)).foregroundStyle(Color.ink)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: DetailRoute(show)) {
+                NavigationLink(value: DetailRoute(ShowSession(show))) {
                     HStack(spacing: 5) {
                         Text(show.title).font(.reading())
                         Image(systemName: "chevron.right").font(.caption2.bold())

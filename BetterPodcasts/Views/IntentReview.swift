@@ -3,8 +3,8 @@ import SwiftUI
 struct IntentReview: View {
     @Environment(AppModel.self) private var app
     let controls: SearchRepository.Query
+    @Binding var draft: SearchIntent?
     let apply: (SearchRepository.Query) -> Void
-    @State private var draft: SearchIntent?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -35,7 +35,7 @@ private struct ReviewControls: View {
     @Binding var intent: SearchIntent
     let request: String
     let apply: (SearchRepository.Query) -> Void
-    @State private var preview = false
+    @Environment(ListeningNavigation.self) private var navigation
 
     var body: some View {
         let mix = intent.minutes != nil
@@ -79,17 +79,16 @@ private struct ReviewControls: View {
         }
         Button {
             app.answers.cancel()
-            if mix { preview = true } else { apply(intent.query) }
+            if let minutes = intent.minutes {
+                navigation.mix = .init(minutes: minutes, query: intent.query)
+            } else {
+                apply(intent.query)
+            }
         } label: {
             Label(mix ? "Preview mix" : "Apply filters", systemImage: mix ? "music.note.list" : "magnifyingglass")
                 .frame(maxWidth: .infinity)
         }
         .disabled(!intent.canApply)
-        .sheet(isPresented: $preview) {
-            if intent.canApply, let minutes = intent.minutes {
-                MixView(minutes: minutes, query: intent.query)
-            }
-        }
         .primaryAction().controlSize(.large)
     }
 

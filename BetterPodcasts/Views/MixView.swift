@@ -76,7 +76,7 @@ struct MixView: View {
             }
             .navigationTitle("Build a mix").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showingOffline) {
-                DownloadsView(isTabRoot: false).catalogDestinations(app).errorAlert(app)
+                DownloadsView().catalogDestinations(app).errorAlert(app)
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .playlistNameAlert(isPresented: $saving) { confirm(.playlist($0)) }

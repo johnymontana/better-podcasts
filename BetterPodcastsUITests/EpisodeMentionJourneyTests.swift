@@ -52,7 +52,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        tap(app.buttons["Offline"].firstMatch, in: app)
+        openOffline(app)
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         library("Up Next")
@@ -90,6 +90,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         tap(app.buttons["Episodes mentioned on HN"], in: app)
         XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 8))
         tap(night, in: app)
@@ -138,6 +139,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         XCTAssertTrue(trip.waitForExistence(timeout: 8))
         XCTAssertTrue(trip.label.contains("First trip of the day"))
         tap(app.buttons["show.atlas"], in: app)
@@ -219,7 +221,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         tap(collection, in: app)
         tap(lights, in: app)
         XCTAssertTrue(app.staticTexts["Lights at the harbor"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: false)
         app.buttons["Discover"].firstMatch.tap()
         tap(app.buttons["Atlas"], in: app)
@@ -237,6 +239,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         tap(collection, in: app)
         XCTAssertTrue(app.staticTexts["Couldn’t prepare the local discussion."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].exists)
