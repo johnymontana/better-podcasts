@@ -289,7 +289,8 @@ final class SimilarityJourneyTests: XCTestCase {
         let app = openDiscover(feed: "transcripts")
         openSignalEpisode(app)
         saveSignalAndRelaunchOffline(app, largeText: UIDevice.current.userInterfaceIdiom == .pad)
-        tap(app.buttons[ferry], in: app)
+        showDiscover(app)
+        tap(app.buttons[ferry], in: app.scrollViews["discover.scroll"])
         tap(app.buttons["More like this"], in: app)
         let field = app.textFields["Filter similar episodes"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -322,7 +323,7 @@ final class SimilarityJourneyTests: XCTestCase {
         tap(hit, in: app)
         let high = app.buttons["transcript.play.1"]
         XCTAssertTrue(high.waitForExistence(timeout: 6))
-        XCTAssertTrue(high.label.contains("Play from 0:13"))
+        XCTAssertTrue(high.label.contains("Play from 13 seconds"))
         XCTAssertTrue(high.label.contains("High harbor tone"))
         XCTAssertTrue(high.isSelected)
         XCTAssertFalse(app.buttons["Open player"].exists)

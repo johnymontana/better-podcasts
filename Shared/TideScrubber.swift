@@ -1,5 +1,9 @@
 import SwiftUI
 
+func spokenTime(_ seconds: Int) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+}
+
 struct TideBackdrop: View {
     var body: some View {
         Canvas { context, size in

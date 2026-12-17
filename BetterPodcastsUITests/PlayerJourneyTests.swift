@@ -5,12 +5,12 @@ final class PlayerJourneyTests: XCTestCase {
     func testScrubEditAndRestoreWithLargeText() {
         let app = localQueue()
         app.terminate()
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+                               "-appearance", "dark"]
         app.launch()
-        let library = app.buttons["Library"].firstMatch
         let upNext = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 10))
-        library.tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        selectTab("Library", in: app)
         tap(upNext, in: app)
         tap(app.buttons["Play Local episode 1"], in: app)
         let mini = app.buttons["Open player"]
@@ -28,6 +28,9 @@ final class PlayerJourneyTests: XCTestCase {
         let time = elapsed.label
         XCTAssertTrue(["0:19", "0:20", "0:21"].contains(time), time)
         XCTAssertTrue(app.staticTexts["Remaining time"].label.hasPrefix("−"))
+        // The final AAC frame can fall just short of 30 seconds.
+        let spoken = position.value as? String
+        XCTAssertTrue([29, 30].contains { spoken == "\(time.suffix(2)) seconds of \($0) seconds" })
         capture("Scrubbed player · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         let middle = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)))
@@ -36,8 +39,9 @@ final class PlayerJourneyTests: XCTestCase {
         app.buttons["1.5×"].tap()
         tap(app.buttons["Sleep timer"], in: app)
         app.buttons["5 minutes"].tap()
-        if !app.buttons["Up Next"].isHittable { app.buttons["Player play or pause"].swipeUp() }
-        tap(app.buttons["Up Next"], in: app)
+        let queue = app.buttons["player.queue"]
+        if !queue.isHittable { app.buttons["Player play or pause"].swipeUp() }
+        tap(queue, in: app)
         XCTAssertTrue(app.navigationBars["Up Next"].waitForExistence(timeout: 5))
         let current = app.descendants(matching: .any)["Current episode"]
         XCTAssertTrue(current.label.contains("Local episode 1"))
@@ -49,10 +53,10 @@ final class PlayerJourneyTests: XCTestCase {
         app.buttons["Clear Queue"].tap()
         app.alerts.firstMatch.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["2 queued"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Up Next"].buttons["BackButton"].tap()
         XCTAssertEqual(elapsed.label, time)
         app.buttons["Close player"].tap()
-        app.buttons["Discover"].firstMatch.tap()
+        selectTab("Discover", in: app)
         XCTAssertEqual(mini.value as? String, time)
         app.terminate()
         app.launch()
@@ -64,9 +68,16 @@ final class PlayerJourneyTests: XCTestCase {
         XCTAssertFalse(position.exists)
         XCTAssertEqual(app.buttons["Player play or pause"].label, "Play")
         XCTAssertEqual(app.buttons["Playback speed"].value as? String, "1.5 times")
+        XCTAssertEqual(app.buttons["Sleep timer"].value as? String, "Off")
         capture("Restored paused")
+        let toggle = app.buttons["Player play or pause"]
+        tap(toggle, in: app)
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
         app.buttons["Close player"].tap()
-        library.tap()
+        selectTab("Library", in: app)
         tap(upNext, in: app)
         app.buttons["Edit"].tap()
         let moved = app.buttons["Move Local episode 3 up"]
@@ -126,9 +137,12 @@ final class PlayerJourneyTests: XCTestCase {
 final class QueueRecoveryTests: XCTestCase {
     func testQueuedListingRetriesWithoutChangingPlayback() throws {
         let app = queueLocalEpisodes(3, download: "partial")
-        app.buttons["Download episode"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
-        app.buttons["Play Local episode 1"].tap()
+        let show = app.scrollViews["show.scroll"]
+        let play = show.buttons["Play Local episode 1"]
+        if !play.isHittable { show.swipeDown() }
+        show.buttons["Download episode"].firstMatch.tap()
+        XCTAssertTrue(show.buttons["Remove download"].waitForExistence(timeout: 8))
+        play.tap()
         let mini = waitForMiniPlayer(app)
         let tick = expectation(for: NSPredicate(format: "value != '0:00'"), evaluatedWith: mini)
         wait(for: [tick], timeout: 8)
@@ -155,23 +169,23 @@ final class QueueRecoveryTests: XCTestCase {
         XCTAssertEqual(mini.value as? String, time)
         XCTAssertEqual(toggle.label, "Play")
         capture("Verified download awaiting Play")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Episode"].buttons["BackButton"].tap()
         XCTAssertEqual(app.textFields["Shows, episodes, comments"].value as? String, "Acquired")
         XCTAssertTrue(hit.label.contains("Audio on this device"))
 
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)
         let second = app.buttons["Play Local episode 2"]
         let third = app.buttons["Play Local episode 3"]
         XCTAssertTrue(third.waitForExistence(timeout: 5))
         XCTAssertLessThan(second.frame.minY, third.frame.minY)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Up Next"].buttons["BackButton"].tap()
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch, in: app)
         XCTAssertTrue(app.buttons["Play Local episode 1"].waitForExistence(timeout: 5))
         XCTAssertFalse(second.exists)
-        app.buttons["Search"].firstMatch.tap()
-        tap(hit, in: app)
-        tap(second, in: app)
+        selectTab("Search", in: app)
+        tap(hit, in: app.scrollViews["search.scroll"])
+        tap(app.scrollViews["episode.scroll"].buttons["Play Local episode 2"], in: app)
         XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 8))
         XCTAssertTrue(mini.label.contains("Local episode 2"))
         toggle.tap()

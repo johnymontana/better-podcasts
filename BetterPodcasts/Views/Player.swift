@@ -41,6 +41,7 @@ struct MiniPlayer: View {
             }
             .accessibilityLabel("Now playing, \(episode.title), \(show.title)")
             .accessibilityValue(player.isBuffering ? "Buffering" : player.position.clock)
+            .accessibilityHint("Opens Now Playing")
             .accessibilityIdentifier("Open player")
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
@@ -88,11 +89,6 @@ struct PlayerView: View {
                                 PlayerTimeline(player: player).id(player.seekSession).padding(.top, 16)
                                 transport.padding(.vertical, 18)
                                 footer(episode)
-                                NavigationLink(value: TranscriptRoute(episode: episode)) {
-                                    Label("Transcript", systemImage: "text.alignleft")
-                                        .font(.beach(.subheadline)).frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(Color.seaGlass, in: Capsule())
-                                }.padding(.top, 8)
                                 if let until = player.sleepUntil {
                                     Label {
                                         Text("Pauses at \(until, style: .time)")
@@ -101,7 +97,8 @@ struct PlayerView: View {
                                 }
                                 if !episode.summary.isEmpty {
                                     Divider().padding(.vertical, 24)
-                                    Text(episode.summary).lineSpacing(4).textSelection(.enabled)
+                                    Text(episode.summary).font(.reading()).foregroundStyle(Color.ink)
+                                        .lineSpacing(5).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -131,6 +128,7 @@ struct PlayerView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.title).font(.beach(.title)).foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 NavigationLink(value: DetailRoute(ShowSession(show))) {
                     HStack(spacing: 5) {
@@ -169,6 +167,7 @@ struct PlayerView: View {
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
                     .font(.system(size: 27, weight: .bold)).foregroundStyle(Color.actionInk)
+                    .offset(x: !player.isPlaying && player.startingID == nil ? 2 : 0)
                     .frame(width: 72, height: 72).background(Color.action, in: Circle())
             }.accessibilityLabel(player.controlLabel)
             .accessibilityIdentifier("Player play or pause")
@@ -209,24 +208,29 @@ struct PlayerView: View {
         .disabled(player.startingID != nil)
     }
 
-    private func footer(_ episode: Episode) -> some View {
+    @ViewBuilder private func footer(_ episode: Episode) -> some View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
+        layout {
+            NavigationLink(value: TranscriptRoute(episode: episode)) {
+                Label("Transcript", systemImage: "text.alignleft")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Color.seaGlass, in: Capsule())
+            }
             NavigationLink(value: Route.queue) {
                 Label("Up Next", systemImage: "list.bullet")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
-            }
-            HStack(spacing: 12) {
-                DownloadButton(episode: episode)
-                Button { app.playNext() } label: {
-                    Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(app.library.queue.episodeIDs.isEmpty || player.startingID != nil)
-                .accessibilityLabel("Next episode")
-                AudioRoutePicker().frame(width: 46, height: 46).accessibilityLabel("Audio output")
-            }
+            }.accessibilityIdentifier("player.queue")
+            AudioRoutePicker().frame(width: 46, height: 46).accessibilityLabel("Audio output")
         }.font(.beach(.subheadline))
+        HStack(spacing: 20) {
+            DownloadButton(episode: episode)
+            Button { app.playNext() } label: {
+                Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+            }
+            .disabled(app.library.queue.episodeIDs.isEmpty || player.startingID != nil)
+            .accessibilityLabel("Next episode")
+        }.padding(.top, 8)
     }
 }
 
@@ -249,17 +253,19 @@ private struct PlayerTimeline: View {
             if let session = player.seekSession {
                 TideScrubber(fraction: min(1, time / duration), duration: duration,
                              scrub: $scrub, playing: player.isPlaying && !player.isBuffering,
-                             value: "\(time.clock) of \(duration.clock)") { fraction in
+                             value: "\(spokenTime(time.clockSeconds)) of \(spokenTime(duration.clockSeconds))") { fraction in
                     player.seek(to: fraction * duration, session: session)
                 }
             } else if !player.isBuffering {
                 Text(player.isPlaying ? "Seeking unavailable" : "Press Play to load audio")
             }
-            HStack {
-                Text(time.clock).accessibilityIdentifier("Elapsed time")
-                Spacer()
-                Text(duration > 0 ? "−" + (duration - time).clock : "Duration unknown")
-                    .accessibilityIdentifier("Remaining time")
+            let elapsed = Text(time.clock).accessibilityIdentifier("Elapsed time")
+            let remaining = Text(duration > 0 ? "−" + (duration - time).clock : "Duration unknown")
+                .accessibilityIdentifier("Remaining time")
+            ViewThatFits(in: .horizontal) {
+                HStack { elapsed; Spacer(); remaining }
+                VStack(alignment: .leading) { elapsed; remaining }
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }.font(.code())
         }.font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
     }

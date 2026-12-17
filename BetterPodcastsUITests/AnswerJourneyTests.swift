@@ -167,7 +167,7 @@ final class CitationJourneyTests: XCTestCase {
         tap(hit, in: app)
         let play = app.buttons["transcript.play.1"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertTrue(play.label.contains("Play from 0:13"))
+        XCTAssertTrue(play.label.contains("Play from 13 seconds"))
         XCTAssertFalse(app.buttons["Open player"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         openOffline(app)
