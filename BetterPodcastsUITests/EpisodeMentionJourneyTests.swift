@@ -143,16 +143,28 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertTrue(trip.waitForExistence(timeout: 8))
         XCTAssertTrue(trip.label.contains("First trip of the day"))
         tap(app.buttons["show.atlas"], in: app)
-        let field = app.textFields["Search episodes"]
-        tap(field, in: app)
+        let show = app.scrollViews["show.scroll"]
+        func tapInShow(_ control: XCUIElement) {
+            XCTAssertTrue(control.waitForExistence(timeout: 2))
+            for _ in 0..<3 where !control.isHittable {
+                let viewport = show.frame
+                let distance = control.frame.midY - viewport.midY
+                // Keep the short drag inside the show from dragContent's 80% starting point.
+                let limit = viewport.height * 0.15
+                dragContent(in: show, by: max(-limit, min(distance, limit)))
+            }
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 2))
+            control.tap()
+        }
+        let field = show.textFields["Search episodes"]
+        tapInShow(field)
         field.typeText("Night\n")
-        XCTAssertTrue(app.buttons[atlasNight].waitForExistence(timeout: 5))
-        app.swipeDown()
-        tap(app.buttons["Try again"], in: app)
-        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
+        XCTAssertTrue(show.buttons[atlasNight].waitForExistence(timeout: 5))
+        tapInShow(show.buttons["Try again"])
+        XCTAssertTrue(show.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
         XCTAssertEqual(field.value as? String, "Night")
-        XCTAssertFalse(app.buttons[atlasNight].exists)
-        XCTAssertFalse(app.buttons["Play Night crossing"].exists)
+        XCTAssertFalse(show.buttons[atlasNight].exists)
+        XCTAssertFalse(show.buttons["Play Night crossing"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(trip.waitForExistence(timeout: 5))
         XCTAssertTrue(trip.label.contains("Episode from 2025-01-02"))
