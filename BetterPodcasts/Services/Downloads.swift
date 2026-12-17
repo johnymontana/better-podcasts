@@ -252,8 +252,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         enqueue { [self] in
             // Retry local verification first, particularly after the device was locked.
             if let previous = manifest[episode.id], previous.state == .failed || previous.state == .ready {
-                if let stage = try await stagedFile(for: episode, item: previous) {
-                    try await verify([stage], for: episode, item: previous)
+                if let file = try await ownedFile(for: episode, item: previous) {
+                    try await verify([file], for: episode, item: previous)
                     if let failed = manifest[episode.id], failed.state == .failed, failed.taskID != nil {
                         if let retry = failed.retry { onError?(retry) }
                         return
@@ -342,11 +342,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     private func applyPins(_ item: DownloadManifest, to episode: Episode) async throws {
         guard item.pins.isEmpty else { return try await commit(item, for: episode) }
-        if let stage = try await stagedFile(for: episode, item: item) { try await files.remove(stage) }
-        if let audio = item.audio { try await files.remove(files.final(episode, ext: audio.ext)) }
-        active.removeValue(forKey: episode.id)?.cancel()
+        // Revoking ownership must succeed even when cleanup has to wait.
         try await commit(DownloadManifest(state: .missing, pins: [], retry: "Tap Download to save this episode again."),
                          for: episode)
+        active.removeValue(forKey: episode.id)?.cancel()
+        do {
+            if let file = try await ownedFile(for: episode, item: item) { try await files.remove(file) }
+            if let audio = item.audio { try await files.remove(files.final(episode, ext: audio.ext)) }
+        } catch {
+            onError?("Couldn’t remove the audio file. Unlock the device and check storage.")
+        }
     }
 
     private enum Verification { case ready, blocked, rejected }
@@ -368,6 +373,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         case POSIXError.EACCES, POSIXError.EPERM, CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission:
             retryable = true
             item.retry = "Can’t access this file. Unlock the device and try again."
+        case is POSIXError, is CocoaError:
+            retryable = file != nil
+            item.retry = "Couldn’t access this file. Unlock the device and check storage, then try again."
         #if DEBUG
         case let blocked as FixtureServices.Service:
             item.retry = blocked.localizedDescription
@@ -422,9 +430,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         return .rejected
     }
 
-    private func stagedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
+    private func ownedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
         guard let taskID = item.taskID else { return nil }
-        return try await files.stagedFile(for: episode, taskID: taskID)
+        return try await files.ownedFile(for: episode, taskID: taskID)
     }
 
     private func claimTransfers(_ tasks: [any DownloadTask]) {
@@ -462,7 +470,9 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                                error: error, alert: false)
             }
             onError?("Can’t access downloads. Check storage and unlock the device, then try again.")
-            inventory = .init()
+            // A failed scan cannot disprove a queued success. Keep callbacks
+            // and task IDs for the next successful reconciliation.
+            return
         }
         if inventory.hasErrors { onError?("Couldn’t read download metadata. Unlock the device and try again.") }
         try await replayCompletions(inventory)
@@ -599,16 +609,25 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         switch event.result {
         case .success:
             let inventory = try await files.inventory(committed: [:], for: episode.id)
-            try await recover(episode.id, from: inventory)
+            if try await recover(episode.id, from: inventory) { return }
+            if let file = inventory.blockedStage(episode.id, taskID: event.taskID)
+                ?? inventory.blockedFinal(episode.id, audio: item?.audio) {
+                active[episode.id] = nil
+                try await fail(episode, item: item, error: CocoaError(.fileReadNoPermission), file: file)
+            }
         case .failure(let error):
+            var unresolved: URL?
             if item != nil {
                 let available: AudioFiles.Inventory
                 if let inventory { available = inventory }
                 else { available = try await files.inventory(committed: [:], for: episode.id) }
-                if available.hasTransfer(episode.id, taskID: event.taskID) { return }
+                if available.ownedFile(episode.id, taskID: event.taskID) != nil { return }
+                unresolved = available.blockedStage(episode.id, taskID: event.taskID)
+                    ?? available.blockedFinal(episode.id, audio: item?.audio)
+                if unresolved != nil, (error as? URLError)?.code == .cancelled { return }
             }
             active[episode.id] = nil
-            do { try await fail(episode, item: item, error: error) }
+            do { try await fail(episode, item: item, error: error, file: unresolved) }
             catch { deferredCompletions.append(event); throw error }
         }
     }

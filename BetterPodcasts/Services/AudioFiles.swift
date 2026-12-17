@@ -143,9 +143,8 @@ actor AudioFiles {
             return taskID.map { blocked >= $0 } ?? true
         }
 
-        func hasTransfer(_ id: String, taskID: Int) -> Bool {
-            stage(id, taskID: taskID) != nil || blockedStage(id, taskID: taskID) != nil ||
-                unreadable[id] != nil || transfers[id]?.contains { $0.transfer.taskID == taskID } == true
+        func ownedFile(_ id: String, taskID: Int) -> URL? {
+            transfers[id]?.first { $0.transfer.taskID == taskID }?.url ?? stage(id, taskID: taskID)
         }
     }
 
@@ -175,13 +174,14 @@ actor AudioFiles {
         return result
     }
 
-    func stagedFile(for episode: Episode, taskID: Int) throws -> URL? {
-        let name = Transfer.stageName(episode.id, taskID)
-        guard let url = try contents().first(where: { $0.deletingPathExtension().lastPathComponent == name })
-        else { return nil }
-        // An absent attribute is valid for a legacy stage. A conflict is not.
-        _ = try Transfer.read(from: url)
-        return url
+    func ownedFile(for episode: Episode, taskID: Int) throws -> URL? {
+        let snapshot = try inventory(committed: [:], for: episode.id)
+        if let url = snapshot.ownedFile(episode.id, taskID: taskID) { return url }
+        if snapshot.blockedStage(episode.id, taskID: taskID) != nil ||
+            snapshot.blockedFinal(episode.id, audio: nil) != nil {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return nil
     }
 
     func discard(_ candidate: Candidate) throws {
