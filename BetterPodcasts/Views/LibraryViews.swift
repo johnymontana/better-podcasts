@@ -372,22 +372,12 @@ struct PlaylistView: View {
     @Environment(LibraryPresentation.self) private var presentation
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    let id: String
-    @State private var editor: PlaylistEditor
+    @Bindable var editor: PlaylistEditor
 
-    init(id: String, editor: PlaylistEditor? = nil) {
-        self.id = id
-        _editor = State(initialValue: editor ?? PlaylistEditor(id))
-    }
-
-    private var isQueue: Bool { id == app.library.queue.id }
-    private var list: Playlist? {
-        app.library.playlist(id)
-    }
+    private var isQueue: Bool { editor.id == app.library.queue.id }
 
     var body: some View {
-        @Bindable var editor = editor
-        if let list {
+        if let list = app.library.playlist(editor.id) {
             let episodes = app.library.episodes(in: list)
             List {
                 if isQueue, let current = app.player.episode, current.id == app.library.currentID {
@@ -447,14 +437,14 @@ struct PlaylistView: View {
                     .onDelete { offsets in
                         var ids = list.episodeIDs
                         ids.remove(atOffsets: offsets)
-                        app.replaceEpisodes(in: id, with: ids)
+                        app.replaceEpisodes(in: list.id, with: ids)
                         if ids.isEmpty { editor.mode = .inactive }
                     }
                     .onMove { move(list, from: $0, to: $1) }
                     .listRowBackground(Color.clear)
                 }
                 if !editor.mode.isEditing {
-                    TripButton(pin: .playlist(id)).listRowBackground(Color.clear)
+                    TripButton(pin: .playlist(list.id)).listRowBackground(Color.clear)
                 }
                 if !isQueue {
                     Button { presentation.adding = list } label: {
@@ -489,16 +479,16 @@ struct PlaylistView: View {
             title: queue ? "Clear this queue?" : "Delete “\(list.name)”?",
             message: "Manual downloads and shared files stay. Other files pinned only here are removed. Your history, follows and saved episodes are unchanged.",
             action: queue ? "Clear Queue" : "Delete Playlist"
-        ) { [app, editor, id] in
-            guard app.library.playlist(id) == list else {
+        ) { [app, editor] in
+            guard app.library.playlist(list.id) == list else {
                 app.error = "The list changed. Review it before removing episodes."
                 return
             }
             if queue {
-                app.replaceEpisodes(in: id, with: [])
+                app.replaceEpisodes(in: list.id, with: [])
                 editor.mode = .inactive
             } else {
-                app.deletePlaylist(id)
+                app.deletePlaylist(list.id)
             }
         }
     }
@@ -506,7 +496,7 @@ struct PlaylistView: View {
     private func move(_ list: Playlist, from offsets: IndexSet, to destination: Int) {
         var ids = list.episodeIDs
         ids.move(fromOffsets: offsets, toOffset: destination)
-        app.replaceEpisodes(in: id, with: ids)
+        app.replaceEpisodes(in: list.id, with: ids)
     }
 }
 

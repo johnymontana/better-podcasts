@@ -210,7 +210,7 @@ extension View {
             case .history: CollectionView(saved: false)
             case .guests: GuestsView()
             case .playlists: PlaylistsView()
-            case .playlist(let entry): PlaylistView(id: entry.item.id, editor: entry.item).environment(\.cachedArtworkOnly, true)
+            case .playlist(let entry): PlaylistView(editor: entry.item).environment(\.cachedArtworkOnly, true)
             }
         }
         .navigationDestination(for: OfflineEpisode.self) { route in
