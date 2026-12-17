@@ -142,9 +142,9 @@ final class AppModel {
             #if DEBUG
             try await services.prepareTestLibrary()
             #endif
+            async let catalogData = services.catalogData()
             let database = try await LibraryStore.open(at: services.databaseURL, embeddings: embeddings != nil)
-            let data = try await services.catalogData()
-            let (podcasts, loaded) = try await database.load(catalog: data)
+            let (podcasts, loaded) = try await database.load(catalog: catalogData)
             let text = TranscriptRepository(store: database, services: services)
             do { try await text.reconcile() }
             catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
@@ -879,11 +879,9 @@ private extension Array where Element == Podcast {
         let picks = ["Acquired", "Hard Fork", "Radiolab", "Darknet Diaries", "The Rest Is History",
                      "Search Engine", "Planet Money", "The Vergecast", "Philosophize This!",
                      "Dwarkesh Podcast", "Strong Songs", "Fall of Civilizations", "Hacked", "Odd Lots", "Cheeky Pint"]
-        return sorted { a, b in
-            let first = picks.firstIndex(of: a.title) ?? picks.count
-            let second = picks.firstIndex(of: b.title) ?? picks.count
-            if first == second { return a.commentID < b.commentID }
-            return first < second
-        }
+        let priorities = Dictionary(uniqueKeysWithValues: zip(picks, picks.indices))
+        return map { (show: $0, rank: priorities[$0.title] ?? picks.count) }
+            .sorted { ($0.rank, $0.show.commentID) < ($1.rank, $1.show.commentID) }
+            .map(\.show)
     }
 }
