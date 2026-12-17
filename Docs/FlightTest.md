@@ -16,11 +16,12 @@ For a focused repeat, use a new result path and an installed simulator.
 
 ```sh
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -parallel-testing-enabled NO -resultBundlePath "$out/flight.xcresult" \
-  -only-testing:BetterPodcastsUITests/FlightTests \
-  -only-testing:BetterPodcastsTests/FixtureIsolationTests/testFlightGuardRejectsFixtureRequest test
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -resultBundlePath "$out/flight.xcresult" \
+  -only-testing:RelatedPodcastsUITests/FlightTests/testPreparedPlaylistAcrossStrictRelaunches \
+  -only-testing:RelatedPodcastsTests/FixtureIsolationTests/testFlightGuardRejectsFixtureRequest test
 xcrun xcresulttool get test-results tests --path "$out/flight.xcresult" |
   jq -r '.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier,.result] | @tsv'
 ```
@@ -33,8 +34,8 @@ three 30-second silent clips and disabled model readiness.
 
 1. On fixture Wi-Fi create Flight with Acquired clips 1, 2 and 3. Download 1
    manually. Prepare the list and interrupt transfer 2. Check two ready files
-   and one minute before and after termination. Retry and check three files
-   and two minutes rounded up at 1×.
+   and one minute before and after termination. Retry and check three files,
+   **Available offline** and 1 minute, 30 seconds at 1×.
 2. Enable Offline mode, terminate and cold launch on the same library.
    Keep fixture responses available. Check Settings, search Acquired and
    inspect the positive mention. In Library → Flight, confirm both pins on
@@ -43,9 +44,10 @@ three 30-second silent clips and disabled model readiness.
 3. In Now Playing → Up Next, move 3 ahead of 2. In Library → Up Next,
    release 3's last pin. Try 3, stay offline and verify the order and elapsed
    time. Relaunch with disconnected feed responses.
-   Check 1's position, two ready files, one minute and missing 3. Skip the
-   failed item explicitly, play 2 to completion and relaunch. Only confirmed
-   playback should enter History.
+   Check 1's position, two ready files, about 40 seconds left and missing 3.
+   **Available offline** must disappear. Skip 3 explicitly, play 2 to completion
+   and relaunch. Expect only the remainder of 1 in the estimate and only
+   confirmed playback in History.
 
 From the first strict launch, `BP_TEST_FORBID_REQUESTS=1` makes
 [fixture dispatch](../BetterPodcasts/Services/FixtureServices.swift) fatal for
@@ -58,7 +60,96 @@ language assets. Removing the guard makes the controls fail. The
 [policy tests](../BetterPodcastsTests/OfflinePolicyTests.swift) additionally
 count starts and held task resumes through policy transitions.
 
+### Installed upgrade
+
+For L1 and L2, run from the repository root with both `6b3248d` and the
+candidate commit available. Use a local checkout, Xcode, `jq` and the
+iPhone 17 simulator runtime for iOS 26.5.
+
+```sh
+out=$(mktemp -d)
+bash scripts/ci/upgrade.sh "$out"
+```
+
+The [script](../scripts/ci/upgrade.sh) creates and deletes its own simulator.
+It builds Git archives of `6b3248d` and HEAD, adding the [probe](../scripts/ci/InstalledUpgradeTests.swift)
+only to the disposable hosted test targets. Xcode installs each Debug product
+with the same `com.johnymontana.BetterPodcasts` identity. The XCTest host has
+a temporary UUID library. A separate AppModel uses the actual app defaults,
+`Application Support/BetterPodcasts.rl` and `Application Support/Downloads`.
+The probe substitutes local fixture services and mutes the player.
+
+Only the old build prepares the library. It names the playlist with a fresh
+UUID, removes the current clip’s manual pin and checkpoints offline. Require
+one passing seed test and two passing offline tests in separate processes.
+The new build must find the existing file before opening it, with no setup
+flag, uninstall, reset or copy back. Check the unique playlist, ordered IDs,
+download inodes and sizes, playback clock and preferences. Retain only
+redacted outcomes. The script leaves its source copies, results and build
+files under the supplied temporary directory.
+
+For a separate check of legacy migration, current libraries and recovery,
+run the following on a disposable simulator. Expect seven passes.
+
+```sh
+out=$(mktemp -d)
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -resultBundlePath "$out/reopen.xcresult" \
+  -only-testing:RelatedPodcastsUITests/LibraryReopenTests \
+  -only-testing:RelatedPodcastsUITests/PostcardShellTests/testAppearancePersistence \
+  -only-testing:RelatedPodcastsUITests/PostcardShellTests/testLibraryOpenRetryAndSafeSupportCodes \
+  -only-testing:RelatedPodcastsTests/LibraryStoreTests/testStartupFailureRedactionAndRetryPreserveLibrary \
+  -only-testing:RelatedPodcastsUITests/TripJourneyTests/testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch \
+  -only-testing:RelatedPodcastsUITests/CachedBrowseTests/testEarlyTapKeepsAcquiredOpenThroughPreparation test
+```
+
 ### Simulator evidence
+
+**Rename rehearsal · December 16–17, 2026.** Debug 1.0 (1) ·
+`6b3248d` → `1adf50a` · local Xcode 27.3 (27C47) · iPhone 17 Simulator,
+iOS 26.5 (23F77). The [Home launch comparison](Baselines.md#home-launch-comparison)
+uses separate runs.
+
+- **Installed upgrade · 3/3.** Both offline opens kept one follow, saved
+  episode 2, the unique playlist (4 → 5 → 6 → 1), Up Next (3 → 2) and episode
+  1 paused at 0:09. All four trip files were ready. Only the playlist pinned
+  episode 1. On the second open, local playback advanced past 9.5 seconds.
+  The store path and all six download inodes and sizes survived. Both builds
+  used the same `.downloads` session and `.notes` task identifiers and read
+  the synthetic `.transfer.v1` file attribute.
+- **Appearance and coexistence.** The upgraded app had no stored override
+  (System). The probe wrote Dark to standard defaults and waited for the
+  change to reach disk before reopening. Both products installed together.
+  In a separate check, the design app’s Settings showed System while the
+  production app launched directly into dark Home with six downloads.
+- **Flight and control · 2/2.** The control recorded exactly one denial of
+  a valid fixture transfer. The journey passed with no forbidden dispatches
+  after updating its old rounded-minute check to use the spoken duration
+  and targeting the player’s Up Next button. The strict return showed Flight
+  at 3 of 3 ready and 1:30 after releasing clip 1’s manual pin. Releasing
+  clip 3’s last pin withdrew **Available offline**. The failed start preserved
+  the order and bookmark. After relaunch 40 seconds remained, then 10 seconds
+  after completing clip 2. History excluded clip 3.
+- **Reopen and retry · 7/7.** With a fresh test UUID per journey, the current
+  and legacy fixtures each passed three cold and warm pairs after the initial
+  launch. Both kept the follow, saved Second, Road and queue order, paused
+  First at 0:23, one download and Offline mode. The early tap opened Acquired
+  while preparation was held. Hosted and UI checks covered a failed open,
+  safe support codes and retry. The picker followed System and retained
+  explicit Light and Dark choices across launches.
+- **Queue after strict relaunch.** The Offline capture showed two downloads
+  with 0:57 remaining at 1×, Local episode 1 paused and the single remaining
+  Up Next item ready (0:30). Resume advanced the clock. Only Local episode 2
+  remained queued.
+
+Keep the [physical run sheet](#physical-run-sheet) open for signed installation
+and background transfer continuity, traffic traces, audible playback, lock
+screen controls, interruptions, accessibility and the oldest supported phone.
+The simulator tests use synthetic recordings and intercept requests.
+
+#### Earlier flight evidence
 
 December 14, 2026 · `cb15b21` · BetterPodcasts Debug 1.0 (1) · Xcode 27.2
 (27B52) · iOS Simulator 26.5 (23F77). The flight journey and forbidden
@@ -89,25 +180,25 @@ December 15, 2026 · BetterPodcasts Debug 1.0 (1) · `211fa16` · Relate 1.6.0 �
 Xcode 27.2 (27B52) · Simulator 26.5 (23F77). The iPhone 17 passed 42 hosted
 and four UI tests in a separate run from the [launch timing](Baselines.md#discover-launch-comparison).
 The iPad (A16) passed the UI check for [#50](https://github.com/johnymontana/better-podcasts/issues/50).
-No failures or skips. To repeat on the tablet, change the destination and
-keep only the last selector.
+No failures or skips. The following command uses the renamed targets.
+To repeat on the tablet, change the destination and keep only the last selector.
 
 ```sh
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
   -resultBundlePath "$out/recovery.xcresult" \
-  -only-testing:BetterPodcastsTests/LibraryStoreTests \
-  -only-testing:BetterPodcastsTests/EpisodeRepositoryTests \
-  -only-testing:BetterPodcastsTests/TextSearchTests \
-  -only-testing:BetterPodcastsTests/DownloadManifestTests/testFilenameAloneCannotRestoreReadiness \
-  -only-testing:BetterPodcastsTests/DownloadManifestTests/testMigrateManualDownloadAndRecheckMissingAudioAfterRestore \
-  -only-testing:BetterPodcastsTests/FixtureIsolationTests/testBaselineFeedsStayIsolated \
-  -only-testing:BetterPodcastsTests/TripPreparationTests \
-  -only-testing:BetterPodcastsUITests/LibraryReopenTests \
-  -only-testing:BetterPodcastsUITests/CachedBrowseTests/testEarlyTapKeepsAcquiredOpenThroughPreparation \
-  -only-testing:BetterPodcastsUITests/TripJourneyTests/testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch test
+  -only-testing:RelatedPodcastsTests/LibraryStoreTests \
+  -only-testing:RelatedPodcastsTests/EpisodeRepositoryTests \
+  -only-testing:RelatedPodcastsTests/TextSearchTests \
+  -only-testing:RelatedPodcastsTests/DownloadManifestTests/testFilenameAloneCannotRestoreReadiness \
+  -only-testing:RelatedPodcastsTests/DownloadManifestTests/testMigrateManualDownloadAndRecheckMissingAudioAfterRestore \
+  -only-testing:RelatedPodcastsTests/FixtureIsolationTests/testBaselineFeedsStayIsolated \
+  -only-testing:RelatedPodcastsTests/TripPreparationTests \
+  -only-testing:RelatedPodcastsUITests/LibraryReopenTests \
+  -only-testing:RelatedPodcastsUITests/CachedBrowseTests/testEarlyTapKeepsAcquiredOpenThroughPreparation \
+  -only-testing:RelatedPodcastsUITests/TripJourneyTests/testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch test
 ```
 
 - **#59 · D1, L1.** On a separate small fixture with preparation held, XCTest
@@ -240,7 +331,7 @@ reruns on the [device matrix](Baselines.md#hardware-run-sheet-for-18). Record
 the fields above for each condition. Use new disposable installs and repeat
 on connected strict Wi-Fi and after the disconnected reboot in steps 3–4 below.
 
-1. **#59 · Discover.** Run the [launch comparison](Baselines.md#hardware-run-sheet-for-18)
+1. **#59 · First show on Home.** Run the [launch comparison](Baselines.md#hardware-run-sheet-for-18)
    including the oldest iPhone. Tap Acquired as soon as the shelf responds.
    Expect that show throughout preparation and after a round trip to Search.
 2. **#60 · Interrupted launch.** Run the two reopening tests above with a fresh
@@ -263,7 +354,7 @@ on connected strict Wi-Fi and after the disconnected reboot in steps 3–4 below
 3. **#50 · Up Next.** Repeat the last UI selector on both device families.
    For the release candidate, use a new queue and two files with no existing
    pins. In Discover → Acquired use Play Last for A then B. Choose
-   Offline → Up Next → Make available offline → Prepare now. Check two files
+   Home → Offline → Up Next → Make available offline → Prepare now. Check two files
    and two of two ready. Turn on Offline mode. Start A, pause after the clock
    advances and prepare the remaining queue again. Require two files with B
    alone pending and ready before and after relaunch. Resume A locally past
@@ -324,7 +415,7 @@ Keep the [#42 review](Delivery.md#evidence-and-sign-off) independent.
 
 ### Postcard and performance
 
-Use the [Postcard project](../DesignSpike/BetterPodcastsDesign.xcodeproj)
+Use the [Postcard project](../DesignSpike/RelatedPodcastsDesign.xcodeproj)
 with `-preview offline` and the [design guide](../DesignSpike/README.md#postcard-design-system).
 On iPhone and iPad repeat at accessibility text sizes, in dark appearance,
 with VoiceOver and Reduce Motion. Record each result, including portrait,
@@ -332,20 +423,20 @@ landscape and narrow iPad layouts where available.
 
 | Production route | Check |
 | --- | --- |
-| [Discover](../DesignSpike/Previews/home.png) → show and Discover → Settings | First show is tappable. Listings differ from downloads. Both Settings and Offline speak the same switch state. |
+| [Home](../DesignSpike/Previews/first-run.png) → show and [Discover](../DesignSpike/Previews/discover.png) → Settings | First show is tappable. Listings differ from downloads. Both Settings and Offline speak the same switch state. |
 | [Library](../DesignSpike/Previews/library.png) → Playlists → Flight | Add and move controls remain reachable. The mini player retains the saved position. |
 | [Offline](../DesignSpike/Previews/offline.png) → Prepare for a trip | Counts, times, missing items and transfer actions wrap and read in order. |
 | [Search](../DesignSpike/Previews/search.png) → Acquired → [discussion](../DesignSpike/Previews/thread.png) | Trace the source and reply. Check On this device hides missing audio. Withheld text never implies endorsement. |
 | [Now Playing](../DesignSpike/Previews/player.png) → Up Next | Hear elapsed and remaining time, adjust position and reorder. Time advances with decorative motion reduced. |
 
-On the oldest test iPhone require usable Discover within **2,000 ms** of
+On the oldest test iPhone require a tappable show on Home within **2,000 ms** of
 cold launch and **200 ms p95** or better for warm keyword search. Attach the
 [#7 launch samples](Baselines.md#hardware-run-sheet-for-18) and
 [#12 keyword samples](DiscoveryChecks.md#hardware-checks-for-18), including
 first unlock, three cold/warm launch pairs, twenty cold/warm query pairs,
 sample variance, corpus sizes, thermal state, memory, energy and stalls.
 Report first visible search results separately from the repository timer.
-[Integrated simulator cold samples](Baselines.md#discover-launch-comparison)
+[Current simulator cold samples](Baselines.md#home-launch-comparison)
 still exceeded two seconds including XCTest overhead.
 [Simulator keyword timings](DiscoveryChecks.md#measured-keyword-search)
 cannot establish the oldest phone's p95.

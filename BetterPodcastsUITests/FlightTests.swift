@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class FlightTests: XCTestCase {
-    func testPreparedPlaylistAcrossStrictRelaunches() {
+    func testPreparedPlaylistAcrossStrictRelaunches() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -27,15 +27,16 @@ final class FlightTests: XCTestCase {
         app.buttons["Download episode"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 8))
 
-        func checkFlight(_ count: Int, minutes: Int) {
+        func checkFlight(_ count: Int, remaining: String) {
             waitForOfflineProgress(app, ready: count, total: 3)
-            XCTAssertTrue(app.staticTexts["\(minutes) min at 1×"].firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["\(remaining) remaining at 1 times speed"].exists)
+            XCTAssertEqual(app.staticTexts["trip.ready"].exists, count == 3)
         }
         openPreparedPlaylist(app, named: "Flight")
-        checkFlight(1, minutes: 1)
+        checkFlight(1, remaining: "30 seconds")
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
-        checkFlight(2, minutes: 1)
+        checkFlight(2, remaining: "1 minute")
         XCTAssertTrue(app.buttons["Local episode 2, Acquired"].exists)
         capture("Flight interrupted")
         app.terminate()
@@ -43,9 +44,9 @@ final class FlightTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
         openPreparedPlaylist(app, named: "Flight")
-        checkFlight(2, minutes: 1)
+        checkFlight(2, remaining: "1 minute")
         tap(app.buttons["Retry missing items"], in: app)
-        checkFlight(3, minutes: 2)
+        checkFlight(3, remaining: "1 minute, 30 seconds")
         app.swipeDown()
         toggleOfflineMode(app, on: true)
         app.terminate()
@@ -65,7 +66,7 @@ final class FlightTests: XCTestCase {
         app.buttons["Release Manual download"].tap()
         app.navigationBars.buttons.firstMatch.tap()
         openPreparedPlaylist(app, named: "Flight")
-        checkFlight(3, minutes: 2)
+        checkFlight(3, remaining: "1 minute, 30 seconds")
         capture("Cold launch with all three files")
         tap(app.buttons["Play"], in: app)
         let mini = app.buttons["Open player"]
@@ -79,7 +80,8 @@ final class FlightTests: XCTestCase {
         scrub(position, to: 0.68)
         let time = app.staticTexts["Elapsed time"].label
         XCTAssertTrue(["0:19", "0:20", "0:21"].contains(time), time)
-        tap(app.buttons["Up Next"], in: app)
+        let remaining = 30 - (try XCTUnwrap(Int(time.suffix(2))))
+        tap(app.buttons["player.queue"], in: app)
         app.buttons["Edit"].tap()
         app.buttons["Move Local episode 3 up"].tap()
         app.buttons["Done"].tap()
@@ -111,7 +113,7 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(mini.label.contains("Local episode 1"))
         XCTAssertEqual(mini.value as? String, time)
         openPreparedPlaylist(app, named: "Flight")
-        checkFlight(2, minutes: 1)
+        checkFlight(2, remaining: "\(remaining + 30) seconds")
         XCTAssertTrue(app.buttons["Local episode 3, Acquired"].exists)
         checkQueue()
         third.tap()
@@ -133,7 +135,7 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
         XCTAssertFalse(mini.exists)
         openPreparedPlaylist(app, named: "Flight")
-        checkFlight(2, minutes: 1)
+        checkFlight(2, remaining: "\(remaining) seconds")
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'History'")).firstMatch.tap()
