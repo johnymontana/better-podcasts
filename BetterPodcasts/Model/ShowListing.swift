@@ -17,6 +17,7 @@ final class ShowListing {
 
     struct Page {
         let lookup: Lookup
+        let verified: Set<String>?
         let episodes: [Episode]
         let next: EpisodeRepository.Cursor?
         let source: EpisodeRepository.Page.Source
@@ -44,7 +45,7 @@ final class ShowListing {
     func cancel() { phase = .idle }
 
     func load(_ input: Lookup, in app: AppModel) async {
-        await read(input, in: app, previous: nil)
+        await read(input, in: app, previous: nil, retaining: result(for: input)?.verified)
     }
 
     func append(_ current: Page, in app: AppModel) async {
@@ -52,25 +53,29 @@ final class ShowListing {
         await read(current.lookup, in: app, previous: current)
     }
 
-    private func read(_ input: Lookup, in app: AppModel, previous: Page?) async {
+    private func read(_ input: Lookup, in app: AppModel, previous: Page?,
+                      retaining verified: Set<String>? = nil) async {
         guard input.publication == app.listingVersion, !Task.isCancelled else { return }
         let request = Phase.reading(UUID())
         phase = request
         defer { if phase == request { phase = .idle } }
         do {
             let filter = try await app.showFilter(for: input)
-            guard phase == request else { return }
-            guard input.publication == app.listingVersion else { return }
+            guard phase == request, !Task.isCancelled, input.publication == app.listingVersion else { return }
+            // A remount or foreground check still verifies the files, but an
+            // unchanged local selection keeps every loaded page and its cursor.
+            if let verified, verified == filter.verified { return }
             let batch = try await app.readListings {
                 try await $0.page(showID: input.showID, filter: filter, after: previous?.next)
             }
             guard phase == request, !Task.isCancelled else { return }
-            page = Page(lookup: input, episodes: (previous?.episodes ?? []) + batch.episodes,
+            page = Page(lookup: input, verified: filter.verified,
+                        episodes: (previous?.episodes ?? []) + batch.episodes,
                         next: batch.next, source: batch.source, revision: batch.revision)
         } catch is CancellationError {
             return
         } catch is EpisodeRepository.ExpiredCursor {
-            if phase == request, previous != nil { await load(input, in: app) }
+            if phase == request, previous != nil { await read(input, in: app, previous: nil) }
         } catch {
             if phase == request, !Task.isCancelled { phase = .failed }
         }
