@@ -236,10 +236,6 @@ struct PlayerScreen: View {
     }
 }
 
-private func spokenTime(_ seconds: Int) -> String {
-    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
-}
-
 private func coastTime(_ seconds: Int) -> String {
     let s = max(0, seconds)
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)

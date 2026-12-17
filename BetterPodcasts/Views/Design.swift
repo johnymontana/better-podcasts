@@ -58,8 +58,10 @@ struct CircleIcon: View {
 }
 
 extension Double {
+    var clockSeconds: Int { isFinite ? Int(max(0, min(self, 31_536_000))) : 0 }
+
     var clock: String {
-        let value = isFinite ? Int(max(0, min(self, 31_536_000))) : 0
+        let value = clockSeconds
         let minutes = value / 60
         if minutes >= 60 { return String(format: "%d:%02d:%02d", minutes / 60, minutes % 60, value % 60) }
         return String(format: "%d:%02d", minutes, value % 60)

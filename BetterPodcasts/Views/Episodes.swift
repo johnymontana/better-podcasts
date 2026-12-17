@@ -266,7 +266,10 @@ struct EpisodeRow: View {
                             .lineLimit(typeSize.isAccessibilitySize || mention != nil ? nil : 3)
                         EpisodeFacts(episode: episode).font(.reading(.caption))
                         if let mention { MentionCertainty(source: mention) }
-                        HStack(spacing: 5) {
+                        let badges = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                            : AnyLayout(HStackLayout(spacing: 5))
+                        badges {
                             if record?.finished == true {
                                 Label("Played", systemImage: "checkmark.circle")
                             }
@@ -354,6 +357,7 @@ struct DownloadButton: View {
             if app.downloads.localURL(for: episode) != nil {
                 Button { confirm = true } label: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.verified)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Remove download")
             } else if let progress = pending {
@@ -367,10 +371,13 @@ struct DownloadButton: View {
                             .rotationEffect(.degrees(-90))
                         Image(systemName: "stop.fill").font(.caption2)
                     }.frame(width: 21, height: 21)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Cancel download").accessibilityValue(progress.formatted(.percent))
             } else {
-                Button { app.download(episode) } label: { Image(systemName: "arrow.down.circle") }
-                    .accessibilityLabel("Download episode")
+                Button { app.download(episode) } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Download episode")
             }
         }
         .confirmationDialog(pending == nil ? "Remove this download?" : "Cancel this download?",
@@ -384,7 +391,6 @@ struct DownloadButton: View {
             Text("Used by \(pins.map { app.pinName($0) }.sorted().joined(separator: ", ")). The last pin removes the file.")
         }
         .buttonStyle(.plain).foregroundStyle(Color.lagoon).font(.title3)
-        .frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -501,7 +507,7 @@ struct EpisodeView: View {
                 VStack(spacing: 4) {
                     EpisodeFacts(episode: episode)
                     if downloaded {
-                        Text("Downloaded").foregroundStyle(Color.lagoon)
+                        Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundStyle(Color.verified)
                     } else if let progress {
                         Text(app.policy.allowsNetwork ? "Downloading · \(progress.formatted(.percent))" : "Download paused")
                     } else {
@@ -537,7 +543,7 @@ struct EpisodeView: View {
                     }.foregroundStyle(Color.lagoon)
                 }
                 Text(episode.summary.isEmpty ? "No description available." : episode.summary)
-                    .lineSpacing(3).textSelection(.enabled)
+                    .font(.reading()).lineSpacing(5).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TranscriptSection(episode: episode)
                 if let show { DiscussionSource(show: show, episodeID: episode.id) }
@@ -552,6 +558,7 @@ struct EpisodeView: View {
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)
         }
+        .accessibilityIdentifier("episode.scroll")
         .toolbar { EpisodeMenu(episode: episode) }
     }
 }
