@@ -18,9 +18,6 @@ struct RelatedPodcastsDesignApp: App {
 private struct Shell: View {
     @Environment(Demo.self) private var demo
     @Environment(\.scenePhase) private var phase
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var columns = NavigationSplitViewVisibility.all
 
     private var foreground: Bool {
         !demo.showSettings && !demo.showPlayer && !demo.showMix && demo.missing == nil
@@ -28,26 +25,30 @@ private struct Shell: View {
 
     var body: some View {
         @Bindable var demo = demo
-        GeometryReader { proxy in
-            if sizeClass == .regular && proxy.size.width >= 760 {
-                split
-                    .onChange(of: proxy.size.width >= 1050 && !typeSize.isAccessibilitySize, initial: true) { _, wide in
-                        columns = wide ? .all : .doubleColumn
+        PostcardNavigation(
+            selection: $demo.destination,
+            openOffline: { demo.push(.offline) },
+            openQueue: { demo.push(.queue) }
+        ) {
+            TabView(selection: $demo.destination) {
+                ForEach(Destination.allCases) { tab in
+                    NavigationStack(path: $demo[path: tab]) {
+                        root(tab).toolbar(.hidden, for: .navigationBar).demoDestinations()
                     }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if demo.hasPlayer { InsetPlayer() }
-                    }
-            } else {
-                TabView(selection: $demo.destination) {
-                    ForEach(Destination.allCases) { tab in
-                        NavigationStack(path: $demo[path: tab]) {
-                            root(tab).toolbar(.hidden, for: .navigationBar).demoDestinations()
-                        }
-                        .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }.tag(tab)
-                    }
+                    .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }.tag(tab)
                 }
-                .modifier(PlayerAccessory())
             }
+            .modifier(PlayerAccessory())
+        } content: { tab in
+            root(tab).environment(\.detailOrigin, tab)
+        } detail: { tab in
+            NavigationStack(path: $demo[path: tab]) {
+                ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
+                    .background(Color.sand.ignoresSafeArea())
+                    .demoDestinations()
+            }
+        } inset: {
+            if demo.hasPlayer { InsetPlayer() }
         }
         .environment(\.showsArchie, foreground)
         .accessibilityHidden(!foreground)
@@ -70,45 +71,6 @@ private struct Shell: View {
                 demo.tick()
             }
         }
-    }
-
-    private var split: some View {
-        @Bindable var demo = demo
-        let tab = demo.destination
-        return NavigationSplitView(columnVisibility: $columns) {
-            List {
-                ForEach(Destination.allCases) { item in
-                    Button { demo.destination = item } label: {
-                        Label(item.rawValue, systemImage: item.symbol).frame(minHeight: 44)
-                    }
-                    .accessibilityAddTraits(tab == item ? .isSelected : [])
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: 16).fill(tab == item ? Color.foam : Color.clear)
-                    )
-                }
-                Section("Shortcuts") {
-                    Button("Offline", systemImage: "arrow.down.circle") { demo.push(.offline) }
-                        .frame(minHeight: 44)
-                    Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") { demo.push(.queue) }
-                        .frame(minHeight: 44)
-                }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 210, ideal: typeSize.isAccessibilitySize ? 360 : 235, max: 380)
-        } content: {
-            root(tab)
-                .id(tab)
-                .environment(\.detailOrigin, tab)
-                .navigationSplitViewColumnWidth(min: 330, ideal: 406, max: 520)
-        } detail: {
-            NavigationStack(path: $demo[path: tab]) {
-                ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
-                    .background(Color.sand.ignoresSafeArea())
-                    .demoDestinations()
-            }
-            .id(tab)
-        }
-        .navigationSplitViewStyle(.balanced)
     }
 
     private func root(_ tab: Destination) -> some View {

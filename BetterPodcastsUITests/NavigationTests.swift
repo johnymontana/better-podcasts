@@ -403,6 +403,20 @@ final class PostcardShellTests: XCTestCase {
         return app
     }
 
+    func testLargeTextNavigation() {
+        let app = startReturningListener(arguments: [
+            "-appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        _ = waitForMiniPlayer(app, timeout: 15)
+        capture("Home at maximum size · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let showSidebar = app.buttons["Show Sidebar"]
+            XCTAssertTrue(showSidebar.waitForExistence(timeout: 5))
+            showSidebar.tap()
+        }
+        XCTAssertTrue(app.buttons["Home"].firstMatch.isSelected)
+    }
+
     func testReturningHomeAndSharedOffline() {
         let app = startReturningListener()
         let mini = waitForMiniPlayer(app, timeout: 15)
@@ -762,6 +776,8 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertEqual(toggle.label, "Pause")
         selectTab("Search", in: app, expecting: app.buttons["Play Crossing the bay"])
         toggle.tap()
+        rotate(app, checking: app.buttons["Play Crossing the bay"])
+        XCTAssertEqual(app.buttons.matching(identifier: "Open player").count, 1)
         capture("Search with player")
         app.buttons["Forward 30 seconds"].tap()
         mini.tap()

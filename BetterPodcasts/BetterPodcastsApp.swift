@@ -50,19 +50,6 @@ extension AppModel {
     }
 }
 
-enum Destination: String, CaseIterable, Identifiable {
-    case home = "Home", discover = "Discover", library = "Library", search = "Search"
-    var id: Self { self }
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .discover: "safari"
-        case .library: "books.vertical"
-        case .search: "magnifyingglass"
-        }
-    }
-}
-
 @MainActor @Observable
 final class ListeningNavigation {
     var selection = Destination.home
@@ -118,10 +105,7 @@ struct DestinationLink<Value: Hashable, Label: View>: View {
 
 struct RootView: View {
     @State private var navigation = ListeningNavigation()
-    @State private var columns = NavigationSplitViewVisibility.all
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var widthClass
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var foreground: Bool {
         !app.showingPlayer && !navigation.settings &&
@@ -140,30 +124,36 @@ struct RootView: View {
                 .background(Color.sand.ignoresSafeArea())
                 .onAppear { AccessibilityNotification.Announcement(opening).post() }
         } else {
-            GeometryReader { proxy in
-                if widthClass == .regular && proxy.size.width >= 760 {
-                    split(navigation.selection)
-                        .onChange(of: proxy.size.width >= 1050 && !typeSize.isAccessibilitySize, initial: true) { _, wide in
-                            columns = wide ? .all : .doubleColumn
+            PostcardNavigation(
+                selection: $navigation.selection,
+                openOffline: { navigation.push(LibraryRoute.offline) },
+                openQueue: { navigation.push(LibraryRoute.playlist(app.library.queue.id)) }
+            ) {
+                TabView(selection: $navigation.selection) {
+                    ForEach(Destination.allCases) { tab in
+                        NavigationStack(path: $navigation[path: tab]) {
+                            root(tab).toolbar(.hidden, for: .navigationBar)
+                                .catalogDestinations(app)
                         }
-                        .safeAreaInset(edge: .bottom, spacing: 0) { insetPlayer }
-                } else {
-                    TabView(selection: $navigation.selection) {
-                        ForEach(Destination.allCases) { tab in
-                            NavigationStack(path: $navigation[path: tab]) {
-                                root(tab).toolbar(.hidden, for: .navigationBar)
-                                    .catalogDestinations(app)
-                            }
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if #unavailable(iOS 26), navigation.selection == tab { insetPlayer }
-                            }
-                            .environment(\.activeDestination, navigation.selection == tab)
-                            .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
-                            .tag(tab)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if #unavailable(iOS 26), navigation.selection == tab { insetPlayer }
                         }
+                        .environment(\.activeDestination, navigation.selection == tab)
+                        .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+                        .tag(tab)
                     }
-                    .modifier(PlayerAccessory(player: miniPlayer))
                 }
+                .modifier(PlayerAccessory(player: miniPlayer))
+            } content: { tab in
+                root(tab).environment(\.detailSelection, $navigation[path: tab])
+            } detail: { tab in
+                NavigationStack(path: $navigation[path: tab]) {
+                    ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
+                        .background(Color.sand.ignoresSafeArea())
+                        .catalogDestinations(app)
+                }
+            } inset: {
+                insetPlayer
             }
             .modifier(LibraryPresenter())
             .environment(\.showsArchie, foreground)
@@ -183,43 +173,6 @@ struct RootView: View {
         if let miniPlayer {
             miniPlayer.frame(maxWidth: .infinity).padding(.vertical, 6).background(.regularMaterial)
         }
-    }
-
-    private func split(_ tab: Destination) -> some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            List {
-                ForEach(Destination.allCases) { item in
-                    Button { navigation.selection = item } label: {
-                        Label(item.rawValue, systemImage: item.symbol).frame(minHeight: 44)
-                    }
-                    .accessibilityAddTraits(tab == item ? .isSelected : [])
-                    .listRowBackground(RoundedRectangle(cornerRadius: 16).fill(tab == item ? Color.foam : Color.clear))
-                }
-                Section("Shortcuts") {
-                    Button("Offline", systemImage: "arrow.down.circle") { navigation.push(LibraryRoute.offline) }
-                        .frame(minHeight: 44).accessibilityIdentifier("sidebar.offline")
-                    Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                        navigation.push(LibraryRoute.playlist(app.library.queue.id))
-                    }
-                    .frame(minHeight: 44).accessibilityIdentifier("sidebar.queue")
-                }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 210, ideal: typeSize.isAccessibilitySize ? 360 : 235, max: 380)
-        } content: {
-            root(tab)
-                .id(tab)
-                .environment(\.detailSelection, $navigation[path: tab])
-                .navigationSplitViewColumnWidth(min: 330, ideal: 406, max: 520)
-        } detail: {
-            NavigationStack(path: $navigation[path: tab]) {
-                ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
-                    .background(Color.sand.ignoresSafeArea())
-                    .catalogDestinations(app)
-            }
-            .id(tab)
-        }
-        .navigationSplitViewStyle(.balanced)
     }
 
     private func root(_ tab: Destination) -> some View {

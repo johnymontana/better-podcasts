@@ -65,20 +65,6 @@ struct Mix: Identifiable, Hashable {
     var episodes: [Episode]
 }
 
-enum Destination: String, CaseIterable, Identifiable {
-    case home = "Home", discover = "Discover", library = "Library", search = "Search"
-
-    var id: Self { self }
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .discover: "safari"
-        case .library: "books.vertical"
-        case .search: "magnifyingglass"
-        }
-    }
-}
-
 enum Route: Hashable {
     case catalog, mentions, show(String), episode(Episode), evidence, thread(String), post(Int)
     case offline, queue, saved, history, playlist(UUID), guests(Bool), transcript(Episode, String)

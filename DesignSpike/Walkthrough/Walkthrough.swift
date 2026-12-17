@@ -5,12 +5,15 @@ import UIKit
 final class Walkthrough: XCTestCase {
     private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    private func open(_ preview: String? = nil, dark: Bool = false) -> XCUIApplication {
+    private func open(_ preview: String? = nil, dark: Bool = false, largeText: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BP_TEST_LIBRARY"] = UUID().uuidString
         if let preview { app.launchArguments = ["-preview", preview] }
         if dark { app.launchArguments += ["-appearance", "dark"] }
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
         app.launch()
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         return app
@@ -244,6 +247,18 @@ final class Walkthrough: XCTestCase {
         XCTAssertTrue(app.navigationBars["Island hopping"].waitForExistence(timeout: 5))
     }
 
+    func testLargeTextNavigation() {
+        let app = open("home", dark: true, largeText: true)
+        XCTAssertTrue(app.buttons["mini.open"].waitForExistence(timeout: 5))
+        capture("Home at maximum size · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        if pad {
+            let showSidebar = app.buttons["Show Sidebar"]
+            XCTAssertTrue(showSidebar.waitForExistence(timeout: 5))
+            showSidebar.tap()
+        }
+        XCTAssertTrue(app.buttons["Home"].isSelected)
+    }
+
     // D3. The second keyword hit must end above the mini in standard portrait.
     func testSearchContinuity() {
         let app = open("search")
@@ -294,9 +309,13 @@ final class Walkthrough: XCTestCase {
         XCTAssertFalse(field.isHittable)
         XCTAssertEqual(field.value as? String, "a")
         if pad {
-            app.buttons["Offline"].firstMatch.tap()
+            let offline = app.buttons["sidebar.offline"]
+            let queue = app.buttons["sidebar.queue"]
+            target(offline)
+            target(queue)
+            offline.tap()
             XCTAssertTrue(app.navigationBars["Offline"].exists)
-            app.buttons["Up Next"].firstMatch.tap()
+            queue.tap()
             XCTAssertTrue(app.navigationBars["Up Next"].exists)
             app.navigationBars["Up Next"].buttons.firstMatch.tap()
             XCTAssertTrue(app.navigationBars["Offline"].exists)
