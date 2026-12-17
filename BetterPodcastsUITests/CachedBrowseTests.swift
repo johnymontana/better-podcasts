@@ -20,14 +20,18 @@ final class CachedBrowseTests: XCTestCase {
         link.tap()
     }
 
-    func testEarlyTapKeepsAcquiredOpenThroughPreparation() {
-        let app = application(feed: "offline")
+    private func tapAcquiredWhilePreparationWaits(in app: XCUIApplication) {
         app.launchEnvironment["BP_TEST_HOLD_UNTIL_FOLLOW"] = "1"
         app.launch()
         let show = app.buttons["show.1050462261"]
         XCTAssertTrue(show.isHittable || show.wait(for: \.isHittable, toEqual: true, timeout: 10))
         show.tap()
         XCTAssertTrue(app.staticTexts["Acquired"].waitForExistence(timeout: 5))
+    }
+
+    func testEarlyTapKeepsAcquiredOpenThroughPreparation() {
+        let app = application(feed: "offline")
+        tapAcquiredWhilePreparationWaits(in: app)
         XCTAssertTrue(app.descendants(matching: .any)["Preparing episode listings…"].firstMatch.exists)
         app.buttons["Follow"].tap()
 
@@ -55,21 +59,16 @@ final class CachedBrowseTests: XCTestCase {
     }
 
     func testColdTapOpensAcquiredFromTheLastSnapshotWhilePreparationWaits() {
-        let app = application(feed: "offline")
-        app.launchEnvironment["BP_TEST_MODE"] = "baseline"
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        let app = openBaselineCatalog(largeText: false)
         app.terminate()
 
         // Only Follow releases the new preparation. The previous publication must already work.
-        app.launchEnvironment["BP_TEST_HOLD_UNTIL_FOLLOW"] = "1"
-        app.launch()
-        let tile = app.buttons["show.1050462261"]
-        XCTAssertTrue(tile.isHittable || tile.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        tile.tap()
-        XCTAssertTrue(app.staticTexts["Acquired"].waitForExistence(timeout: 5))
+        tapAcquiredWhilePreparationWaits(in: app)
+        let preparing = app.descendants(matching: .any)["Preparing discussion…"].firstMatch
+        XCTAssertTrue(preparing.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].waitForExistence(timeout: 5))
         app.buttons["Follow"].tap()
+        XCTAssertTrue(preparing.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Following"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Acquired"].exists)
         let play = app.buttons["Play Local episode 1"]

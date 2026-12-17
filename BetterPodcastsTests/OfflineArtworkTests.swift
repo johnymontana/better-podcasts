@@ -7,10 +7,10 @@ import XCTest
 @MainActor
 final class OfflineArtworkTests: XCTestCase {
     func testDiscoverDoesNotFetchTheEntireShelfAtLaunch() async throws {
-        let services = AppServices(environment: ["BP_TEST_MODE": "baseline", "BP_TEST_FEED": "offline"])
+        let services = offlineServices()
         let fixtures = try XCTUnwrap(services.fixtures)
         let app = AppModel(services: services)
-        let store = try await LibraryStore.open(at: temporaryStore())
+        let store = try await LibraryStore.open(at: services.databaseURL)
         app.install(Library(), catalog: try BaselineFixture.shows(), store: store)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -29,20 +29,20 @@ final class OfflineArtworkTests: XCTestCase {
         let first = try XCTUnwrap(shows.first)
         XCTAssertEqual(first.id, "1050462261")
         let distant = try XCTUnwrap(shows.last)
-        func checkLoaded(_ show: Podcast) async throws {
-            let deadline = ContinuousClock.now + .seconds(5)
-            while await app.artwork.cachedCover(show) == nil {
-                guard ContinuousClock.now < deadline else { return XCTFail("Visible cover did not load") }
-                try await Task.sleep(for: .milliseconds(20))
+        func waitForCover(_ show: Podcast) async throws -> Bool {
+            try await waitUntil("Visible cover did not load for \(show.id)") {
+                await app.artwork.cachedCover(show) != nil
             }
         }
         // At 390 points, two tiles are fully visible and a third is partly visible.
-        for show in shows.prefix(3) { try await checkLoaded(show) }
+        for show in shows.prefix(3) {
+            guard try await waitForCover(show) else { return }
+        }
         let offscreen = await app.artwork.cachedCover(distant)
         XCTAssertNil(offscreen)
         XCTAssertEqual(fixtures.dispatched[.artwork], 3)
         try XCTUnwrap(scroll).scrollTo(distant.id, anchor: .trailing)
-        try await checkLoaded(distant)
+        _ = try await waitForCover(distant)
     }
 
     private func open(_ services: AppServices) async -> AppModel {

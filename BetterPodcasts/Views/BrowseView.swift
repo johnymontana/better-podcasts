@@ -109,13 +109,33 @@ struct FeaturedShelf: View {
             // Size the shelf to its tallest title, including offscreen shows at large text sizes.
             HStack(alignment: .top, spacing: 14) {
                 ForEach(app.featuredCatalog.prefix(15)) { show in
-                    ShowTile(show: show, onShelf: true).frame(width: tile)
+                    ShowTile(show: show, cover: ShelfCover(show: show)).frame(width: tile)
                 }
             }.scrollTargetLayout()
         }
         .contentMargins(.horizontal, inset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+    }
+}
+
+private struct ShelfCover: View {
+    let show: Podcast
+    @State private var revealed = false
+
+    var body: some View {
+        if revealed {
+            Cover(show: show)
+        } else {
+            // Reserve the cover's exact space until it first enters the shelf's viewport.
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    guard let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return false }
+                    return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+                } action: { visible in
+                    if visible { revealed = true }
+                }
+        }
     }
 }
 
@@ -324,7 +344,9 @@ private struct CatalogGrid: View {
                     }
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 137), spacing: 14, alignment: .top)], spacing: 22) {
-                        ForEach(shows) { ShowTile(show: $0) }
+                        ForEach(shows) { show in
+                            ShowTile(show: show, cover: Cover(show: show))
+                        }
                     }
                 }
             }.padding(20).frame(maxWidth: 920).frame(maxWidth: .infinity)
@@ -351,26 +373,10 @@ private struct CatalogGrid: View {
     }
 }
 
-struct ShowTile: View {
+private struct ShowTile<Artwork: View>: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
-    var onShelf = false
-    @State private var revealed = false
-
-    @ViewBuilder private var cover: some View {
-        if onShelf && !revealed {
-            // Reserve the cover's exact space without starting a cache read or request.
-            Color.clear.aspectRatio(1, contentMode: .fit)
-                .onGeometryChange(for: Bool.self) { proxy in
-                    guard let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return false }
-                    return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
-                } action: { visible in
-                    if visible { revealed = true }
-                }
-        } else {
-            Cover(show: show)
-        }
-    }
+    let cover: Artwork
 
     var body: some View {
         NavigationLink(value: DetailRoute(show)) {
