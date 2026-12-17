@@ -3,7 +3,7 @@ type: adr
 area: library
 date: 2026-12-16
 name: 0037-schema-publication
-status: proposed
+status: accepted
 tags:
   - migration
   - persistence

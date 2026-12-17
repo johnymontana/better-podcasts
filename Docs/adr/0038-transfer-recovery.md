@@ -3,7 +3,7 @@ type: adr
 area: offline
 date: 2026-12-16
 name: 0038-transfer-recovery
-status: proposed
+status: accepted
 tags:
   - downloads
   - offline
