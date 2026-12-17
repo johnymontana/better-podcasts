@@ -108,7 +108,7 @@ extension DownloadManifestTests {
             XCTAssertEqual(update.episode, current)
             var library = Library()
             library.records[episode.id] = ListeningRecord(episode: current, position: 42, saved: true)
-            update.apply(to: &library)
+            library.apply(update)
             XCTAssertEqual(library.records[episode.id]?.downloaded, true)
             XCTAssertEqual(library.records[episode.id]?.saved, true)
             XCTAssertEqual(library.records[episode.id]?.position, 42)

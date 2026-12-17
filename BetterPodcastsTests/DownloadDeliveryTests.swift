@@ -380,6 +380,32 @@ extension DownloadManifestTests {
         XCTAssertEqual(services.fixtures?.dispatched, [:])
     }
 
+    func testRetryAndCancellationWhileLockedKeepTheOriginalCleanupStamp() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let file = files.final(episode, ext: "m4a")
+        _ = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        do {
+            let (store, downloads) = try await openDownloads(services, catalog: catalog)
+            let original = try XCTUnwrap(downloads.manifest[episode.id]?.audio)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+            downloads.setTransfersAllowed(true)
+            downloads.cancel(episode)
+            downloads.start(episode)
+            downloads.cancel(episode)
+            await downloads.waitForIdle()
+            let revoked = try await store.downloadManifest()[episode.id]
+            XCTAssertEqual(revoked?.pins, [])
+            XCTAssertEqual(revoked?.audio, original)
+            XCTAssertEqual(services.fixtures?.dispatched, [:])
+        }
+        let (_, restored) = try await openDownloads(services, catalog: catalog)
+        XCTAssertNil(restored.manifest[episode.id]?.audio)
+        XCTAssertNil(restored.localURL(for: episode))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testLastPinCleanupResumesAfterLockOrInterruptedRemoval() async throws {
         for (locked, replaced) in [(true, false), (false, false), (false, true)] {
             let services = try sandbox()

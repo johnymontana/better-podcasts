@@ -249,7 +249,7 @@ final class LibraryStoreTests: XCTestCase {
             var state = loaded
             try await app.downloads.restore(store: store, library: loaded)
             let updates = app.downloads.connect { _ in }
-            for update in updates { update.apply(to: &state) }
+            for update in updates { state.apply(update) }
             XCTAssertTrue(state == expected)
             XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
@@ -374,11 +374,10 @@ final class LibraryStoreTests: XCTestCase {
         let fixture = try await LegacyLibraryFixture.write(to: url)
         let id = try XCTUnwrap(fixture.library.currentID)
         let stale = try XCTUnwrap(fixture.library.records[id]?.episode)
-        do {
-            let db = try Database(url: url)
-            try await db.write("MATCH (e:Episode {id: \(id)}) SET e.title = 'Correction', e.duration = 90.5")
-        }
         let store = try await LibraryStore.open(at: url)
+        // Feed refresh and the late callback use the same library writer.
+        // A separate asynchronous writer can still hold the file on reopen.
+        try await store.db.write("MATCH (e:Episode {id: \(id)}) SET e.title = 'Correction', e.duration = 90.5")
         let (_, current) = try await store.load(catalog: fixture.catalog)
         var late = current
         late.remember(stale)

@@ -58,11 +58,6 @@ actor AudioFiles {
         }
     }
 
-    private func contents() throws -> [URL] {
-        try AppServices.prepareBackupExcludedDirectory(directory)
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
-    }
-
     // ADR-0038. The attribute stays on the same file when verification
     // moves it. It describes a candidate, never a pin or a playable file.
     struct Transfer: Codable, Sendable {
@@ -186,8 +181,14 @@ actor AudioFiles {
     typealias Inventory = [String: EpisodeFiles]
 
     func inventory(committed: [String: VerifiedAudio], for id: String? = nil) throws -> Inventory {
+        try AppServices.prepareBackupExcludedDirectory(directory)
+        var scanError: Error?
+        guard let entries = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsSubdirectoryDescendants],
+            errorHandler: { _, error in scanError = error; return false }
+        ) else { throw CocoaError(.fileReadUnknown) }
         var result = Inventory()
-        for url in try contents() {
+        for case let url as URL in entries {
             let name = url.deletingPathExtension().lastPathComponent
             let stage = Transfer.stageIdentity(name)
             let episodeID = stage?.id ?? name
@@ -195,15 +196,37 @@ actor AudioFiles {
             result[episodeID, default: EpisodeFiles()].inspect(url, id: episodeID, stage: stage?.taskID,
                                                               committed: committed[episodeID])
         }
+        if let scanError { throw scanError }
         return result
     }
 
-    func files(for id: String, committed: VerifiedAudio? = nil) throws -> EpisodeFiles {
-        try inventory(committed: committed.map { [id: $0] } ?? [:], for: id)[id] ?? EpisodeFiles()
+    // Only cold recovery and unknown legacy transfers need a directory walk.
+    // For an established owner the set of possible names is bounded by the
+    // supported containers and the task IDs in the manifest and callback.
+    func files(for id: String, tasks: Set<Int>, committed: VerifiedAudio? = nil) throws -> EpisodeFiles {
+        try AppServices.prepareBackupExcludedDirectory(directory)
+        var result = EpisodeFiles()
+        func inspect(_ url: URL, stage: Int?) throws {
+            var info = stat()
+            if lstat(url.path, &info) != 0 {
+                if errno == ENOENT { return }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            result.inspect(url, id: id, stage: stage, committed: committed)
+        }
+        for container in Container.allCases {
+            try inspect(final(id: id, ext: container.rawValue), stage: nil)
+            for task in tasks {
+                let url = directory.appending(component: Transfer.stageName(id, task))
+                    .appendingPathExtension(container.rawValue)
+                try inspect(url, stage: task)
+            }
+        }
+        return result
     }
 
     func retireAlternates(for id: String, keeping audio: VerifiedAudio, known: [URL]?) throws {
-        let finals = try known ?? files(for: id).finals
+        let finals = try known ?? files(for: id, tasks: []).finals
         for url in finals where url.pathExtension != audio.ext {
             // A transfer may have arrived since the inventory was taken.
             guard url.deletingPathExtension().lastPathComponent == id,
@@ -213,7 +236,7 @@ actor AudioFiles {
     }
 
     func removeOwnedFile(for episode: Episode, taskID: Int) throws {
-        let snapshot = try files(for: episode.id)
+        let snapshot = try files(for: episode.id, tasks: [taskID])
         if let candidate = snapshot.transfers.first(where: { $0.taskID == taskID }) {
             try discard(candidate)
         } else if let stage = snapshot.stage(taskID) {
@@ -282,7 +305,7 @@ actor AudioFiles {
         for length in [expected, http.expectedContentLength] where length >= 0 && length != bytes {
             throw URLError(.networkConnectionLost)
         }
-        let ext = try Self.audioExtension(at: location)
+        let ext = try Self.container(at: location).rawValue
         try AppServices.prepareBackupExcludedDirectory(directory)
         let transfer = Transfer(episode: episode, taskID: taskID)
         let url = directory.appending(component: transfer.stageName).appendingPathExtension(ext)
@@ -332,7 +355,7 @@ actor AudioFiles {
             throw URLError(.networkConnectionLost)
         }
         if let previous, previous.stamp == stamp, previous.ext == url.pathExtension { return previous }
-        let ext = try Self.audioExtension(at: url)
+        let ext = try Self.container(at: url).rawValue
         guard ext == url.pathExtension else { throw URLError(.cannotDecodeContentData) }
         let audio = try AVAudioFile(forReading: url)
         let length = audio.length
@@ -368,19 +391,21 @@ actor AudioFiles {
         return VerifiedAudio(ext: ext, stamp: stamp, revision: Data(hash.finalize()).base64EncodedString())
     }
 
-    private static func audioExtension(at url: URL) throws -> String {
+    private enum Container: String, CaseIterable { case mp3, aac, m4a, flac, wav, aiff, caf }
+
+    private static func container(at url: URL) throws -> Container {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let header = try file.read(upToCount: 16) ?? Data()
         guard header.count >= 12 else { throw URLError(.cannotDecodeContentData) }
-        if header.starts(with: "ID3".utf8) { return "mp3" }
-        if header.dropFirst(4).starts(with: "ftyp".utf8) { return "m4a" }
-        if header.starts(with: "fLaC".utf8) { return "flac" }
-        if header.starts(with: "RIFF".utf8) { return "wav" }
-        if header.starts(with: "FORM".utf8) { return "aiff" }
-        if header.starts(with: "caff".utf8) { return "caf" }
+        if header.starts(with: "ID3".utf8) { return .mp3 }
+        if header.dropFirst(4).starts(with: "ftyp".utf8) { return .m4a }
+        if header.starts(with: "fLaC".utf8) { return .flac }
+        if header.starts(with: "RIFF".utf8) { return .wav }
+        if header.starts(with: "FORM".utf8) { return .aiff }
+        if header.starts(with: "caff".utf8) { return .caf }
         if header[0] == 0xff, header[1] & 0xe0 == 0xe0 {
-            return header[1] & 0xf6 == 0xf0 ? "aac" : "mp3"
+            return header[1] & 0xf6 == 0xf0 ? .aac : .mp3
         }
         throw URLError(.cannotDecodeContentData)
     }

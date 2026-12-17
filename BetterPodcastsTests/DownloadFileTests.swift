@@ -180,6 +180,10 @@ extension DownloadManifestTests {
         let inventory = try await files.inventory(committed: [:])
         XCTAssertEqual(inventory.count, 64)
         let selected = try XCTUnwrap(inventory["episode.24"]?.transfers.first)
+        let owned = try await files.files(for: selected.id, tasks: [24])
+        XCTAssertEqual(owned.transfers.map(\.url), [selected.url])
+        let unrelated = try await files.files(for: selected.id, tasks: [23, 25])
+        XCTAssertTrue(unrelated.transfers.isEmpty)
         let updated = Episode(id: selected.id, showID: episode.showID, title: "Corrected",
                               summary: summary, audioURL: episode.audioURL, published: nil, duration: 30)
         try AudioFiles.Transfer(episode: updated, taskID: 24).attach(to: selected.url)

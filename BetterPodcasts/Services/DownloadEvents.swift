@@ -92,16 +92,44 @@ enum DownloadFailure: Equatable {
     }
 }
 
-/// Consecutive progress events share a single queue position. A completion,
-/// cancellation or any other queued action closes this batch to new updates.
+/// Consecutive progress events share one queue position. Every ordinary
+/// action closes the current batch, including cancellation and delivery end.
 @MainActor
-final class TransferProgress {
-    private(set) var updates: [DeferredTransfers.Key: (written: Int64, expected: Int64)] = [:]
+final class DownloadEventQueue {
+    typealias Key = DeferredTransfers.Key
+    typealias Counts = (written: Int64, expected: Int64)
 
-    func record(_ key: DeferredTransfers.Key, written: Int64, expected: Int64) {
-        guard written > (updates[key]?.written ?? 0) else { return }
-        updates[key] = (written, expected)
+    private final class Batch {
+        var updates: [Key: Counts] = [:]
     }
+
+    private var pending: Batch?
+    private var work: Task<Void, Never>?
+
+    func enqueue(_ action: @escaping @MainActor () async -> Void) {
+        pending = nil
+        let previous = work
+        work = Task {
+            await previous?.value
+            await action()
+        }
+    }
+
+    func progress(_ key: Key, written: Int64, expected: Int64,
+                  save: @escaping @MainActor (Key, Counts) async -> Void) {
+        if pending == nil {
+            let batch = Batch()
+            enqueue { [self] in
+                if pending === batch { pending = nil }
+                for (key, counters) in batch.updates { await save(key, counters) }
+            }
+            pending = batch
+        }
+        guard let pending, written > (pending.updates[key]?.written ?? 0) else { return }
+        pending.updates[key] = (written, expected)
+    }
+
+    func waitForIdle() async { await work?.value }
 }
 
 /// Keep one outcome per system task while the store is unavailable. Successful
@@ -145,19 +173,21 @@ struct TransferPlan {
     private(set) var barrier: DownloadFailure?
 
     init(_ files: AudioFiles.EpisodeFiles, owner: DownloadManifest?) {
+        if let owner {
+            for candidate in files.transfers {
+                if owner.owns(candidate.taskID) { candidates.append(candidate) }
+                else { obsolete.append(candidate) }
+            }
+            return
+        }
         for candidate in files.transfers.sorted(by: { $0.taskID > $1.taskID }) {
-            if let owner {
-                if !owner.owns(candidate.taskID) {
-                    obsolete.append(candidate)
-                    continue
-                }
-            } else if let obstacle = Self.barrier(in: files, before: candidate.taskID) {
+            if let obstacle = Self.barrier(in: files, before: candidate.taskID) {
                 barrier = obstacle
                 return
             }
             candidates.append(candidate)
         }
-        if owner == nil { barrier = Self.barrier(in: files) }
+        barrier = Self.barrier(in: files)
     }
 
     // Conflicts prevent automatic adoption. Only access failures should
@@ -178,12 +208,4 @@ struct DownloadUpdate {
     let episode: Episode
     let downloaded: Bool
     let retiredShow: Podcast?
-
-    func apply(to library: inout Library) {
-        library.remember(episode)
-        library.records[episode.id]?.downloaded = downloaded
-        if let show = retiredShow, !library.retainedShows.contains(where: { $0.id == show.id }) {
-            library.retainedShows.append(show)
-        }
-    }
 }

@@ -159,11 +159,11 @@ final class AppModel {
             // records and connect the change handler without another suspension.
             let recovered = downloads.connect { [weak self] update in
                 guard let self else { return }
-                update.apply(to: &library)
+                library.apply(update)
                 if let show = update.retiredShow, shows[show.id] == nil { shows[show.id] = show }
                 syncArtwork()
             }
-            for update in recovered { update.apply(to: &state) }
+            for update in recovered { state.apply(update) }
             state.retainedShows.sort { $0.title < $1.title }
             // Publish repositories only after the last throwing restore step.
             transcripts = text

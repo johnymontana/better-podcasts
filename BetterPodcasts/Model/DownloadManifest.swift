@@ -71,3 +71,13 @@ extension LibraryStore {
         }
     }
 }
+
+extension Library {
+    mutating func apply(_ update: DownloadUpdate) {
+        remember(update.episode)
+        records[update.episode.id]?.downloaded = update.downloaded
+        if let show = update.retiredShow, !retainedShows.contains(where: { $0.id == show.id }) {
+            retainedShows.append(show)
+        }
+    }
+}
