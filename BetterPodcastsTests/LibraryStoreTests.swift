@@ -248,7 +248,7 @@ final class LibraryStoreTests: XCTestCase {
             XCTAssertTrue(loaded == expected)
             var state = loaded
             try await app.downloads.restore(store: store, library: loaded)
-            state.records = app.downloads.connect { _, _ in }
+            state.records = app.downloads.connect { _, _, _ in }.records
             XCTAssertTrue(state == expected)
             XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))

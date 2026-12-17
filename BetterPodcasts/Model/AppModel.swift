@@ -157,9 +157,9 @@ final class AppModel {
             await finishTransition()
             // Offline suspension can drain more completions. Install the latest
             // records and connect the change handler without another suspension.
-            state.records = downloads.connect { [weak self] episode, saved in
+            let recovered = downloads.connect { [weak self] episode, saved, retiredShow in
                 guard let self else { return }
-                if shows[episode.showID] == nil, let show = downloads.retainedShows[episode.showID] {
+                if let show = retiredShow, shows[show.id] == nil {
                     shows[show.id] = show
                     library.retainedShows.append(show)
                 }
@@ -167,7 +167,10 @@ final class AppModel {
                 library.records[episode.id]?.downloaded = saved
                 syncArtwork()
             }
-            state.retainedShows = downloads.retainedShows.values.sorted { $0.title < $1.title }
+            state.records = recovered.records
+            let retained = Set(state.retainedShows.map(\.id))
+            state.retainedShows += recovered.recoveredShows.filter { !retained.contains($0.id) }
+            state.retainedShows.sort { $0.title < $1.title }
             // Publish repositories only after the last throwing restore step.
             transcripts = text
             selectableTopics = topics

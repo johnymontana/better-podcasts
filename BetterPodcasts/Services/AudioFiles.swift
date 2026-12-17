@@ -87,7 +87,24 @@ actor AudioFiles {
             guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         }
 
+        // Scan just the identity. Large summaries are decoded only for the
+        // selected recording, and never retained in the directory inventory.
+        struct Identity: Decodable {
+            struct Reference: Decodable { let id: String }
+            let episode: Reference
+            let taskID: Int
+        }
+
         static func read(from url: URL) throws -> Self? {
+            guard let value: Self = try decodeAttribute(url) else { return nil }
+            let name = url.deletingPathExtension().lastPathComponent
+            guard name == value.stageName || name == value.episode.id else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return value
+        }
+
+        fileprivate static func decodeAttribute<T: Decodable>(_ url: URL) throws -> T? {
             let size = getxattr(url.path, key, nil, 0, 0, XATTR_NOFOLLOW)
             if size < 0 {
                 if errno == ENOATTR || errno == ENOENT { return nil }
@@ -98,12 +115,7 @@ actor AudioFiles {
                 getxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
             }
             guard count == size else { throw CocoaError(.fileReadUnknown) }
-            let transfer = try JSONDecoder().decode(Self.self, from: data)
-            let name = url.deletingPathExtension().lastPathComponent
-            guard name == transfer.stageName || name == transfer.episode.id else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            return transfer
+            return try JSONDecoder().decode(T.self, from: data)
         }
 
         static func clear(from url: URL) throws {
@@ -115,79 +127,97 @@ actor AudioFiles {
 
     struct Candidate: Sendable {
         let url: URL
-        let transfer: Transfer
+        let id: String
+        let taskID: Int
     }
 
-    struct Inventory: Sendable {
-        fileprivate var files: [String: [URL]] = [:]
-        fileprivate var unreadable: [String: [URL]] = [:]
-        fileprivate var blockedTasks: [String: Int] = [:]
-        fileprivate(set) var transfers: [String: [Candidate]] = [:]
+    struct EpisodeFiles: Sendable {
+        fileprivate(set) var finals: [URL] = []
+        fileprivate(set) var transfers: [Candidate] = []
+        fileprivate var stages: [Int: URL] = [:]
+        fileprivate var blocked: [(url: URL, taskID: Int?)] = []
 
-        var hasErrors: Bool { !unreadable.isEmpty }
-        func finals(_ id: String) -> [URL] { files[id] ?? [] }
-        func stage(_ id: String, taskID: Int?) -> URL? {
-            taskID.flatMap { files[Transfer.stageName(id, $0)]?.first }
-        }
-        func blockedStage(_ id: String, taskID: Int?) -> URL? {
-            taskID.flatMap { unreadable[Transfer.stageName(id, $0)]?.first }
-        }
-        func blockedFinal(_ id: String, audio: VerifiedAudio?) -> URL? {
-            unreadable[id]?.first { audio == nil || $0.pathExtension == audio?.ext }
+        var hasErrors: Bool { !blocked.isEmpty }
+
+        func stage(_ taskID: Int?) -> URL? { taskID.flatMap { stages[$0] } }
+
+        func blockedFile(taskID: Int?, audio: VerifiedAudio?) -> URL? {
+            if let taskID, let stage = blocked.first(where: { $0.taskID == taskID }) { return stage.url }
+            return blocked.first { $0.taskID == nil && (audio == nil || audio?.ext == $0.url.pathExtension) }?.url
         }
 
-        // An unreadable identity can defer adoption, never authorize it.
-        func defersAdoption(_ id: String, taskID: Int? = nil) -> Bool {
-            if unreadable[id] != nil { return true }
-            guard let blocked = blockedTasks[id] else { return false }
-            return taskID.map { blocked >= $0 } ?? true
+        // A name alone can defer an older transfer but never establish ownership.
+        func defersAdoption(before taskID: Int? = nil) -> Bool {
+            blocked.contains {
+                guard let taskID, let blockedTask = $0.taskID else { return true }
+                return blockedTask >= taskID
+            }
         }
 
-        func ownedFile(_ id: String, taskID: Int) -> URL? {
-            transfers[id]?.first { $0.transfer.taskID == taskID }?.url ?? stage(id, taskID: taskID)
+        func ownedFile(taskID: Int) -> URL? {
+            transfers.first { $0.taskID == taskID }?.url ?? stages[taskID]
+        }
+
+        fileprivate mutating func inspect(_ url: URL, id: String, stage: Int?, committed: VerifiedAudio?) {
+            do {
+                if stage == nil, let committed, committed.ext == url.pathExtension,
+                   try VerifiedAudio.Stamp(url) == committed.stamp {
+                    // A commit may have succeeded just before metadata cleanup.
+                    finals.append(url)
+                } else if let tag: Transfer.Identity = try Transfer.decodeAttribute(url) {
+                    guard tag.episode.id == id, stage == nil || tag.taskID == stage else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    transfers.append(Candidate(url: url, id: id, taskID: tag.taskID))
+                } else if let stage {
+                    stages[stage] = url
+                } else {
+                    finals.append(url)
+                }
+            } catch {
+                blocked.append((url, stage))
+            }
         }
     }
+
+    typealias Inventory = [String: EpisodeFiles]
 
     func inventory(committed: [String: VerifiedAudio], for id: String? = nil) throws -> Inventory {
         var result = Inventory()
         for url in try contents() {
             let name = url.deletingPathExtension().lastPathComponent
-            if let id, name != id, Transfer.stageIdentity(name)?.id != id { continue }
-            do {
-                // A commit may have succeeded just before metadata cleanup.
-                if let audio = committed[name], audio.ext == url.pathExtension,
-                   try VerifiedAudio.Stamp(url) == audio.stamp {
-                    result.files[name, default: []].append(url)
-                } else if let transfer = try Transfer.read(from: url) {
-                    let file = Candidate(url: url, transfer: transfer)
-                    result.transfers[transfer.episode.id, default: []].append(file)
-                } else {
-                    result.files[name, default: []].append(url)
-                }
-            } catch {
-                result.unreadable[name, default: []].append(url)
-                if let (id, task) = Transfer.stageIdentity(name) {
-                    result.blockedTasks[id] = max(result.blockedTasks[id] ?? task, task)
-                }
-            }
+            let stage = Transfer.stageIdentity(name)
+            let episodeID = stage?.id ?? name
+            if let id, episodeID != id { continue }
+            result[episodeID, default: EpisodeFiles()].inspect(url, id: episodeID, stage: stage?.taskID,
+                                                              committed: committed[episodeID])
         }
         return result
     }
 
+    func files(for id: String, committed: VerifiedAudio? = nil) throws -> EpisodeFiles {
+        try inventory(committed: committed.map { [id: $0] } ?? [:], for: id)[id] ?? EpisodeFiles()
+    }
+
     func ownedFile(for episode: Episode, taskID: Int) throws -> URL? {
-        let snapshot = try inventory(committed: [:], for: episode.id)
-        if let url = snapshot.ownedFile(episode.id, taskID: taskID) { return url }
-        if snapshot.blockedStage(episode.id, taskID: taskID) != nil ||
-            snapshot.blockedFinal(episode.id, audio: nil) != nil {
+        let snapshot = try files(for: episode.id)
+        if let url = snapshot.ownedFile(taskID: taskID) { return url }
+        if snapshot.blockedFile(taskID: taskID, audio: nil) != nil {
             throw CocoaError(.fileReadNoPermission)
         }
         return nil
     }
 
+    func episode(for candidate: Candidate) throws -> Episode {
+        guard let live = try Transfer.read(from: candidate.url), live.taskID == candidate.taskID,
+              live.episode.id == candidate.id else { throw CocoaError(.fileReadCorruptFile) }
+        return live.episode
+    }
+
     func discard(_ candidate: Candidate) throws {
         // A different stage may already have replaced the final file.
-        guard let live = try Transfer.read(from: candidate.url), live.taskID == candidate.transfer.taskID,
-              live.episode.id == candidate.transfer.episode.id else { return }
+        guard let live: Transfer.Identity = try Transfer.decodeAttribute(candidate.url),
+              live.taskID == candidate.taskID, live.episode.id == candidate.id else { return }
         try remove(candidate.url)
     }
 

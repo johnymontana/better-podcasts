@@ -6,6 +6,95 @@ import XCTest
 @testable import BetterPodcasts
 
 extension DownloadManifestTests {
+    func testDuplicateErrorsDuringFailedOpenSignalPressureOncePerTask() async throws {
+        let services = try sandbox()
+        let downloads = Downloads(services: services)
+        let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+        let (_, library) = try await store.load(catalog: catalog)
+        var pressure = 0
+        downloads.onStoragePressure = { pressure += 1 }
+        for _ in 0..<100 {
+            for task in [7, 8] {
+                downloads.received(episode, taskID: task, result: .failure(POSIXError(.ENOSPC)))
+            }
+        }
+        try await downloads.restore(store: store, library: library)
+        try await downloads.reconcile(tasks: [])
+        XCTAssertEqual(pressure, 2)
+        XCTAssertNil(downloads.manifest[episode.id])
+    }
+
+    func testFailedReplayKeepsTheUnwrittenFailureForAnotherOpen() async throws {
+        let services = try sandbox()
+        let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+        try await store.db.write("CREATE (:Podcast {id: \(episode.showID)})")
+        try await store.saveDownload(.init(state: .pending, taskID: 7), for: episode)
+        try await store.db.write("MATCH (p:Podcast) DETACH DELETE p")
+        var library = Library()
+        library.remember(episode)
+        let downloads = Downloads(services: services)
+        downloads.received(episode, taskID: 7, result: .failure(POSIXError(.ENOSPC)))
+        downloads.received(episode, taskID: 7, result: .failure(URLError(.cancelled)))
+        do {
+            try await downloads.restore(store: store, library: library)
+            XCTFail("Persisted the failure without its parent show")
+        } catch CocoaError.fileWriteUnknown {}
+        let (_, loaded) = try await store.load(catalog: catalog)
+        try await downloads.restore(store: store, library: loaded)
+        let item = try await store.downloadManifest()[episode.id]
+        XCTAssertEqual(item?.state, .failed)
+        XCTAssertNil(item?.taskID)
+        XCTAssertEqual(item?.retry, "Free some storage, then tap Download to try again.")
+    }
+
+    func testBacklogRevalidatesSelectedFileAndReadsItsCurrentMetadata() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let summary = String(repeating: "Long local publisher description. ", count: 512)
+        for taskID in 1...64 {
+            let item = Episode(id: "episode.\(taskID)", showID: episode.showID, title: "Original",
+                               summary: summary, audioURL: episode.audioURL, published: nil, duration: 30)
+            _ = try await files.stageFixture(clip, episode: item, taskID: taskID)
+        }
+        let inventory = try await files.inventory(committed: [:])
+        XCTAssertEqual(inventory.count, 64)
+        let selected = try XCTUnwrap(inventory["episode.24"]?.transfers.first)
+        let updated = Episode(id: selected.id, showID: episode.showID, title: "Corrected",
+                              summary: summary, audioURL: episode.audioURL, published: nil, duration: 30)
+        try AudioFiles.Transfer(episode: updated, taskID: 24).attach(to: selected.url)
+        let recovered = try await files.episode(for: selected)
+        XCTAssertEqual(recovered, updated)
+        try AudioFiles.Transfer(episode: updated, taskID: 25).attach(to: selected.url)
+        do {
+            _ = try await files.episode(for: selected)
+            XCTFail("Reused a stale transfer identity")
+        } catch CocoaError.fileReadCorruptFile {}
+    }
+
+    func testRetiredShowArrivingAfterLaunchUpdatesTheLibraryOnce() async throws {
+        let services = try sandbox()
+        services.policy.setOffline(true)
+        defer { services.policy.setOffline(false) }
+        do {
+            let (store, _) = try await openDownloads(services, catalog: catalog)
+            try await store.checkpoint()
+        }
+        let app = AppModel(services: services)
+        await app.load()
+        XCTAssertNil(app.startupError)
+        XCTAssertNil(app.shows[episode.showID])
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        app.downloads.received(episode, taskID: 8, result: .success(stage))
+        app.downloads.received(episode, taskID: 8, result: .success(stage))
+        await app.downloads.waitForIdle()
+        XCTAssertEqual(app.shows[episode.showID]?.id, episode.showID)
+        XCTAssertEqual(app.library.retainedShows.map(\.id), [episode.showID])
+        XCTAssertTrue(app.play(episode, localOnly: true))
+        app.player.pause()
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
     func testQueuedCompletionAfterReconciliationFailurePreservesRetryPins() async throws {
         let services = try sandbox()
         let downloads = Downloads(services: services)
@@ -55,7 +144,7 @@ extension DownloadManifestTests {
         XCTAssertTrue(FileManager.default.fileExists(atPath: inaccessible.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
         let persisted = try await store.downloadManifest()
-        let restored = downloads.connect { _, _ in }
+        let restored = downloads.connect { _, _, _ in }.records
         XCTAssertEqual(restored[episode.id]?.downloaded, true)
         XCTAssertNotNil(downloads.localURL(for: episode))
         XCTAssertEqual(persisted[episode.id]?.state, .ready)
@@ -378,7 +467,7 @@ extension DownloadManifestTests {
         try FileManager.default.createDirectory(at: holding, withIntermediateDirectories: false)
         let waiting = try await AudioFiles(directory: holding).stageFixture(clip, episode: second, taskID: 9)
         let late = services.downloadsDirectory.appending(component: waiting.lastPathComponent)
-        app.downloads.connect { [weak app] changed, ready in
+        app.downloads.connect { [weak app] changed, ready, _ in
             if changed.id == first.id, ready {
                 do { try FileManager.default.moveItem(at: waiting, to: late) }
                 catch { return XCTFail("Could not deliver the late fixture") }
@@ -486,7 +575,7 @@ extension DownloadManifestTests {
         }
         for _ in 0..<2 {
             let (_, downloads) = try await openDownloads(services, catalog: catalog)
-            let records = downloads.connect { _, _ in }
+            let records = downloads.connect { _, _, _ in }.records
             XCTAssertEqual(records[episode.id]?.episode, current)
             XCTAssertEqual(records[episode.id]?.downloaded, true)
         }
@@ -609,49 +698,71 @@ extension DownloadManifestTests {
         XCTAssertTrue(FileManager.default.fileExists(atPath: stage.path))
     }
 
-    func testPendingMovedFileSurvivesLockAndDuplicateCancellation() async throws {
-        for (locked, retry) in [(true, false), (true, true), (false, false)] {
-            let services = try sandbox()
-            let files = AudioFiles(directory: services.downloadsDirectory)
-            let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
-            let final = files.final(episode, ext: "m4a")
-            do {
-                let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
-                _ = try await store.load(catalog: catalog)
-                try await store.saveDownload(.init(state: .pending, pins: [.playlist("queue")], taskID: 8), for: episode)
-                let (_, library) = try await store.load(catalog: catalog)
-                let downloads = Downloads(services: services)
-                if locked {
-                    _ = try await files.verify(stage, for: episode, expected: nil)
-                    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: final.path)
-                } else {
-                    downloads.received(episode, taskID: 8, result: .success(stage))
-                    downloads.received(episode, taskID: 8, result: .failure(URLError(.cancelled)))
-                }
-                try await downloads.restore(store: store, library: library)
-                if locked {
-                    downloads.received(episode, taskID: 8, result: .failure(URLError(.cancelled)))
-                    downloads.received(episode, taskID: 8, result: .failure(URLError(.networkConnectionLost)))
-                    await downloads.waitForIdle()
-                    XCTAssertNil(downloads.localURL(for: episode))
-                    XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)
-                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: final.path)
-                    if retry {
-                        downloads.setTransfersAllowed(true)
-                        downloads.start(episode, pin: .playlist("queue"))
-                        await downloads.waitForIdle()
-                        XCTAssertEqual(downloads.localURL(for: episode), final)
-                        XCTAssertEqual(services.fixtures?.dispatched, [:])
-                    }
-                } else {
-                    XCTAssertEqual(downloads.localURL(for: episode), final)
-                }
-            }
-            for _ in 0..<2 {
-                let (_, restored) = try await openDownloads(services, catalog: catalog)
-                XCTAssertEqual(restored.localURL(for: episode), final)
-                XCTAssertEqual(restored.manifest[episode.id]?.pins, [.playlist("queue")])
-            }
+    func testQueuedSuccessSurvivesDuplicateCancellation() async throws {
+        let services = try sandbox()
+        do {
+            let (store, library, stage) = try await pendingTransfer(in: services)
+            let downloads = Downloads(services: services)
+            downloads.received(episode, taskID: 8, result: .success(stage))
+            downloads.received(episode, taskID: 8, result: .failure(URLError(.cancelled)))
+            try await downloads.restore(store: store, library: library)
+            XCTAssertNotNil(downloads.localURL(for: episode))
+        }
+        try await checkRecoveredQueuePin(in: services)
+    }
+
+    func testLockedMovedAudioRecoversOnReopen() async throws {
+        let services = try sandbox()
+        _ = try await unlockMovedTransfer(in: services)
+        try await checkRecoveredQueuePin(in: services)
+    }
+
+    func testLockedMovedAudioRetriesLocallyBeforeReopen() async throws {
+        let services = try sandbox()
+        do {
+            let downloads = try await unlockMovedTransfer(in: services)
+            downloads.setTransfersAllowed(true)
+            downloads.start(episode, pin: .playlist("queue"))
+            await downloads.waitForIdle()
+            XCTAssertNotNil(downloads.localURL(for: episode))
+            XCTAssertEqual(services.fixtures?.dispatched, [:])
+        }
+        try await checkRecoveredQueuePin(in: services)
+    }
+
+    private func pendingTransfer(in services: AppServices) async throws -> (LibraryStore, Library, URL) {
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
+        _ = try await store.load(catalog: catalog)
+        try await store.saveDownload(.init(state: .pending, pins: [.playlist("queue")], taskID: 8), for: episode)
+        let (_, library) = try await store.load(catalog: catalog)
+        return (store, library, stage)
+    }
+
+    private func unlockMovedTransfer(in services: AppServices) async throws -> Downloads {
+        let (store, library, stage) = try await pendingTransfer(in: services)
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let final = files.final(episode, ext: "m4a")
+        _ = try await files.verify(stage, for: episode, expected: nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: final.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: final.path) }
+        let downloads = Downloads(services: services)
+        try await downloads.restore(store: store, library: library)
+        downloads.received(episode, taskID: 8, result: .failure(URLError(.cancelled)))
+        downloads.received(episode, taskID: 8, result: .failure(URLError(.networkConnectionLost)))
+        await downloads.waitForIdle()
+        XCTAssertNil(downloads.localURL(for: episode))
+        XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)
+        return downloads
+    }
+
+    private func checkRecoveredQueuePin(in services: AppServices) async throws {
+        let final = AudioFiles(directory: services.downloadsDirectory).final(episode, ext: "m4a")
+        for _ in 0..<2 {
+            let (_, restored) = try await openDownloads(services, catalog: catalog)
+            XCTAssertEqual(restored.localURL(for: episode), final)
+            XCTAssertEqual(restored.manifest[episode.id]?.pins, [.playlist("queue")])
         }
     }
 

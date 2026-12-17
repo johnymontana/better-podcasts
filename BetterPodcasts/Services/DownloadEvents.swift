@@ -1,0 +1,117 @@
+import Foundation
+
+/// A URLSession finish notification closes only the deliveries known at that
+/// instant. Each handler also waits for the result of its own library launch.
+@MainActor
+final class BackgroundDeliveries {
+    final class Delivery {
+        fileprivate let completion: () -> Void
+        fileprivate var ended = false
+        fileprivate var launchFailed = false
+
+        fileprivate init(_ completion: @escaping () -> Void) { self.completion = completion }
+    }
+
+    private var pending: [Delivery] = []
+
+    func begin(_ completion: @escaping () -> Void) {
+        pending.append(Delivery(completion))
+    }
+
+    func capture() -> [Delivery] { pending }
+
+    func end(_ batch: [Delivery], libraryOpen: Bool) {
+        for delivery in batch { delivery.ended = true }
+        releaseCompleted(libraryOpen: libraryOpen)
+    }
+
+    func launchFinished(open: Bool) {
+        if !open {
+            for delivery in pending { delivery.launchFailed = true }
+        }
+        releaseCompleted(libraryOpen: open)
+    }
+
+    private func releaseCompleted(libraryOpen: Bool) {
+        var callbacks: [() -> Void] = []
+        pending.removeAll { delivery in
+            guard delivery.ended, libraryOpen || delivery.launchFailed else { return false }
+            callbacks.append(delivery.completion)
+            return true
+        }
+        // Remove before calling out. A completion can begin another delivery.
+        for callback in callbacks { callback() }
+    }
+}
+
+enum DownloadFailure: Equatable {
+    case missing, storage, locked, inaccessible, invalid
+    #if DEBUG
+    case fixture(String)
+    #endif
+
+    init(_ error: Error) {
+        switch error {
+        case POSIXError.ENOENT, CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile:
+            self = .missing
+        case POSIXError.ENOSPC, CocoaError.fileWriteOutOfSpace, URLError.cannotWriteToFile:
+            self = .storage
+        case POSIXError.EACCES, POSIXError.EPERM, CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission:
+            self = .locked
+        case is POSIXError, is CocoaError:
+            self = .inaccessible
+        #if DEBUG
+        case let blocked as FixtureServices.Service:
+            self = .fixture(blocked.localizedDescription)
+        #endif
+        default:
+            self = .invalid
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .missing: "The audio is missing. Tap Download to try again."
+        case .storage: "Free some storage, then tap Download to try again."
+        case .locked: "Can’t access this file. Unlock the device and try again."
+        case .inaccessible: "Couldn’t access this file. Unlock the device and check storage, then try again."
+        case .invalid: "Couldn’t verify the download. Check the connection and tap Download to retry."
+        #if DEBUG
+        case .fixture(let reason): reason
+        #endif
+        }
+    }
+
+    var preservesFile: Bool {
+        self == .storage || self == .locked || self == .inaccessible
+    }
+}
+
+/// Keep one outcome per system task while the store is unavailable. Successful
+/// audio carries its own episode metadata and always outranks a duplicate error.
+struct DeferredTransfers {
+    struct Key: Hashable {
+        let id: String
+        let taskID: Int
+    }
+
+    enum Outcome {
+        case staged
+        case failure(DownloadFailure)
+    }
+
+    private var pending: [Key: Outcome] = [:]
+
+    mutating func record(_ outcome: Outcome, for key: Key) {
+        if case .failure = outcome {
+            if case .staged = pending[key] { return }
+            if case .failure(.storage) = pending[key] { return }
+        }
+        pending[key] = outcome
+    }
+
+    mutating func takeBatch() -> [Key: Outcome] {
+        defer { pending = [:] }
+        return pending
+    }
+}

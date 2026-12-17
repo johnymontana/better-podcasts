@@ -92,7 +92,7 @@ final class DownloadManifestTests: XCTestCase {
             let (store, downloads) = try await openDownloads(services, catalog: catalog)
             downloads.setTransfersAllowed(true)
             var transfers = 0
-            downloads.connect { _, ready in if !ready { transfers += 1 } }
+            downloads.connect { _, ready, _ in if !ready { transfers += 1 } }
             downloads.start(episode, pin: .playlist("queue"))
             downloads.start(episode, pin: .playlist("weekend"))
             downloads.start(episode)
