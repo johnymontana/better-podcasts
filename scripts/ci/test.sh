@@ -23,7 +23,7 @@ elif [[ $lane == isolated || ( $scheme == BetterPodcasts && $lane =~ ^(baseline|
   elif [[ $lane == core || $lane == library ]]; then
     # One list defines both halves. New suites run in core automatically.
     library_suites=(
-      ArtworkJourneyTests IndexPreparationTests LibraryJourneyTests LibraryReopenTests
+      ArtworkJourneyTests EpisodeMentionJourneyTests IndexPreparationTests LibraryJourneyTests LibraryReopenTests
       ManualFilterTests MixJourneyTests OfflineSwitchTests PlayerJourneyTests
       PostcardShellTests QueueRecoveryTests TripJourneyTests
     )
@@ -63,11 +63,24 @@ echo "Testing $scheme ($lane) on $simulator, iOS 26.5"
 xcrun simctl bootstatus "$device" -b
 bundle="$out/$scheme.xcresult"
 status=0
-xcodebuild -project "$project" -scheme "$scheme" \
-  -destination "platform=iOS Simulator,id=$device" \
-  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
-  -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
-  -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} -quiet test || status=$?
+run_tests() {
+  xcodebuild -project "$project" -scheme "$scheme" \
+    -destination "platform=iOS Simulator,id=$device" \
+    -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+    -clonedSourcePackagesDirPath "$out/SourcePackages" -derivedDataPath "$out/DerivedData" \
+    -collect-test-diagnostics never -resultBundlePath "$bundle" ${selectors[@]+"${selectors[@]}"} "$@" test
+}
+
+if [[ $lane != core && $lane != library ]]; then
+  run_tests -quiet || status=$?
+else
+  # Stream counts while XCTest runs. pipefail preserves xcodebuild failures.
+  run_tests 2>&1 | awk -v lane="$lane" '
+    /^Test Case .* (passed|failed|skipped) / {
+      print lane, ++count, "tests finished"
+      fflush()
+    }' || status=$?
+fi
 
 if [[ $lane == live && $status == 0 ]]; then
   xcrun xcresulttool get test-results summary --path "$bundle" |

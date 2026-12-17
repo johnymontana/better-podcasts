@@ -2,7 +2,7 @@ import Relate
 import XCTest
 @testable import BetterPodcasts
 
-class EpisodeFixtureTests: XCTestCase {
+class EpisodeFixtureTests: EpisodeSeedFixtures {
     let show = "1050462261"
 
     func catalog(_ name: String = "FixtureCatalog") throws -> Data {
@@ -13,8 +13,11 @@ class EpisodeFixtureTests: XCTestCase {
         Episode(id: id, showID: showID ?? show, title: title ?? id, summary: "", audioURL: URL(string: "https://example.org/\(id)")!,
                 published: time.map(Date.init(timeIntervalSince1970:)), duration: 75)
     }
+}
 
-    func seed(_ episodes: [Episode], day: String = "2026-12-10") throws -> EpisodeRepository.Seed {
+class EpisodeSeedFixtures: XCTestCase {
+    func seed(_ episodes: [Episode], day: String = "2026-12-10",
+              addedListings: Int? = nil) throws -> EpisodeRepository.Seed {
         struct Document: Encodable {
             let format = 1
             let captured: String
@@ -24,11 +27,173 @@ class EpisodeFixtureTests: XCTestCase {
         encoder.dateEncodingStrategy = .secondsSince1970
         let data = try encoder.encode(Document(captured: day, episodes: episodes))
         let hash = data.sha256Hex
-        return try EpisodeRepository.Seed(data: data, expectedHash: hash)
+        return try EpisodeRepository.Seed(data: data, expectedHash: hash, addedListings: addedListings)
+    }
+
+    func reviewed(_ item: Episode, post: Int = 12, possible: Bool = false) -> DiscussionRepository.EpisodeMention {
+        .init(post: post, start: 2, end: 6, show: item.showID,
+              publisher: "https://example.org/episodes/\(item.id)", label: item.title,
+              certainty: possible ? .possible : .confirmed, listing: .listed,
+              parent: post == 12 ? 11 : nil, explanation: possible ? "There are two interviews." : nil,
+              episodeID: item.id)
+    }
+
+    func reviewSeed(_ revision: String, catalog: Data, starter: EpisodeRepository.Seed,
+                    entries: [DiscussionRepository.EpisodeMention]) throws -> DiscussionRepository.Seed {
+        let rows = try JSONEncoder().encode(entries)
+        let data = Data("""
+            {"format":2,"story":50876124,"authorCount":3,"revision":"\(revision)",
+             "catalogSHA256":"\(catalog.sha256Hex)","starterSHA256":"\(starter.revision)",
+             "posts":[{"id":50876124,"state":"present","ordinal":0,"author":1},
+                      {"id":11,"parent":50876124,"state":"present","ordinal":0,"author":2},
+                      {"id":12,"parent":11,"state":"present","ordinal":0,"author":3}],
+             "mentions":[{"post":11,"show":"1050462261","method":"title","start":1,"end":5,"stance":"neutral"}],
+             "episodeMentions":\(String(decoding: rows, as: UTF8.self))}
+            """.utf8)
+        return try JSONDecoder().decode(DiscussionRepository.Seed.self, from: data)
     }
 }
 
 final class EpisodeRepositoryTests: EpisodeFixtureTests {
+    func testJointUpgradeResumesAfterStarterAndReusesPublishedListings() async throws {
+        let url = try temporaryStore()
+        let catalog = try catalog()
+        let old = try seed([episode("recent", time: 200), episode("older")])
+        let target = episode("mentioned", time: 2)
+        let starter = try seed([episode("recent", title: "Updated"), target], day: "2026-12-11", addedListings: 1)
+        let review = try reviewSeed("new", catalog: catalog, starter: starter, entries: [reviewed(target)])
+        let cursor: EpisodeRepository.Cursor
+        do {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            let episodes = EpisodeRepository(store: store)
+            let discussion = DiscussionRepository(store: store)
+            try await episodes.importSeed(old)
+            try await discussion.importSeed(DiscussionRepository.Seed.bundled())
+            let first = try await episodes.page(showID: show, limit: 1)
+            cursor = try XCTUnwrap(first.next)
+            let abandoned = try seed([episode("abandoned")], day: "2026-12-11", addedListings: 1)
+            let other = try reviewSeed("abandoned", catalog: catalog, starter: abandoned,
+                                       entries: [reviewed(abandoned.episodes[0])])
+            let started = try await discussion.importBatch(other, starter: abandoned, limit: 1)
+            XCTAssertFalse(started)
+            for _ in starter.episodes {
+                let done = try await discussion.importBatch(review, starter: starter, limit: 1)
+                XCTAssertFalse(done)
+            }
+            let cancelled = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await discussion.importSeed(review, starter: starter, batchSize: 1)
+            }
+            do {
+                try await cancelled.value
+                XCTFail("Cancellation must leave the old snapshot active")
+            } catch is CancellationError {}
+            let offsets = try await store.db.read("MATCH (s:Player) RETURN s.nextOffset AS cursor")
+            XCTAssertEqual(try offsets.first?.get("cursor", as: Int.self), starter.episodes.count)
+            let page = try await episodes.page(showID: show)
+            XCTAssertEqual(page.episodes, old.episodes)
+            let prior = try await discussion.thread(id: 50876509)
+            XCTAssertNotNil(prior)
+            let hidden = try await episodes.episode(id: target.id)
+            XCTAssertNil(hidden)
+            try await store.checkpoint()
+        }
+        for pass in 0..<2 {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            let episodes = EpisodeRepository(store: store)
+            let discussion = DiscussionRepository(store: store)
+            if pass == 0 {
+                let remaining = try await episodes.page(showID: show, after: cursor)
+                XCTAssertEqual(remaining.episodes.map(\.id), ["older"])
+                let done = try await discussion.importBatch(review, starter: starter, limit: 1)
+                XCTAssertFalse(done)
+                let offsets = try await store.db.read("MATCH (d:Discussion {revision: 'new'}) RETURN d.cursor AS cursor")
+                XCTAssertEqual(try offsets.first?.get("cursor", as: Int.self), 1)
+            }
+            try await discussion.importSeed(review, starter: starter, batchSize: 1)
+            let page = try await episodes.page(showID: show)
+            XCTAssertEqual(page.episodes, starter.episodes)
+            XCTAssertEqual(page.revision?.id, starter.revision)
+            let active = try await discussion.thread(id: 12)
+            XCTAssertEqual(active?.episodes, [target])
+            let links = try await store.db.read("MATCH (:Post)-[:REFERS_TO]->(e:Episode) RETURN e.id")
+            XCTAssertEqual(links.count, 1)
+            let discarded = try await store.db.read("MATCH (e:Episode {id:'abandoned'}) RETURN e")
+            XCTAssertTrue(discarded.isEmpty)
+            do {
+                _ = try await episodes.page(showID: show, after: cursor)
+                XCTFail("The old page must expire with publication")
+            } catch is EpisodeRepository.ExpiredCursor {}
+            let previous = try reviewSeed("downgrade", catalog: catalog, starter: old, entries: [])
+            do {
+                try await discussion.importSeed(previous, starter: old)
+                XCTFail("An older capture cannot replace a complete pair")
+            } catch is CocoaError {}
+        }
+    }
+
+    func testWithdrawalKeepsColdPlaylistQueueAndPlayerDetailsOnlyForOwners() async throws {
+        let url = try temporaryStore()
+        let catalog = try catalog()
+        let ordinary = episode("ordinary")
+        let queued = episode("queued", title: "Morning ferry")
+        let listed = episode("playlist", title: "Evening ferry")
+        let current = episode("current", title: "Night crossing")
+        let control = episode("control", title: queued.title)
+        let targets = [queued, listed, current, control]
+        let starter = try seed([ordinary] + targets, addedListings: targets.count)
+        let review = try reviewSeed("initial", catalog: catalog, starter: starter, entries: targets.map { reviewed($0) })
+        let replacement = try seed([ordinary], day: "2026-12-11", addedListings: 0)
+
+        var expected = Library()
+        expected.queue.episodeIDs = [queued.id, ordinary.id]
+        expected.playlists = [Playlist(id: "trip", name: "Trip", episodeIDs: [ordinary.id, listed.id])]
+        expected.currentID = current.id
+        for pass in 0...2 {
+            let store = try await LibraryStore.open(at: url)
+            _ = try await store.load(catalog: catalog)
+            let episodes = EpisodeRepository(store: store)
+            let discussion = DiscussionRepository(store: store)
+            if pass == 0 {
+                try await discussion.importSeed(review, starter: starter)
+                let before = try await episodes.discover()
+                XCTAssertEqual(Set(before.episodes), Set(starter.episodes))
+                // Save membership alone. No ListeningRecord edit promotes these cold rows.
+                try await store.save(expected, replacing: Library())
+                try await store.db.write("MATCH (e:Episode {id: \(current.id)}) SET e.interacted = false")
+                for item in [ordinary, queued, listed, current] { expected.remember(item) }
+                let (_, pinned) = try await store.load(catalog: catalog)
+                XCTAssertEqual(pinned, expected)
+                let withdrawn = try reviewSeed("withdrawn", catalog: catalog, starter: starter, entries: [])
+                try await discussion.importSeed(withdrawn, starter: starter)
+            } else if pass == 1 {
+                // Retire the starter too, so purgeRetired must respect the same protections.
+                let next = try reviewSeed("replacement", catalog: catalog, starter: replacement, entries: [])
+                try await discussion.importSeed(next, starter: replacement)
+            }
+
+            let (_, library) = try await store.load(catalog: catalog)
+            XCTAssertEqual(library, expected)
+            for target in targets {
+                let detail = try await episodes.episode(id: target.id)
+                XCTAssertEqual(detail, expected.records[target.id]?.episode, target.id)
+            }
+            let page = try await episodes.discover()
+            XCTAssertEqual(page.episodes, [ordinary])
+            let edges = try await counts(store)
+            XCTAssertNil(edges["EPISODE_MENTION"])
+            XCTAssertNil(edges["REFERS_TO"])
+            XCTAssertNil(edges["VERIFIED_FOR"])
+            let promoted = try await store.db.read("""
+                MATCH (e:Episode) WHERE e.interacted = true OR e.inFeed = true RETURN e.id
+                """)
+            XCTAssertTrue(promoted.isEmpty)
+            try await store.checkpoint()
+        }
+    }
+
     func testFinishedIndexTracksFieldWritesReplacementRemovalAndRollback() {
         let first = episode("first")
         let other = episode("other", showID: "another-show")
@@ -337,6 +502,62 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         }
     }
 
+    func testStarterManifestAcceptsOnlyLegacyOrCompleteVersionTwo() async throws {
+        let data = try catalog("FixtureStarterCatalog")
+        func decode(_ fields: String) throws -> EpisodeRepository.Seed {
+            let manifest = Data("""
+                {"outputSHA256":"\(data.sha256Hex)"\(fields.isEmpty ? "" : "," + fields)}
+                """.utf8)
+            return try EpisodeRepository.Seed(data: data, manifest: manifest)
+        }
+        let legacy = try decode("")
+        XCTAssertFalse(legacy.requiresReview)
+        XCTAssertEqual(legacy.episodes.count, 1)
+        for count in 0...legacy.episodes.count {
+            let paired = try decode(#""generatorVersion":2,"addedListings":\#(count)"#)
+            XCTAssertTrue(paired.requiresReview)
+            XCTAssertEqual(paired.addedListings, count)
+        }
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog())
+        let repo = EpisodeRepository(store: store)
+        let prior = try seed([episode("prior")])
+        try await repo.importSeed(prior)
+        for invalid in [
+            #""generatorVersion":1"#, #""generatorVersion":3,"addedListings":0"#,
+            #""generatorVersion":2"#, #""addedListings":0"#,
+            #""generatorVersion":null"#, #""addedListings":null"#,
+            #""generatorVersion":null,"addedListings":0"#, #""generatorVersion":2,"addedListings":null"#,
+            #""generatorVersion":"2","addedListings":0"#, #""generatorVersion":2,"addedListings":"0""#,
+            #""generatorVersion":true,"addedListings":0"#, #""generatorVersion":2,"addedListings":false"#,
+            #""generatorVersion":2,"addedListings":0.5"#, #""generatorVersion":2,"addedListings":-1"#,
+            #""generatorVersion":2,"addedListings":2"#
+        ] {
+            XCTAssertThrowsError(try decode(invalid), invalid)
+        }
+        let badHash = Data(#"{"outputSHA256":"bad","generatorVersion":2,"addedListings":0}"#.utf8)
+        XCTAssertThrowsError(try EpisodeRepository.Seed(data: data, manifest: badHash))
+        let paired = try decode(#""generatorVersion":2,"addedListings":0"#)
+        do {
+            try await repo.importSeed(paired)
+            XCTFail("Even a zero-addition starter needs the paired discussion")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileReadCorruptFile)
+        }
+        let page = try await repo.page(showID: show)
+        XCTAssertEqual(page.revision?.id, prior.revision)
+        XCTAssertEqual(page.episodes, prior.episodes)
+
+        let empty = try reviewSeed("empty", catalog: catalog(), starter: paired, entries: [])
+        let discussion = DiscussionRepository(store: store)
+        try await discussion.importSeed(empty, starter: paired, batchSize: 2)
+        let result = try await discussion.mentionedEpisodes()
+        XCTAssertTrue(result.items.isEmpty)
+        XCTAssertTrue(result.revision.coupled)
+        XCTAssertEqual(result.revision.starter, paired.revision)
+        XCTAssertEqual(result.revision.discussion, empty.revision)
+    }
+
     func testBadInputLeavesThePublishedSeedUsable() async throws {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog())
@@ -366,9 +587,10 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         let store = try await LibraryStore.open(at: temporaryStore())
         _ = try await store.load(catalog: catalog("Catalog"))
         let repo = EpisodeRepository(store: store)
-        try await repo.importSeed(snapshot)
+        let review = try await DiscussionRepository.Seed.bundled(services: production)
+        try await DiscussionRepository(store: store).importSeed(review, starter: snapshot)
         let page = try await repo.page(showID: show)
-        XCTAssertEqual(page.revision?.captured, "2026-12-14")
+        XCTAssertEqual(page.revision?.captured, "2026-12-15")
         XCTAssertFalse(page.episodes.isEmpty)
         let links = try await store.db.read("MATCH (:Podcast)-[:PUBLISHED]->(e:Episode) RETURN e.id")
         XCTAssertEqual(links.count, snapshot.episodes.count)

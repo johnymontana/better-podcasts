@@ -48,9 +48,14 @@ extension XCTestCase {
 
 @MainActor
 extension XCTestCase {
+    var atlasLights: String { "episode.65fb261ceebec19907ed14c272ed23d4bd3ffc202a2544cafffb96affbf48c1b" }
+    var atlasNight: String { "episode.ee104b5016f1a3d16fa864152cb363d30780404b7f1e87a75c2dbe60461c5db9" }
+    var portLights: String { "episode.5dee078a0e964e41e72bf9ba186ed3e0ddce7dceca9a99166763959b1d8118ac" }
+
     func openDiscover(
         largeText: Bool = false, feed: String = "offline", download: String = "normal",
-        discussion: String? = nil, model: String? = nil, transcript: String? = nil, speech: String? = nil
+        discussion: String? = nil, model: String? = nil, transcript: String? = nil, speech: String? = nil,
+        forbidRequests: Bool = false
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -64,6 +69,7 @@ extension XCTestCase {
         app.launchEnvironment["BP_TEST_MODEL"] = model
         app.launchEnvironment["BP_TEST_TRANSCRIPT"] = transcript
         app.launchEnvironment["BP_TEST_SPEECH"] = speech
+        if forbidRequests { app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1" }
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
@@ -234,6 +240,16 @@ extension XCTestCase {
         guard !reached(3) else { return }
         if control.isHittable { control.tap() }
         XCTAssertTrue(reached(10), "Navigation did not complete")
+    }
+
+    func selectEpisodeTopic(_ name: String, in app: XCUIApplication) {
+        tap(app.buttons["Filter episodes, All topics"], in: app)
+        // After scrolling at larger text sizes, the picker can appear before it accepts taps.
+        let option = app.buttons[name]
+        XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        navigate(option, in: app) { timeout in
+            app.buttons["Filter episodes, \(name)"].waitForExistence(timeout: timeout)
+        }
     }
 
     func openAcquiredFromDiscover(_ app: XCUIApplication) {

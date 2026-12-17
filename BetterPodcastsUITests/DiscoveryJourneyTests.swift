@@ -134,8 +134,7 @@ final class DiscoverJourneyTests: XCTestCase {
 final class TopicFilterTests: XCTestCase {
     func testOverrideAndCorrectionKeepSelectionUntilReset() {
         let app = openDiscover(feed: "topics")
-        tap(app.buttons["Filter episodes, All topics"], in: app)
-        app.buttons["Business"].tap()
+        selectEpisodeTopic("Business", in: app)
         XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
         let acquired = app.buttons["show.1050462261"]
         acquired.tap()
@@ -152,8 +151,7 @@ final class TopicFilterTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "normal"
         app.launch()
-        tap(app.buttons["Filter episodes, All topics"], in: app)
-        app.buttons["Science"].tap()
+        selectEpisodeTopic("Science", in: app)
         XCTAssertTrue(app.buttons[ferry].waitForExistence(timeout: 5))
         acquired.tap()
         XCTAssertTrue(publisher.waitForExistence(timeout: 5))
@@ -168,9 +166,7 @@ final class TopicFilterTests: XCTestCase {
 
     func testFilterOfflineWithLargerText() {
         let app = openDiscover(largeText: true)
-        tap(app.buttons["Filter episodes, All topics"], in: app)
-        app.buttons["Business"].tap()
-        XCTAssertTrue(app.buttons["Filter episodes, Business"].waitForExistence(timeout: 5))
+        selectEpisodeTopic("Business", in: app)
         capture("Selected topic at accessibility large")
         tap(app.buttons[ferry], in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))

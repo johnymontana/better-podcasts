@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "captured": "2026-12-14",
+  "catalogSHA256": "4797a78a2088f87138ba9ae31b7b5ccbf81cf72c6eb7afea3d8282bfea10d5e5",
+  "frozenSHA256": "a613b88a4d6158f58b8cfbe6a97e440ec7e6f338b70659c1ccb8db05d1c24e1b",
+  "outputSHA256": "10a6893987ae83c5c5dc7deb83cd0aa245b304eb0d5c4c20580b838d698c0619",
+  "bytes": 1477,
+  "listings": 7,
+  "shows": 2,
+  "missing": [],
+  "distribution": "Separate maintainer approval required. Listing metadata only. No audio.",
+  "sources": [
+    {
+      "captured": "2026-12-14",
+      "feed": "https://example.org/atlas.rss",
+      "sha256": "ef7d999a39ac47268d73a61deb375b0fd415acbf2684e4d8a55494fff654b72c",
+      "showID": "atlas",
+      "count": 3,
+      "commentID": 2
+    },
+    {
+      "captured": "2026-12-14",
+      "feed": "https://example.org/port.rss",
+      "sha256": "c947fc8fbab24a709b0fe27d670ef5f54cb4cca2b724b36840e48579542a7e75",
+      "showID": "port",
+      "count": 4,
+      "commentID": 4
+    }
+  ],
+  "generatorVersion": 2,
+  "addedListings": 1,
+  "episodeReviewSHA256": "71074df23787e681daa7e6a334c527cda5b3a51dd2f1b7e8ec0cab9b61a8e9f1",
+  "episodeFactsSHA256": "8b843a0c664155e2cd038c0691599ef11a455e9f571f261c11561cc5b2e814ec"
+}

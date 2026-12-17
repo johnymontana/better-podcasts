@@ -3,7 +3,7 @@
 A native SwiftUI podcast player for iPhone and iPad, built around one conversation, [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Every show traces to the original post or a reply. Follow a recommendation back to its source, build a playlist and take it offline.
 
 <p align="center">
-  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Discover with the Ask HN collection, topic picker and dated starter listings"></a>
+  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Offline Discover with the show shelf, Episodes mentioned on HN and starter listings"></a>
   <a href="Docs/Screenshots/Acquired.png"><img src="Docs/Screenshots/Acquired.png" width="31%" alt="Acquired with the publisher feed, follow control and discussion link"></a>
   <a href="Docs/Screenshots/Player.png"><img src="Docs/Screenshots/Player.png" width="31%" alt="Now Playing with Acquired artwork, progress and transport controls"></a>
 </p>
@@ -22,15 +22,19 @@ The project and shared scheme are included. If you change the target structure, 
 
 ## Offline discussion
 
-Open **Acquired** in Discover, scroll to **Also recommended** and tap **See who recommended both** under **Dan Carlin’s Hardcore History**. Two people recommended both shows. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
+Open **[Discover → Episodes mentioned on HN](Docs/PlayerGuide.md#episodes-mentioned-on-hn)** to browse [confirmed mentions](Docs/Screenshots/ReviewedEpisodes.png) and possible matches before refreshing a feed. Tap a listing to save it or add it to Up Next. Under **From Hacker News**, choose a source to read the thread offline.
+
+To see which shows people recommended together, open **Acquired** in Discover, scroll to **Also recommended** and tap **See who recommended both** under **Dan Carlin’s Hardcore History**. Two people recommended both shows. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
 
 <p align="center">
   <a href="Docs/Screenshots/Recommendations.png"><img src="Docs/Screenshots/Recommendations.png" width="31%" alt="Two contributors recommended Acquired and Hardcore History, with their source item IDs"></a>
-  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with a parent, a reply and two positive mentions"></a>
+  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with the confirmed Visa episode, parent, reply and shows mentioned"></a>
   <a href="Docs/Screenshots/Search.png"><img src="Docs/Screenshots/Search.png" width="31%" alt="Local results for Nvidia in Acquired episodes, marked Listing only"></a>
 </p>
 
-**Shared recommendations · Source thread · Local search.** The [December 14 snapshot](Data/Discussion/2026-12-14/Review.md) preserves 455 thread positions, 357 contributor IDs and 518 reviewed show links. Only the 261 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
+**Shared recommendations · Source thread · Local search.** The [December 15 snapshot](Data/Discussion/2026-12-15/Review.md) preserves 518 thread positions, 401 contributor IDs and 551 reviewed show links. Only the 273 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
+
+The review connects 59 posts to 98 episodes. It records 56 confirmed and 45 possible associations. Three episodes have two sources each. The starter includes 92 of the episodes. For example, item 50877348 identifies Acquired’s **How Visa built its payment network**, which you can save before refreshing. For six others you can inspect the source even though a listing is unavailable.
 
 The Search screenshot uses two synthetic Nvidia listings in an isolated simulator library. To try local search with publisher data, refresh a show while connected, then enable Offline mode and search for a phrase in its cached titles or notes. **Listing only** means the episode still needs audio. Open **Download options** to stay offline or explicitly reconnect and download.
 
@@ -50,7 +54,7 @@ The Search screenshot uses two synthetic Nvidia listings in an isolated simulato
 
 | Available on the device | When a connection helps |
 | --- | --- |
-| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 897 dated listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
+| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 977 listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
 | Follow shows, edit playlists, inspect recommendations and search indexed text. | Fetch artwork and publisher transcripts. Read the original posts on Hacker News. |
 | Play verified downloads, resume a queue and read saved transcripts. | Stream or download audio. The app ships without recordings. |
 
@@ -71,7 +75,7 @@ See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcr
 
 [![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credited people and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
 
-**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. The dashed relationships require episode-specific evidence. The December snapshot has no verified episode links, so episode details point to the show’s source. The three circles below the divider are records the app reads by property.
+**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. Each `EPISODE_MENTION` records certainty and availability. Only 53 confirmed associations with exact listings create `VERIFIED_FOR` and `REFERS_TO` links. Episodes without an association fall back to the show’s source. The three circles below the divider are records the app reads by property.
 
 ### Which other shows did the same people recommend?
 
@@ -89,7 +93,7 @@ ORDER BY supporters DESC, id
 LIMIT 10
 ```
 
-The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts a contributor once even if they repeat a recommendation. The active catalog and discussion revisions keep withdrawn sources out of the result. With the bundled data, **Dan Carlin’s Hardcore History** has two supporters. **Syntax**, **Lex Fridman Podcast** and **Tatort Kunst** each have one.
+The two `MATCH` clauses let a single post support both shows. `DISTINCT` counts a contributor once even if they repeat a recommendation. The active catalog and discussion revisions keep withdrawn sources out of the result. With the bundled data, **Dan Carlin’s Hardcore History** has two supporters. **Syntax**, **Lex Fridman Podcast**, **My First Million** and **Tatort Kunst** each have one.
 
 ### Library, discovery and search
 

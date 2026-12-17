@@ -407,6 +407,12 @@ private struct EpisodePicker: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let list: Playlist
+    private struct Search: Equatable {
+        let query: String
+        let version: LibraryStore.Revision?
+    }
+    private var search: Search { Search(query: query, version: app.listingVersion) }
+    @State private var loaded: Search?
     @State private var selected: [Episode] = []
     @State private var query = ""
     @State private var episodes: [Episode] = []
@@ -419,11 +425,12 @@ private struct EpisodePicker: View {
         NavigationStack {
             List {
                 SearchField(text: $query, prompt: "Episode or show").listRowBackground(Color.clear).rowButtons()
-                ForEach(episodes) { episode in
+                ForEach(loaded == search ? episodes : []) { episode in
                     let added = list.episodeIDs.contains(episode.id)
                     let checked = selected.contains { $0.id == episode.id }
                     let show = app.shows[episode.showID]
                     Button {
+                        guard loaded == search, episodes.contains(where: { $0.id == episode.id }) else { return }
                         if checked { selected.removeAll { $0.id == episode.id } }
                         else { selected.append(episode) }
                     } label: {
@@ -460,16 +467,19 @@ private struct EpisodePicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
+                        guard loaded?.version == app.listingVersion else { return }
                         app.add(selected, to: list.id)
                         dismiss()
-                    }.disabled(selected.isEmpty)
+                    }.disabled(selected.isEmpty || loaded?.version != app.listingVersion)
                 }
             }
-            .task(id: [query, app.snapshot?.id ?? "", app.feedRevision ?? ""]) { await load() }
+            .task(id: search) { await load() }
         }
     }
 
     private func load(after cursor: EpisodeRepository.Cursor? = nil) async {
+        let input = search
+        guard cursor == nil || (loaded == input && cursor == next) else { return }
         let token = UUID()
         request = token
         loading = true
@@ -480,8 +490,15 @@ private struct EpisodePicker: View {
         }
         defer { if request == token { loading = false } }
         do {
-            guard let page = try await app.episodes?.playlistPage(matching: query, after: cursor),
-                  token == request, !Task.isCancelled else { return }
+            let (page, retained) = try await app.readListings { repository in
+                let page = try await repository.playlistPage(matching: input.query, after: cursor)
+                let retained = loaded?.version == input.version ? nil :
+                    try await repository.playlistSelection(ids: selected.map(\.id))
+                return (page, retained)
+            }
+            guard token == request, input == search else { return }
+            if let retained { selected = retained }
+            loaded = input
             episodes += page.episodes
             next = page.next
         } catch is EpisodeRepository.ExpiredCursor {

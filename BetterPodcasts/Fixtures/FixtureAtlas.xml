@@ -1,0 +1,4 @@
+<rss><channel>
+  <item><title>Same publisher title</title><guid>old</guid><enclosure url="https://example.org/atlas/old.mp3"/></item>
+  <item><title>Evening ferry</title><guid>older</guid><enclosure url="https://example.org/atlas/older.mp3"/></item>
+</channel></rss>

@@ -10,8 +10,7 @@ final class ShowListing {
         let oldestFirst: Bool
         let finished: Set<String>?
         let audio: [String: VerifiedAudio]?
-        let snapshot: String?
-        let feed: String?
+        let publication: LibraryStore.Revision?
 
         var filtered: Bool { !title.isEmpty || finished != nil || audio != nil }
     }
@@ -54,17 +53,22 @@ final class ShowListing {
     }
 
     private func read(_ input: Lookup, in app: AppModel, previous: Page?) async {
-        guard let repository = app.episodes, !Task.isCancelled else { return }
+        guard input.publication == app.listingVersion, !Task.isCancelled else { return }
         let request = Phase.reading(UUID())
         phase = request
         defer { if phase == request { phase = .idle } }
         do {
             let filter = try await app.showFilter(for: input)
             guard phase == request else { return }
-            let batch = try await repository.page(showID: input.showID, filter: filter, after: previous?.next)
+            guard input.publication == app.listingVersion else { return }
+            let batch = try await app.readListings {
+                try await $0.page(showID: input.showID, filter: filter, after: previous?.next)
+            }
             guard phase == request, !Task.isCancelled else { return }
             page = Page(lookup: input, episodes: (previous?.episodes ?? []) + batch.episodes,
                         next: batch.next, source: batch.source, revision: batch.revision)
+        } catch is CancellationError {
+            return
         } catch is EpisodeRepository.ExpiredCursor {
             if phase == request, previous != nil { await load(input, in: app) }
         } catch {
@@ -79,7 +83,7 @@ extension AppModel {
         let finished = unplayed ? library.records.finished(in: showID) : nil
         return .init(showID: showID, title: title, oldestFirst: oldestFirst, finished: finished,
                      audio: localOnly ? downloads.readyAudio(for: showID) : nil,
-                     snapshot: snapshot?.id, feed: feedRevision)
+                     publication: listingVersion)
     }
 
     fileprivate func showFilter(for input: ShowListing.Lookup) async throws -> EpisodeRepository.ShowFilter {

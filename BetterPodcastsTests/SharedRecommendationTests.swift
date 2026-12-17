@@ -13,13 +13,35 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
 
     func testPairFixtureCannotSupplyVotesToTheLiveCatalog() async throws {
         let live = AppServices(environment: ["BP_TEST_MODE": "live", "BP_TEST_DISCUSSION": "retracted"])
-        XCTAssertEqual(live.catalogName, "Catalog")
+        XCTAssertEqual(live.resources.catalog, "Catalog")
         let seed = try await DiscussionRepository.Seed.bundled(services: live)
         let release = try await DiscussionRepository.Seed.bundled(services: AppServices(environment: [:]))
         XCTAssertEqual(seed.revision, release.revision)
-        XCTAssertEqual(seed.mentions.count, 518)
+        XCTAssertEqual(seed.mentions.count, 551)
+        XCTAssertEqual(seed.mentions.filter { $0.stance == "positive" }.count, 273)
         XCTAssertEqual(seed.mentions.map(\.post), release.mentions.map(\.post))
         XCTAssertFalse(seed.mentions.contains { $0.post == 11 || $0.post == 12 })
+    }
+
+    func testBundledSupportersUseOnlyIndependentPositiveShowEvidence() async throws {
+        let services = AppServices(environment: [:])
+        let store = try await LibraryStore.open(at: temporaryStore())
+        _ = try await store.load(catalog: catalog("Catalog"))
+        let repo = DiscussionRepository(store: store)
+        let seed = try await DiscussionRepository.Seed.bundled(services: services)
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        try await repo.importSeed(seed, starter: starter)
+        let ranked = try await repo.recommendations(for: show)
+        XCTAssertEqual(ranked, [
+            .init(id: history, supporters: [
+                .init(id: 2, seedPosts: [50876509], candidatePosts: [50876509]),
+                .init(id: 7, seedPosts: [50877348], candidatePosts: [50877348])
+            ]),
+            .init(id: "1253186678", supporters: [.init(id: 6, seedPosts: [50876718], candidatePosts: [50876698])]),
+            .init(id: "1434243584", supporters: [.init(id: 331, seedPosts: [50885967], candidatePosts: [50885967])]),
+            .init(id: "1469759170", supporters: [.init(id: 385, seedPosts: [50890663], candidatePosts: [50890663])]),
+            .init(id: "1704972975", supporters: [.init(id: 6, seedPosts: [50876718], candidatePosts: [50876698])])
+        ])
     }
 
     func testSingleCommentAndRepeatBySameContributor() async throws {
@@ -40,6 +62,35 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
         XCTAssertEqual(repeated.first?.supporters, [
             .init(id: 2, seedPosts: [11, 50876509], candidatePosts: [12, 50876509])
         ])
+    }
+
+    func testOnlyANewReviewPromotesAnEpisodeAndNeverChangesSupporters() async throws {
+        let store = try await LibraryStore.open(at: temporaryStore())
+        let catalog = try catalog(pair)
+        _ = try await store.load(catalog: catalog)
+        let repo = DiscussionRepository(store: store)
+        let original = try await review()
+        try await repo.importSeed(original)
+        let ranked = try await repo.recommendations(for: show)
+        XCTAssertEqual(ranked.first?.supporters.map(\.id), [2, 3])
+        let item = episode("guest")
+        let starter = try seed([item], addedListings: 1)
+        for possible in [true, false] {
+            var replacement = try reviewSeed(possible ? "possible" : "confirmed", catalog: catalog, starter: starter,
+                                              entries: [reviewed(item, possible: possible)])
+            replacement.posts = original.posts
+            replacement.mentions = original.mentions
+            try await repo.importSeed(replacement, starter: starter)
+            let promoted = try await repo.mentionedEpisodes()
+            XCTAssertEqual(promoted.items.map(\.certainty), [possible ? .possible : .confirmed])
+            let edges = try await counts(store)
+            XCTAssertEqual(edges["VERIFIED_FOR"] ?? 0, possible ? 0 : 1)
+            XCTAssertEqual(edges["REFERS_TO"] ?? 0, possible ? 0 : 1)
+            let same = try await repo.recommendations(for: show)
+            XCTAssertEqual(same, ranked)
+            let sources = try await repo.answerSources(show: show, post: 12, term: "guest")
+            XCTAssertFalse(sources.contains { $0.post?.id == 12 })
+        }
     }
 
     func testIndependentEvidenceAndWithdrawalAcrossReopen() async throws {

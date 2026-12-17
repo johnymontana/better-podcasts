@@ -78,7 +78,9 @@ actor FeedRefresh {
         defer { release(id, for: show.feed) }
         return try await withTaskCancellationHandler {
             let update = try await task.value
-            try Task.checkCancellation()
+            // A committed correction must reach the library even if the
+            // publication just cancelled its requesting view.
+            if update.revision == nil { try Task.checkCancellation() }
             return update
         } onCancel: {
             Task { await self.release(id, for: show.feed) }
@@ -116,7 +118,7 @@ extension EpisodeRepository {
     // or replace a newer listing, even if the transport ignored cancellation.
     func publish(_ items: [Episode]?, for show: Podcast, status: FeedStatus,
                  credits: FeedCredits = FeedCredits()) async throws -> FeedUpdate {
-        try await store.db.write { tx in
+        let (update, snapshot) = try await store.db.write { tx in
             guard try Self.status(tx, show: show).generation == status.generation else { throw CancellationError() }
             var update = FeedUpdate(status: status)
             let generation = UUID().uuidString
@@ -146,43 +148,57 @@ extension EpisodeRepository {
                     p.checked = \(status.checked?.timeIntervalSince1970), p.retry = \(status.retry?.timeIntervalSince1970),
                     p.serverDeadline = \(status.serverDeadline), p.feedError = \(status.lastError)
                 """)
-            return update
+            let snapshot = try update.revision == nil ? nil : store.capturePublication(in: tx)
+            return (update, snapshot)
         }
+        if let snapshot { await store.publication.install(snapshot) }
+        return update
+    }
+
+    private struct FeedEntry {
+        let episode: Episode
+        let inFeed: Bool
+        let ordinary: Bool
+        let protected: Bool
+        let reviewed: Bool
+        let generated: Bool
     }
 
     private static func merge(_ items: [Episode], into show: String, tx: Transaction, update: inout FeedUpdate) throws -> Set<String> {
-        var keep = Set<String>()
-        for row in try tx.run("""
-            MATCH (:Playlist)-[:CONTAINS]->(e:Episode {showID: \(show)}) RETURN e.id AS id
-            """) {
-            keep.insert(try row.get("id"))
-        }
-        var existing: [String: Episode] = [:]
-        var listed = Set<String>()
+        var existing: [String: FeedEntry] = [:]
         for row in try tx.run("""
             MATCH (s:Player), (p:Podcast {id: \(show)})-[:PUBLISHED]->(e:Episode)
-            WITH s, p, e, e.interacted = true OR e.saved = true OR e.downloaded = true
-                OR e.pinned = true OR s.currentID = e.id OR e.id IN \(Array(keep)) AS protected
+            WITH s, p, e, \(Self.listenerOwned) OR e.saved = true OR e.downloaded = true OR e.pinned = true AS protected
             WHERE protected OR \(Self.isListed)
-            RETURN \(Self.metadata) AS entry, e.inFeed AS listed, protected
+            RETURN \(Self.metadata) AS entry, e.inFeed AS inFeed, protected,
+                \(Self.ordinary) AS ordinary, \(Self.reviewed) AS reviewed, e.seedOwned AS generated
             """) {
             let episode = try row.decode(Episode.self, column: "entry")
-            existing[episode.id] = episode
-            if try row.get("listed", as: Bool?.self) == true { listed.insert(episode.id) }
-            if try row.get("protected", as: Bool?.self) == true { keep.insert(episode.id) }
+            existing[episode.id] = try FeedEntry(episode: episode, inFeed: row.get("inFeed") ?? false,
+                ordinary: row.get("ordinary") ?? false, protected: row.get("protected") ?? false,
+                reviewed: row.get("reviewed") ?? false, generated: row.get("generated") ?? false)
         }
 
-        // A short feed may omit last week's episodes. Trim by date across both
-        // sources and still accept corrections to older, protected episodes.
-        var merged = existing
+        // Keep the newest 100 across short feeds and accept publisher corrections
+        // even for older protected episodes. Review alone never grants feed membership.
+        var merged = existing.mapValues(\.episode)
         for episode in items { merged[episode.id] = episode }
-        keep.formUnion(merged.values.sorted {
+        let incoming = Set(items.map(\.id))
+        let newest = merged.values.filter { episode in
+            let old = existing[episode.id]
+            return incoming.contains(episode.id) || old?.ordinary == true || old?.protected == true
+        }.sorted {
             let lhs = $0.published ?? .distantPast, rhs = $1.published ?? .distantPast
             return lhs == rhs ? $0.id < $1.id : lhs > rhs
-        }.prefix(100).map(\.id))
-        update.removed = existing.keys.filter { !keep.contains($0) }
-        update.changed = keep.compactMap { id in
-            guard let item = merged[id], !listed.contains(id) || existing[id] != item else { return nil }
+        }.prefix(100)
+        let feed = Set(newest.map(\.id)).union(existing.values.filter(\.protected).map(\.episode.id))
+        let retained = feed.union(existing.values.filter(\.reviewed).map(\.episode.id))
+        update.removed = existing.keys.filter { !retained.contains($0) }
+        update.changed = retained.compactMap { id in
+            let old = existing[id]
+            guard let item = merged[id], old?.episode != item || old?.inFeed != feed.contains(id)
+                    || (old?.generated == true && incoming.contains(id))
+            else { return nil }
             return item
         }
         if !update.changed.isEmpty {
@@ -190,9 +206,11 @@ extension EpisodeRepository {
                 UNWIND \(try CypherValue(encoding: update.changed)) AS item
                 MATCH (p:Podcast {id: \(show)}) WHERE item.showID = p.id
                 MERGE (e:Episode {id: item.id})
+                WITH e, item, p WHERE e.showID IS NULL OR e.showID = p.id
                 SET e += item, e.published = item.published, e.publisherTags = item.publisherTags,
                     e.publisherFiles = item.publisherFiles,
-                    e.seedOwned = false, e.inFeed = true
+                    e.seedOwned = CASE WHEN item.id IN \(Array(incoming)) THEN false ELSE e.seedOwned END,
+                    e.inFeed = item.id IN \(Array(feed))
                 \(SearchRepository.indexEpisode)
                 MERGE (p)-[:PUBLISHED]->(e)
                 RETURN e.id
@@ -200,11 +218,19 @@ extension EpisodeRepository {
             guard result.count == update.changed.count else { throw CocoaError(.fileReadCorruptFile) }
         }
         if !update.removed.isEmpty {
+            // A starter may still own the dormant node after a feed eviction.
+            // Keep the publisher evidence and drop only its active resolution.
             try tx.run("""
-                UNWIND \(update.removed) AS id MATCH (e:Episode {id:id})
-                REMOVE e.inFeed WITH e WHERE e.pendingSeed IS NULL DETACH DELETE e
+                MATCH (s:Player), (n:Post)-[r:REFERS_TO]->(e:Episode)
+                WHERE n.revision = s.discussion AND e.id IN \(update.removed)
+                DELETE r
+                """)
+            try tx.run("""
+                MATCH (s:Player) UNWIND \(update.removed) AS id MATCH (e:Episode {id:id})
+                REMOVE e.inFeed WITH e, s WHERE e.pendingSeed IS NULL AND (e.seed IS NULL OR e.seed <> s.seed)
+                DETACH DELETE e
                 """)
         }
-        return keep
+        return retained
     }
 }

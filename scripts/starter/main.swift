@@ -22,7 +22,7 @@ struct Feed: Encodable {
     let failure: String?
 }
 
-let catalog = try Data(contentsOf: URL(filePath: "BetterPodcasts/Resources/Catalog.json"))
+let catalog = try Data(contentsOf: URL(filePath: CommandLine.arguments[2]))
 let shows = try JSONDecoder().decode([Podcast].self, from: catalog)
 let encoder = JSONEncoder()
 encoder.dateEncodingStrategy = .secondsSince1970

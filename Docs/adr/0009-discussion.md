@@ -3,7 +3,8 @@ type: adr
 area: discovery
 date: 2026-12-14
 name: 0009-discussion
-status: accepted
+status: superseded
+status_note: Retain the tree and show review. Replace the episode evidence and publication rules.
 tags:
   - hacker-news
   - offline
@@ -14,6 +15,7 @@ REFERENCES:
   - "[[adr/0002-discussion-catalog]]"
   - "[[adr/0003-on-device-library]]"
   - "[[adr/0008-feed-refresh]]"
+  - "[[adr/0031-reviewed-episode-evidence]]"
 ---
 
 # 0009: Publish the reviewed discussion by revision and retain missing positions
@@ -66,3 +68,9 @@ graph without changing listener data. Verify interruptions, repeated imports,
 withdrawals before and after a feed check and missing authors on reopened
 libraries. Until review releases context, readers see the item’s position
 and available replies.
+
+## Later references
+
+[ADR-0031](./0031-reviewed-episode-evidence.md)
+keeps the tree and show evidence, separates possible matches and ties listed
+references to the matching starter.

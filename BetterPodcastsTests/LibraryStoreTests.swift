@@ -224,7 +224,7 @@ final class LibraryStoreTests: XCTestCase {
 
         init(_ isolated: AppServices) async throws {
             var services = isolated
-            services.fixtures = FixtureServices(isBaseline: true, forbidRequests: true)
+            services.fixtures = FixtureServices(variant: .init(environment: ["BP_TEST_MODE": "baseline"]), forbidRequests: true)
             services.policy.setOffline(true)
             await services.policy.confirmOffline()
             self.services = services

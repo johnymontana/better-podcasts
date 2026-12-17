@@ -13,11 +13,12 @@ The [single player job on PR #62](https://github.com/johnymontana/better-podcast
 hit the 100-minute test limit before Xcode could finalize its results. The
 player tests now run serially on each of two independent macOS runners.
 **BetterPodcasts (library UI)** runs the UI suites listed in
-[`library_suites`](../scripts/ci/test.sh), including offline, playback and queue journeys.
+[`library_suites`](../scripts/ci/test.sh), including offline, playback, queue and episode mention journeys.
 **BetterPodcasts (core)** runs everything else, including new suites, discovery
 timings and the offline search benchmark. The same list selects tests on one
-runner and excludes them on the other. Each player job allows 100 minutes for
-testing and 10 more for setup and reporting.
+runner and excludes them on the other. After a [140-minute single-runner timeout](https://github.com/johnymontana/better-podcasts/actions/runs/49705221130/job/153112079562),
+each player job allows 140 minutes for testing and 10 more for setup and reporting.
+Both jobs print running counts without assertion text or app output.
 
 The design walkthroughs run on a third runner with 25 minutes for testing in a
 30-minute job. Both schemes run on every change, including changes to the mock.
@@ -76,6 +77,8 @@ a named iOS 26.5 simulator. Use different simulators for concurrent runs.
 ```sh
 results=$(mktemp -d)
 bash scripts/ci/test.sh BetterPodcasts "$results/core" core
+python3 scripts/ci/baselines.py "$results/core/BetterPodcasts.xcresult" --discovery
+bash scripts/ci/export-search.sh "$results/core/BetterPodcasts.xcresult" "$results/search-baseline.json"
 bash scripts/ci/test.sh BetterPodcasts "$results/library" library
 ```
 
@@ -217,18 +220,22 @@ the bundled positions, and withdraw references before and after feed refresh.
    Compare Acquired → From Hacker News → Read discussion with the
    [show](../DesignSpike/Previews/show.png), [thread](../DesignSpike/Previews/thread.png)
    and [episode](../DesignSpike/Previews/episode.png) on iPhone and iPad.
-   Open the original post, go back and follow the first reply. Morning ferry
-   stands in for the mock Visa route. On its detail, **This episode** returns
+   Open the original post, go back and follow the first reply. The fixture
+   links to **Morning ferry**. On its detail, **This episode** returns
    to the reply. Verify **Shows mentioned** leads to the matching catalog show.
 2. Follow the removed comment and its surviving reply. Use Back to return to
    Acquired. With large text, dark appearance, VoiceOver and Reduce Motion,
    check that the parent, indented replies, missing content, verified episode
    and optional external action remain distinguishable. Avoid the website in
    fixture mode. Relaunch with the same UUID and repeat.
+   The [synthetic evidence check](DiscoveryChecks.md#review-the-evidence)
+   rejects a question about Visa at 50877348. It uses separate test data.
 3. On a fresh production install in Airplane Mode, navigate to item 50876509
-   from Acquired. Check the parent 50876124 and reply 50877348. The
-   [audited snapshot](../Data/Discussion/README.md) withholds text and the
-   unverified Visa reference. Expect **Show only** on cached episode details.
+   from Acquired before refreshing any feeds. Check the parent 50876124
+   and open reply 50877348. The [approved snapshot](../Data/Discussion/2026-12-15/Review.md)
+   withholds comment text. Open the confirmed **How Visa built its payment network**
+   listing and tap **This episode** to return to reply 50877348. Expect
+   **Show only** on unrelated Acquired episodes with no episode reference.
    Record physical device results and outstanding issues in
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
 
@@ -262,7 +269,8 @@ duplicate posts and ties at the ten-show limit.
    [#18](https://github.com/johnymontana/better-podcasts/issues/18).
    With the [December release data](../Data/Discussion/README.md), Acquired
    and Hardcore History have two shared contributors. Expect items 50876509
-   and 50877348, no text and no episode-specific links.
+   and 50877348 without comment text. The reply at 50877348 links to
+   Acquired’s Visa episode. The Mongol series has no individual link.
 
 ## Reviewed topics
 

@@ -3,7 +3,8 @@ type: adr
 area: catalog
 date: 2026-12-14
 name: 0005-starter-catalog
-status: accepted
+status: superseded
+status_note: Retain ordinary selection and safety checks. Extend coverage for reviewed episodes.
 tags:
   - offline
   - rss
@@ -11,6 +12,7 @@ title: Build the first episode listings from a dated public feed snapshot
 REFERENCES:
   - "[[adr/0002-discussion-catalog]]"
   - "[[adr/0003-on-device-library]]"
+  - "[[adr/0032-mentioned-episode-listings]]"
 ---
 
 # 0005: Build the first episode listings from a dated public feed snapshot
@@ -48,3 +50,8 @@ candidate offline from frozen inputs and compare bytes before promotion.
 Withdraw or replace an invalid candidate. Importers must protect newer
 metadata and listening state under [ADR-0003](./0003-on-device-library.md)
 and tolerate missing listings while retaining access to the local library.
+
+## Later references
+
+[ADR-0032](./0032-mentioned-episode-listings.md)
+preserves the ordinary selection and adds approved listings by exact episode ID.

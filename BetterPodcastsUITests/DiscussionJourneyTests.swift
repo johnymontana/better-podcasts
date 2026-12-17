@@ -2,6 +2,63 @@ import XCTest
 
 @MainActor
 final class ThreadNavigationTests: XCTestCase {
+    func testReviewedEpisodeLinksAndUnavailableListing() {
+        let app = openDiscover(discussion: "episodes", forbidRequests: true)
+        tap(app.buttons["Episodes mentioned on HN"], in: app)
+        XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Possible episodes"].exists)
+        let lights = app.buttons[atlasLights]
+        XCTAssertTrue(lights.label.contains("Atlas"))
+        XCTAssertTrue(lights.label.contains("This episode"))
+        XCTAssertTrue(lights.label.contains("Listing only"))
+        capture("Reviewed episode mentions")
+        tap(lights, in: app)
+        let possible = app.buttons["discussion.source.3"]
+        XCTAssertTrue(possible.waitForExistence(timeout: 5))
+        let confirmed = app.buttons["discussion.source.2"]
+        XCTAssertTrue(confirmed.label.contains("This episode"))
+        XCTAssertTrue(confirmed.label.contains("Item 2"))
+        XCTAssertTrue(possible.label.contains("Item 3"))
+        XCTAssertTrue(possible.label.contains("Possible match"))
+        XCTAssertTrue(possible.label.contains("The guest appeared twice."))
+        capture("Two sources with different certainty")
+        tap(possible, in: app)
+        XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(lights.label.contains("Possible match"))
+        XCTAssertFalse(app.buttons["Play First trip of the day"].exists)
+        let night = app.buttons[atlasNight]
+        capture("Nested reply and its possible matches")
+        tap(night, in: app)
+        XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
+        let single = app.buttons["Read discussion"]
+        XCTAssertTrue(single.label.contains("From Hacker News"))
+        XCTAssertTrue(single.label.contains("Read discussion"))
+        XCTAssertTrue(single.label.contains("The guest appeared twice."))
+        capture("Single source · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        for _ in 0..<3 { app.navigationBars.buttons.firstMatch.tap() }
+        let unavailable = app.buttons["unavailable.port.4"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertTrue(unavailable.label.contains("A vanished film"))
+        XCTAssertTrue(unavailable.label.contains("Listing unavailable"))
+        tap(unavailable, in: app)
+        XCTAssertTrue(app.staticTexts["Item 4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Play A vanished film"].exists)
+        // Item 4 also names one eligible Port episode. Only that episode has controls.
+        XCTAssertEqual(app.buttons.matching(identifier: "Episode options").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 1)
+        XCTAssertTrue(app.buttons["Play Lights at the harbor"].exists)
+        XCTAssertFalse(app.buttons["Save Episode"].exists)
+        XCTAssertFalse(app.buttons["Play Next"].exists)
+        XCTAssertFalse(app.buttons["Play Last"].exists)
+        capture("Source-only reference beside an eligible listing")
+        let website = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Open item on Hacker News'")
+        ).firstMatch
+        XCTAssertFalse(website.exists)
+        XCTAssertTrue(app.staticTexts["Item 4"].exists)
+    }
+
     func testOfflineNestedRepliesAtLargeText() {
         let app = openDiscover(largeText: true)
         app.buttons["See all shows"].tap()
@@ -58,6 +115,42 @@ final class ThreadNavigationTests: XCTestCase {
 
 @MainActor
 final class SupporterNavigationTests: XCTestCase {
+    func testRetryRetractionWithOpenEvidence() {
+        let app = openDiscover(discussion: "pair")
+        let acquired = app.buttons["show.1050462261"]
+        let partner = app.buttons["recommended.173001861"]
+        let evidence = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch
+        tap(acquired, in: app)
+        XCTAssertTrue(partner.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchEnvironment["BP_TEST_DISCUSSION"] = "retracted"
+        app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
+        app.launch()
+        XCTAssertTrue(acquired.waitForExistence(timeout: 10))
+        tap(acquired, in: app)
+        XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 5))
+        tap(evidence, in: app)
+        XCTAssertTrue(partner.label.contains("2 people recommended both"))
+        let seed = app.buttons["evidence.11"]
+        let candidate = app.buttons["evidence.12"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+        XCTAssertTrue(seed.exists)
+        app.buttons["Try again"].firstMatch.tap()
+
+        let updated = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 person recommended both'")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 8))
+        XCTAssertTrue(partner.label.contains("1 person recommended both"))
+        tap(evidence, in: app)
+        let both = app.buttons["evidence.50876509"]
+        XCTAssertTrue(both.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Contributor 2"].exists)
+        XCTAssertFalse(app.staticTexts["Contributor 3"].exists)
+        XCTAssertFalse(seed.exists)
+        XCTAssertFalse(candidate.exists)
+        tap(both, in: app)
+        XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
+    }
+
     func testOfflineEvidenceAndRetractionAfterRelaunch() {
         let app = openDiscover(discussion: "pair")
         let acquired = app.buttons["show.1050462261"]
@@ -130,6 +223,40 @@ final class SupporterNavigationTests: XCTestCase {
 
 @MainActor
 final class GuestJourneyTests: XCTestCase {
+    func testDiscussionOnlyWithdrawalUpdatesOpenGuestAppearances() {
+        let app = openDiscover(largeText: true, feed: "guests", discussion: "episodes", forbidRequests: true)
+        app.buttons["Search"].firstMatch.tap()
+        let guest = app.buttons["guest.Ari West"]
+        XCTAssertTrue(guest.waitForExistence(timeout: 8))
+        XCTAssertTrue(guest.label.contains("Guest spotlight"))
+        XCTAssertTrue(guest.label.contains("2 followed shows"))
+        tap(guest, in: app)
+        XCTAssertTrue(app.staticTexts["Verified guest credits in 2 of 9 cached episodes."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[atlasNight].label.contains("Night crossing"))
+        XCTAssertTrue(app.buttons[portLights].exists)
+        XCTAssertTrue(app.buttons["Play Night crossing"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Episode options").count, 2)
+        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 2)
+        capture("Guest appearances before review withdrawal")
+        tap(app.buttons["Withdraw review"], in: app)
+        XCTAssertTrue(app.staticTexts["No shared guests"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Guest appearances"].exists)
+        let coverage = app.staticTexts["Verified guest credits in 1 of 8 cached episodes."]
+        XCTAssertTrue(coverage.exists)
+        for id in [atlasNight, "Play Night crossing", "Episode options", "Download episode"] {
+            XCTAssertFalse(app.buttons[id].exists, id)
+        }
+        capture("Guest appearances after review withdrawal")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textFields["Shows, episodes, comments"].waitForExistence(timeout: 5))
+        XCTAssertFalse(guest.exists)
+        app.buttons["Library"].firstMatch.tap()
+        tap(app.buttons["Guests"], in: app)
+        XCTAssertTrue(coverage.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No shared guests"].exists)
+        XCTAssertFalse(guest.exists)
+    }
+
     func testOfflineEvidenceInLibraryAndSearchThenUnfollow() {
         let app = openDiscover(feed: "guests")
         for (id, title) in [("1050462261", "Morning ferry"), ("394775318", "Crossing the bay")] {

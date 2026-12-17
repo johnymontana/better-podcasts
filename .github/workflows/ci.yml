@@ -27,13 +27,13 @@ jobs:
           - scheme: BetterPodcasts
             lane: core
             check: BetterPodcasts (core)
-            job_minutes: 110
-            test_minutes: 100
+            job_minutes: 150
+            test_minutes: 140
           - scheme: BetterPodcasts
             lane: library
             check: BetterPodcasts (library UI)
-            job_minutes: 110
-            test_minutes: 100
+            job_minutes: 150
+            test_minutes: 140
           - scheme: BetterPodcastsDesign
             lane: isolated
             check: BetterPodcastsDesign walkthroughs
