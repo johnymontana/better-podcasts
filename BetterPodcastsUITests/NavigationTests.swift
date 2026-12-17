@@ -125,7 +125,7 @@ final class NavigationTests: XCTestCase {
 
 @MainActor
 final class PostcardShellTests: XCTestCase {
-    private let unavailable = "Saved episodes and playlists are unavailable. Better Podcasts hasn’t reset your library."
+    private let unavailable = "Saved episodes and playlists are unavailable. Related Podcasts hasn’t reset your library."
 
     private func startWithOpenFailures(_ failures: String, largestText: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
@@ -150,7 +150,7 @@ final class PostcardShellTests: XCTestCase {
         let app = startWithOpenFailures("mismatch,mismatch,unknown,full,newer")
         let retry = app.buttons["Try again"]
         let space = app.staticTexts["Free some space on this device, then try again."]
-        let update = app.staticTexts["Update Better Podcasts to open this newer library."]
+        let update = app.staticTexts["Update Related Podcasts to open this newer library."]
         XCTAssertFalse(space.exists)
         XCTAssertFalse(app.debugDescription.contains("SecretTrip"))
         capture("Library unavailable")
@@ -161,7 +161,7 @@ final class PostcardShellTests: XCTestCase {
                 XCTAssertTrue(opening.waitForExistence(timeout: 3))
                 XCTAssertFalse(retry.exists)
             }
-            let support = app.staticTexts["For help, open a Better Podcasts issue on GitHub. Share only the code \(code)."]
+            let support = app.staticTexts["For help, open a Related Podcasts issue on GitHub. Share only the code \(code)."]
             XCTAssertTrue(support.waitForExistence(timeout: 8))
             XCTAssertEqual(app.buttons["Copy code"].value as? String, code)
             XCTAssertEqual(space.exists, code == "SPACE")
@@ -207,6 +207,83 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(audio.label.contains("No audio downloaded"))
     }
 
+    func testAppearancePersistence() {
+        let app = start()
+        let picker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'appearance.'")).firstMatch
+
+        func check(_ value: String) {
+            XCTAssertTrue(picker.waitForExistence(timeout: 5))
+            XCTAssertTrue(picker.label.contains(value) || picker.value as? String == value, picker.debugDescription)
+        }
+
+        func reopen(_ value: String, rendered: String, arguments: [String] = []) {
+            app.terminate()
+            app.launchArguments = arguments
+            app.launch()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+            app.buttons["Settings"].tap()
+            check(value)
+            XCTAssertEqual(picker.identifier, rendered)
+        }
+
+        func choose(_ value: String, rendered: String) {
+            picker.tap()
+            app.buttons[value].tap()
+            XCTAssertTrue(app.buttons[rendered].waitForExistence(timeout: 5))
+            check(value)
+        }
+
+        app.buttons["Settings"].tap()
+        check("System")
+        let system = picker.identifier
+        reopen("System", rendered: system, arguments: ["-appearance", "unknown"])
+        reopen("System", rendered: system)
+        choose("Light", rendered: "appearance.light")
+        reopen("Light", rendered: "appearance.light")
+        choose("Dark", rendered: "appearance.dark")
+        capture("Dark Settings")
+        reopen("Dark", rendered: "appearance.dark")
+        choose("System", rendered: system)
+        reopen("System", rendered: system)
+    }
+
+    func testAppearancePreservesQueueEditSearchAndPlayer() {
+        let app = localQueue()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 12))
+        let field = app.textFields["Shows, episodes, comments"]
+        selectTab("Search", in: app, expecting: field)
+        field.tap()
+        field.typeText("Acquired\n")
+        let queue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch
+        selectTab("Library", in: app, expecting: queue)
+        queue.tap()
+        tap(app.buttons["Play Local episode 1"], in: app)
+        let mini = waitForMiniPlayer(app)
+        let toggle = app.buttons["Mini player play or pause"]
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Play", timeout: 5))
+        let position = mini.value as? String
+        app.buttons["Edit"].tap()
+        let move = app.buttons["Move Local episode 3 up"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        selectTab("Discover", in: app, expecting: app.buttons["Settings"])
+        app.buttons["Settings"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'appearance.'")).firstMatch.tap()
+        app.buttons["Dark"].tap()
+        XCTAssertTrue(app.buttons["appearance.dark"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        selectTab("Library", in: app, expecting: move)
+        XCTAssertTrue(move.isEnabled)
+        selectTab("Search", in: app, expecting: field)
+        XCTAssertEqual(field.value as? String, "Acquired")
+        XCTAssertTrue(mini.label.contains("Local episode 1"))
+        XCTAssertEqual(toggle.label, "Play")
+        XCTAssertEqual(mini.value as? String, position)
+    }
+
     func testFirstLaunchAndSettings() {
         let app = start()
         for tab in ["Discover", "Library", "Offline", "Search"] {
@@ -214,10 +291,17 @@ final class PostcardShellTests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["Open player"].exists)
         XCTAssertTrue(app.buttons["See all shows"].isHittable)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Related Podcasts").count, 1)
         capture("Discover")
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Related Podcasts"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Version [0-9].*'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Powered by Relate"].exists)
+        XCTAssertTrue(app.staticTexts["Relate connects shows, episodes and recommendations on this device."].exists)
         XCTAssertTrue(app.staticTexts["2 shows"].exists)
+        capture("Settings and About")
         app.buttons["Done"].tap()
         app.buttons["Offline"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 5))

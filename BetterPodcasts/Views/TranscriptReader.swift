@@ -22,7 +22,7 @@ struct TranscriptReader: View {
                             Text(episode.title).font(.beach(.title2)).foregroundStyle(Color.ink)
                                 .accessibilityAddTraits(.isHeader)
                             if let show = app.shows[episode.showID] {
-                                Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                Text(show.title).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             }
                         }
                     }
@@ -69,7 +69,7 @@ struct TranscriptSection: View {
             if !reading {
                 NavigationLink(value: TranscriptRoute(episode: episode)) {
                     Label(document == nil ? "Transcript" : "Read transcript", systemImage: "text.alignleft")
-                        .font(.headline).frame(minHeight: 44)
+                        .font(.beach(.headline)).frame(minHeight: 44)
                 }
             }
             if !loaded {
@@ -93,7 +93,7 @@ struct TranscriptSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .font(.subheadline).foregroundStyle(Color.mutedInk)
+        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
         .tint(.lagoon)
         .task(id: app.transcriptRevision) { await load() }
         .task(id: mediaRevision) {
@@ -191,11 +191,11 @@ struct TranscriptSection: View {
     @ViewBuilder private func status(_ source: Transcript.Source) -> some View {
         if let file = source.publisher {
             Text("Publisher transcript · \(file.languageName)").fontWeight(.medium)
-            Text(verbatim: file.url.host() ?? "").font(.footnote)
+            Text(verbatim: file.url.host() ?? "").font(.reading(.footnote))
         } else {
             let name = Locale.current.localizedString(forIdentifier: source.language) ?? source.language
             Text("Transcribed on this device · \(name)").fontWeight(.medium)
-            Text("Automatic transcription may contain mistakes.").font(.footnote)
+            Text("Automatic transcription may contain mistakes.").font(.reading(.footnote))
         }
         Label("Text saved on this device", systemImage: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
         if reading {
@@ -204,7 +204,7 @@ struct TranscriptSection: View {
             } else if source.publisher?.format == .plain {
                 Text("Reading only. This transcript has no timestamps.")
             } else if mediaRevision == nil {
-                Text("Reading only. Audio isn’t downloaded.").font(.footnote)
+                Text("Reading only. Audio isn’t downloaded.").font(.reading(.footnote))
             } else if !aligned(source) || duration == nil {
                 Text("Reading only. Timing hasn’t been verified for this audio. Dynamic ads can shift passages.")
             } else {
@@ -226,15 +226,15 @@ struct TranscriptSection: View {
                     if let time {
                         HStack(spacing: 6) {
                             if playable { Image(systemName: "play.circle.fill").accessibilityHidden(true) }
-                            Text(time).monospacedDigit()
+                            Text(time).font(.code(.subheadline))
                         }
-                        .font(.subheadline.bold())
+                        .font(.beach(.subheadline))
                         .foregroundStyle(playable ? Color.lagoon : Color.mutedInk)
                     }
                     if length != nil && !playable {
-                        Text("Reading only. This time is outside the downloaded recording.").font(.footnote)
+                        Text("Reading only. This time is outside the downloaded recording.").font(.reading(.footnote))
                     }
-                    Text(highlight(cue.text, span)).font(.body).lineSpacing(5)
+                    Text(highlight(cue.text, span)).font(.reading()).lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Color.ink)
                 }
@@ -262,7 +262,8 @@ struct TranscriptSection: View {
         var result = AttributedString(text)
         if let range, let span = Range(range, in: result) {
             result[span].inlinePresentationIntent = .stronglyEmphasized
-            result[span].backgroundColor = .sun.opacity(0.45)
+            result[span].backgroundColor = Color.sun
+            result[span].foregroundColor = Color.navy
         }
         return result
     }
@@ -270,7 +271,7 @@ struct TranscriptSection: View {
     @ViewBuilder private var notes: some View {
         Text("Episode notes").font(.beach(.title3)).foregroundStyle(Color.ink)
         Text(episode.summary.isEmpty ? "No description available." : episode.summary)
-            .font(.body).lineSpacing(5).textSelection(.enabled)
+            .font(.reading()).lineSpacing(5).textSelection(.enabled)
         if let chapters = episode.chapters, app.policy.allowsNetwork {
             Link("Open publisher chapters", destination: chapters.url).frame(minHeight: 44)
         }

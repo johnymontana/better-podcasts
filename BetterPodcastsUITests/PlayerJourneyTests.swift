@@ -144,7 +144,7 @@ final class QueueRecoveryTests: XCTestCase {
         )).firstMatch
         openListingOptions(app, query: "Acquired", hit: hit)
         app.buttons["Turn off and download"].tap()
-        XCTAssertTrue(app.alerts["Better Podcasts"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.alerts["Related Podcasts"].waitForExistence(timeout: 8))
         app.buttons["OK"].tap()
         XCTAssertFalse(app.buttons["Remove download"].exists)
         XCTAssertEqual(mini.value as? String, time)

@@ -117,14 +117,14 @@ struct MixView: View {
                 EpisodeChips(query: $query)
                 Divider()
             }
-            if !query.term.isEmpty { Text(verbatim: query.term).font(.subheadline) }
-            if query.requireShared { Text("Shared recommendation required").font(.subheadline) }
+            if !query.term.isEmpty { Text(verbatim: query.term).font(.reading(.subheadline)) }
+            if query.requireShared { Text("Shared recommendation required").font(.reading(.subheadline)) }
             DisclosureGroup("Keyword and recommendations") {
                 TextField("Episode keyword or phrase", text: $query.term)
                     .textFieldStyle(.roundedBorder).submitLabel(.done)
                 SeedShowButton(query: $query)
                 Text("Favor shows recommended by the same people on Hacker News.")
-                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
             }
             .frame(minHeight: 44)
         }
@@ -151,7 +151,7 @@ struct MixView: View {
             if let last = excluded.last {
                 Button { _ = excluded.popLast() } label: {
                     Label("Undo exclusion of \(last.title)", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                         .multilineTextAlignment(.leading).frame(minHeight: 44)
                 }
             }
@@ -168,11 +168,11 @@ struct MixView: View {
                         .accessibilityValue("\(mix.seconds.rounded(.up).clock) of \(minutes) minutes")
                         .animation(reduceMotion ? nil : .easeInOut, value: mix.seconds)
                     Text("\(mix.seconds.rounded(.up).clock) at \(request.library.rate.formatted())× · \(Int(mix.unused / 60)) min \(Int(mix.unused) % 60) sec unused")
-                        .monospacedDigit().font(.subheadline)
+                        .monospacedDigit().font(.reading(.subheadline))
                     Text("Downloads only. Excluding an episode keeps its download.")
-                        .font(.footnote).foregroundStyle(Color.mutedInk)
-                    if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.footnote) }
-                    if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.footnote) }
+                        .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
+                    if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.reading(.footnote)) }
+                    if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.reading(.footnote)) }
                 }
                 ForEach(mix.items) { item in
                     HStack(spacing: 12) {
@@ -180,18 +180,18 @@ struct MixView: View {
                             Cover(show: show).frame(width: 54)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.episode.title).font(.headline)
-                            Text(app.shows[item.episode.showID]?.title ?? "").font(.subheadline).foregroundStyle(Color.mutedInk)
+                            Text(item.episode.title).font(.beach(.headline))
+                            Text(app.shows[item.episode.showID]?.title ?? "").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             if typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock) }
                             Button { excluded.append(item.episode) } label: {
-                                Text("Exclude from this mix").font(.subheadline.weight(.semibold))
+                                Text("Exclude from this mix").font(.beach(.subheadline))
                                     .foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
                                     .frame(minHeight: 44).contentShape(Rectangle())
                             }
                             .accessibilityLabel("Exclude \(item.episode.title) from this mix")
                         }
                         Spacer()
-                        if !typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock).font(.footnote.monospacedDigit()) }
+                        if !typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock).font(.code()) }
                     }
                     .padding(.vertical, 4)
                 }
@@ -203,12 +203,12 @@ struct MixView: View {
     private func emptyMix(_ reason: MixPreview.EmptyReason) -> some View {
         switch reason {
         case .noDownloads:
-            Text("No playable downloads").font(.headline)
+            Text("No playable downloads").font(.beach(.headline))
             Text("Mixes need downloaded audio. While connected, prepare Up Next, a playlist or a show.")
             Button { showingOffline = true } label: {
-                Label("Open Offline", systemImage: "arrow.down.circle").foregroundStyle(.white)
+                Label("Open Offline", systemImage: "arrow.down.circle")
             }
-            .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+            .primaryAction().controlSize(.large)
         case .finished:
             Text("You’ve finished every download. Turn off Unfinished only to include replays.")
         case .filtered:
@@ -227,13 +227,13 @@ struct MixView: View {
         if let preview, preview.request == request, !failed, !preview.mix.items.isEmpty {
             VStack(spacing: 0) {
                 Button { pending = preview; saving = true } label: {
-                    Label("Save as playlist", systemImage: "plus").foregroundStyle(.white).frame(maxWidth: .infinity)
+                    Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+                .primaryAction().controlSize(.large)
                 Button("Replace Up Next") { pending = preview; replacing = true }
                     .foregroundStyle(Color.lagoon).frame(minHeight: 48)
             }
-            .font(.headline)
+            .font(.beach(.headline))
         }
     }
 

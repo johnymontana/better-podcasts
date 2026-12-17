@@ -1,8 +1,10 @@
 # Player guide
 
-[Better Podcasts](../README.md) · [Offline discussion](#offline-discussion) · [Cached episodes](#cached-episodes) · [Tests](#tests)
+[Related Podcasts](../README.md) · [Offline discussion](#offline-discussion) · [Cached episodes](#cached-episodes) · [Tests](#tests)
 
 ## Listen
+
+In **Settings → Appearance**, choose **System** to follow changes on your iPhone or iPad, or choose **Light** or **Dark** to keep one appearance. Related Podcasts remembers the setting on this device, even when you reopen offline. Changing it keeps your search, playback position and queue edits in place.
 
 ### Discover
 

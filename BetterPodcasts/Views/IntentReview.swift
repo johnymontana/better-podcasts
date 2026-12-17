@@ -41,13 +41,13 @@ private struct ReviewControls: View {
         let mix = intent.minutes != nil
         Text(mix ? "Your listening mix" : "Review filters").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
         if let warning = intent.warning {
-            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral)
-            Text(verbatim: request).font(.subheadline)
+            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ink)
+            Text(verbatim: request).font(.reading(.subheadline))
         }
         TextField("Episode keyword or phrase", text: $intent.query.term)
             .textFieldStyle(.roundedBorder).submitLabel(.done)
         if !SearchIntent.fits(intent.query.term) {
-            Text("Shorten the keyword phrase.").foregroundStyle(Color.coral)
+            Text("Shorten the keyword phrase.").foregroundStyle(Color.ink)
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150))], alignment: .leading) {
             Menu {
@@ -71,7 +71,7 @@ private struct ReviewControls: View {
             Text(intent.query.requireShared ? "Shared recommendations with \(show.title)" : "Prefer recommendations with \(show.title)")
         }
         Text("Times use remaining audio at \(app.library.rate.formatted())×. Mixes use verified downloads.")
-            .font(.footnote).foregroundStyle(Color.mutedInk)
+            .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
         if intent.warning != nil {
             Button("Use only the filters shown") { intent.warning = nil }.frame(minHeight: 44)
         } else if app.answers.readiness == .ready, !intent.query.term.isEmpty, intent.canApply {
@@ -82,7 +82,7 @@ private struct ReviewControls: View {
             if mix { preview = true } else { apply(intent.query) }
         } label: {
             Label(mix ? "Preview mix" : "Apply filters", systemImage: mix ? "music.note.list" : "magnifyingglass")
-                .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity)
         }
         .disabled(!intent.canApply)
         .sheet(isPresented: $preview) {
@@ -90,7 +90,7 @@ private struct ReviewControls: View {
                 MixView(minutes: minutes, query: intent.query)
             }
         }
-        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+        .primaryAction().controlSize(.large)
     }
 
     @ViewBuilder private var suggestions: some View {

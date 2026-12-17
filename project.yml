@@ -18,7 +18,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Shared/CoastArt.swift
+      - path: Shared/Identity
       - path: Shared/TideScrubber.swift
       - path: BetterPodcasts
         excludes: [Info.plist]
@@ -35,6 +35,7 @@ targets:
       path: BetterPodcasts/Info.plist
       properties:
         CFBundleDisplayName: Related Podcasts
+        UIAppFonts: [PublicSans-Regular.ttf, PublicSans-Bold.ttf, FiraCode-Regular.ttf]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

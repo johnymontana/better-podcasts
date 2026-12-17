@@ -9,15 +9,15 @@ struct LibraryUnavailable: View {
     private var advice: String? {
         switch category {
         case .lowSpace: String(localized: "Free some space on this device, then try again.")
-        case .newer: String(localized: "Update Better Podcasts to open this newer library.")
+        case .newer: String(localized: "Update Related Podcasts to open this newer library.")
         case .storage, .unavailable: nil
         }
     }
 
     var body: some View {
         let title = String(localized: "Can’t open your library")
-        let message = String(localized: "Saved episodes and playlists are unavailable. Better Podcasts hasn’t reset your library.")
-        let support = String(localized: "For help, open a Better Podcasts issue on GitHub. Share only the code \(category.rawValue).")
+        let message = String(localized: "Saved episodes and playlists are unavailable. Related Podcasts hasn’t reset your library.")
+        let support = String(localized: "For help, open a Related Podcasts issue on GitHub. Share only the code \(category.rawValue).")
         GeometryReader { frame in
             ScrollView {
                 VStack(spacing: 20) {
@@ -27,8 +27,7 @@ struct LibraryUnavailable: View {
                     Text(message)
                     if let advice { Text(advice) }
                     Button("Try again") { Task { await app.load() } }
-                        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
-                        .foregroundStyle(.white)
+                        .primaryAction().controlSize(.large)
                     if repeated {
                         Divider()
                         Text(support).foregroundStyle(Color.mutedInk)

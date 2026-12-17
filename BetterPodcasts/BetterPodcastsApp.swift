@@ -16,10 +16,10 @@ struct RelatedPodcastsApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(app).tint(.lagoon)
-                #if DEBUG
+            RootView()
+                .modifier(PostcardStyle())
+                .environment(app)
                 .defaultAppStorage(AppServices.current.preferences)
-                #endif
                 .environment(\.openURL, app.authorizedLinks(using: openURL))
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
@@ -60,6 +60,9 @@ struct RootView: View {
         } else if app.catalog.isEmpty {
             let opening = String(localized: "Opening library…")
             ProgressView(opening)
+                .foregroundStyle(Color.ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.sand.ignoresSafeArea())
                 .onAppear { AccessibilityNotification.Announcement(opening).post() }
         } else {
             TabView(selection: $selection) {
@@ -88,7 +91,6 @@ struct RootView: View {
     private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             // A little space keeps scroll views from extending under the status bar or iPad tabs.
-            // Discover clips its scrolling text separately so the coast can fill the top edge.
             content()
                 .padding(.top, id == .discover ? 0 : 4)
                 .background(Color.sand.ignoresSafeArea())
@@ -177,7 +179,7 @@ extension View {
         } message: {
             Text("The last saved library is still available. Check device storage and try again.")
         }
-        .alert("Better Podcasts", isPresented: Binding(
+        .alert("Related Podcasts", isPresented: Binding(
             get: { app.error != nil }, set: { if !$0 { app.error = nil } })
         ) {
             Button("OK", role: .cancel) {}
