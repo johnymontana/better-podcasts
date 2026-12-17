@@ -110,7 +110,7 @@ final class PlayerJourneyTests: XCTestCase {
         openPreparedPlaylist(app, named: "Ferries")
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
-        XCTAssertTrue(app.staticTexts["2 of 2 ready"].firstMatch.waitForExistence(timeout: 8))
+        waitForOfflineProgress(app, ready: 2, total: 2)
         tap(app.buttons["Play"], in: app)
         XCTAssertTrue(app.alerts["Replace Up Next?"].waitForExistence(timeout: 5))
         capture("Confirm prepared playlist")
@@ -127,7 +127,7 @@ final class PlayerJourneyTests: XCTestCase {
         mini.tap()
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
         capture("Prepared playlist paused after playback started")
-        tap(app.buttons["Up Next"], in: app)
+        tap(app.buttons["player.queue"], in: app)
         XCTAssertTrue(app.buttons["Play Crossing the bay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 queued"].exists)
     }
