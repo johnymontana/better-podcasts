@@ -61,7 +61,7 @@ final class TripPreparationTests: XCTestCase {
             app.enqueue(first, next: true)
             await app.prepareTrip(queue, episodes: [first])
             guard let tasks = services.fixtures?.transfers, tasks.count == 2 else { return XCTFail("Expected two tasks") }
-            app.downloads.progress(first, taskID: tasks[0].taskIdentifier, written: 30, expected: 100)
+            app.downloads.progress(first.id, taskID: tasks[0].taskIdentifier, written: 30, expected: 100)
             app.renamePlaylist(id, to: "Drive home")
             app.replaceEpisodes(in: id, with: [second.id])
             await app.checkpoint()

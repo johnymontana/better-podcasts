@@ -25,20 +25,10 @@ struct SearchRepository: Sendable {
         }
     }
 
-    func prepare(afterSchema: @MainActor @Sendable () async -> Void = {}) async throws {
+    func prepare() async throws {
         #if DEBUG
-        try await store.onLaunchStep?(.creatingIndexes)
+        try await store.onLaunchStep?(.searchBackfill)
         #endif
-        try await store.db.write([
-            "CREATE FULLTEXT INDEX shows_v1 IF NOT EXISTS FOR (p:Podcast) ON EACH [p.title, p.author]",
-            "CREATE FULLTEXT INDEX episodes_v1 IF NOT EXISTS FOR (e:Episode) ON EACH [e.searchTitleV1, e.searchNotesV1]",
-            "CREATE FULLTEXT INDEX notes_v1 IF NOT EXISTS FOR (d:Passage) ON EACH [d.text]",
-            "CREATE FULLTEXT INDEX mentions_v1 IF NOT EXISTS FOR ()-[m:MENTIONS]-() ON EACH [m.context]"
-        ])
-        #if DEBUG
-        try await store.onLaunchStep?(.createdIndexes)
-        #endif
-        await afterSchema()
         // Existing libraries may have stopped midway through the backfill.
         while true {
             try Task.checkCancellation()

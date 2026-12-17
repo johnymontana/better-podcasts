@@ -4,13 +4,6 @@ import Relate
 // A fixed registry. New widths or language spaces need their own schema.
 // No identifiers from a model, query or feed are interpolated as Cypher.
 enum EmbeddingIndex {
-    static let english: Statement = """
-        CREATE VECTOR INDEX english_v1 IF NOT EXISTS FOR (v:EnglishVector) ON (v.value)
-        WITH [v.space, v.revision] OPTIONS {indexConfig: {
-            `vector.dimensions`: 512, `vector.similarity_function`: 'cosine',
-            `vector.quantization.type`: 'NONE'}}
-        """
-
     static func registered(_ provider: any EmbeddingProvider) async -> EmbeddingSpace? {
         guard let space = await provider.space(for: "en"), space.language == "en", space.width == 512 else { return nil }
         return space
@@ -40,12 +33,6 @@ extension IndexJob {
         guard let embeddings, let cursor = progress.vectorCursor, let total = progress.vectorTotal,
               let space = await EmbeddingIndex.registered(embeddings),
               progress.space == nil || progress.space == space.fingerprint else { return nil }
-        if cursor == 0 {
-            try await store.db.write([
-                "CREATE CONSTRAINT english_id IF NOT EXISTS FOR (v:EnglishVector) REQUIRE v.id IS UNIQUE",
-                EmbeddingIndex.english
-            ])
-        }
         let end = min(total, cursor + batchSize)
         let topicStart = progress.total + (progress.transcriptCount ?? 0)
         let inputs = try await store.db.read("""

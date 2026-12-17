@@ -65,7 +65,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
     // language assets. Observe actual stored Float32 rows before publication.
     @MainActor
     func testOverlappingVectorRevisions() async throws {
-        let store = try await LibraryStore.open(at: temporaryStore())
+        let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
         _ = try await store.load(catalog: BaselineFixture.catalog())
         try await Self.fill(store, seed: BaselineFixture.seed(), count: 1_000)
         try await SearchRepository(store: store).prepare()
@@ -104,7 +104,7 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
             let services = offlineServices()
             services.policy.setOffline(true)
             await services.policy.confirmOffline()
-            let store = try await LibraryStore.open(at: temporaryStore())
+            let store = try await LibraryStore.open(at: temporaryStore(), embeddings: true)
             let (_, library) = try await store.load(catalog: BaselineFixture.catalog())
             let seed = try BaselineFixture.seed()
             try await EpisodeRepository(store: store).importSeed(seed)
@@ -178,6 +178,11 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         add(attachment)
     }
 
+    private static func checkVectorSchema(_ store: LibraryStore, expected: Bool) async throws {
+        let indexes = try await store.db.read("SHOW INDEXES")
+        XCTAssertEqual(indexes.contains { $0["name"] == "english_v1" }, expected)
+    }
+
     @MainActor
     private func measureLibrary(_ kind: String, count: Int, semantic: Bool) async throws -> Sample {
         let url = try temporaryStore()
@@ -197,9 +202,10 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         var sample = Sample(library: kind, passages: count)
         do {
             let start = DispatchTime.now()
-            let store = try await LibraryStore.open(at: url)
+            let store = try await LibraryStore.open(at: url, embeddings: semantic)
             let (shows, state) = try await store.load(catalog: catalog)
             sample.openMS = milliseconds(start)
+            try await Self.checkVectorSchema(store, expected: semantic)
             XCTAssertEqual(shows.count, 324)
             XCTAssertEqual(state, expected)
             try await Self.fill(store, seed: starter, count: count)
@@ -221,9 +227,10 @@ final class RankingEvaluationTests: EpisodeFixtureTests {
         }
 
         let reopen = DispatchTime.now()
-        let store = try await LibraryStore.open(at: url)
+        let store = try await LibraryStore.open(at: url, embeddings: semantic)
         let (shows, library) = try await store.load(catalog: catalog)
         sample.reopenMS = milliseconds(reopen)
+        try await Self.checkVectorSchema(store, expected: semantic)
         XCTAssertEqual(library, expected)
         let search = SearchRepository(store: store)
         func request(_ i: Int, rebuilding: Bool = false) async throws -> Double {

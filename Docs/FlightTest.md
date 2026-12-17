@@ -153,6 +153,58 @@ probe. These controlled interruptions did not reproduce the intermittent
 [#60](https://github.com/johnymontana/better-podcasts/issues/60) failure.
 They do not establish its cause or recovery from a real storage fault.
 
+### Interrupted schema checkpoints
+
+December 16, 2026 · [#60](https://github.com/johnymontana/better-podcasts/issues/60)
+· D1, L1, L2 · Relate 1.6.0 · Xcode 27.3. A local macOS Swift process used
+the pinned framework and disposable single-file stores. The earlier tests
+stopped **between** operations. This experiment stopped **inside** a checkpoint.
+
+1. Checkpoint a saved episode with an ID constraint, commit a full-text
+   index and a new playback position, then checkpoint again. Observe the
+   selected bundle catalog read-only from a second process. Terminate the
+   fixture writer as soon as the manifest entry changes while the schema
+   mirror entry still references its previous object. Reopen twice.
+2. Repeat on a private 128 MiB HFS+ disk image, limiting free space only
+   inside that image. Release the space before retrying. Compare with a
+   data-only change and a regular index. Repeat using the app's previous
+   six schema statements, four search indexes and a synthetic 324-show,
+   972-episode graph with ordered playlists and listener state.
+3. Run the same stop against the new [schema installer](../BetterPodcasts/Model/LibrarySchema.swift).
+   Include a committed listener edit still in the write-ahead log. Compare
+   the active file byte for byte before retry, then verify the edit, follows,
+   saved state, current episode, speed, ordered membership and episode count.
+
+| Condition | Previous in-place checkpoint | Staged checkpoint |
+| --- | --- | --- |
+| One episode, normal space | 4/4 mirror mismatches | 4/4 originals unchanged, both reopens passed |
+| One episode, limited space | Mismatch with 48 and 256 KiB free | Both reopens passed at 80, 96, 128 and 256 KiB |
+| 972 episodes, normal space and 1 MiB free | Mismatch in both cases | Both originals unchanged, both reopens passed per case |
+| 972 episodes, 256 KiB free | Not run | Copy failed for space, original unchanged, both reopens passed after freeing space |
+
+Both regular-index interruptions reproduced the mismatch. All four
+data-only controls reopened. Disk exhaustion alone failed earlier in the
+write and did not reproduce the mismatch. The [engine](https://github.com/relatedb/relate/blob/2b535825d8217c709bbf6ce0a199e62317afa9b7/relate/relate-storage/src/schema_files.rs)
+checks the derived mirror against the newly published checkpoint before
+replaying later writes. This explains a repeatable failure mode. The exact
+timing of the original incident is unknown.
+
+[ADR-0037](adr/0037-schema-publication.md) describes the publication rule.
+The [schema tests](../BetterPodcastsTests/LibrarySchemaTests.swift) check
+conflicting same-name rules, optional vector preparation and a blocked staging
+path. The [store tests](../BetterPodcastsTests/LibraryStoreTests.swift)
+confirm cancellation and insufficient space at the publication boundary,
+two reopens with verified audio and retry on the same app model after a
+manifest read failure. A primary bundle already failing verification
+still needs engine-supported recovery. Two retries of each mismatched large
+fixture left its bytes unchanged. Never substitute a staging copy on retry.
+
+On the iPhone 17 simulator with iOS 26.5, the current and upgraded libraries
+each passed three cold launches and three warm activations. The UI checks
+verified the paused bookmark, follow, save, both ordered lists, 1.25× speed,
+Offline mode and local audio. The disk image tests exercised storage faults
+separately. Signed-device testing remains under [#18](https://github.com/johnymontana/better-podcasts/issues/18).
+
 ## Physical run sheet
 
 The independent #18 tester should copy one sheet per OS build, candidate SHA,
@@ -197,10 +249,11 @@ on connected strict Wi-Fi and after the disconnected reboot in steps 3–4 below
    Seed the listening state on the first launch only with
    `BP_TEST_RETURNING_LISTENER=current` or `legacy`. Omit it for an empty
    install. Use the empty and legacy cases for migration.
-   Pause at one boundary per run using Xcode breakpoints. Stop the app just
-   before migration publication, after media restore, after the first committed
-   seed batch, before the import checkpoint or after the index write before
-   backfill. Remove the breakpoint and any one-time fixture seeding flags.
+   Pause at one boundary per run using Xcode breakpoints. Stop the app during
+   the private schema checkpoint, before its atomic publication, before
+   migration publication, after media restore, after the first committed
+   seed batch, before the import checkpoint or before search backfill.
+   Remove the breakpoint and any one-time fixture seeding flags.
    Keep the UUID and reopen twice. Repeat three cold/Home/activate pairs,
    backgrounding and locking during publication. Check the last complete
    snapshot, search, follow, save, playlist and queue order, bookmark, speed

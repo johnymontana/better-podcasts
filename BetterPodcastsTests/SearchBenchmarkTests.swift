@@ -111,13 +111,14 @@ struct SearchBenchmark: Decodable {
 
 extension EpisodeFixtureTests {
     @MainActor
-    func searchBenchmark() async throws -> (SearchBenchmark, SearchRepository, Library, Downloads) {
+    func searchBenchmark(embeddings: (any EmbeddingProvider)? = nil) async throws -> (SearchBenchmark, SearchRepository, Library, Downloads) {
         let bundle = Bundle(for: SearchBenchmarkTests.self)
         let url = try XCTUnwrap(bundle.url(forResource: "SearchCorpusV1", withExtension: "json"))
         let data = try Data(contentsOf: url)
         XCTAssertEqual(data.sha256Hex, SearchBenchmark.digest)
         let corpus = try JSONDecoder().decode(SearchBenchmark.self, from: data)
-        let services = offlineServices()
+        var services = offlineServices()
+        services.embeddings = embeddings
         let catalog = try JSONEncoder().encode(corpus.catalog)
         let (store, downloads) = try await openDownloads(services, catalog: catalog)
         try await EpisodeRepository(store: store).importSeed(seed(corpus.episodes))
@@ -139,6 +140,13 @@ extension EpisodeFixtureTests {
         try await store.save(library, replacing: original)
         for episode in corpus.episodes where corpus.deleted.contains(episode.id) {
             try FileManager.default.removeItem(at: XCTUnwrap(downloads.localURL(for: episode)))
+        }
+        if let embeddings {
+            XCTAssertTrue(store.supportsEmbeddings)
+            let job = IndexJob(store: store, embeddings: embeddings)
+            var progress = try await job.start(selected: [], manual: [], pinned: [])
+            for _ in 0..<20 where !progress.complete { progress = try await job.advance(progress) }
+            XCTAssertTrue(progress.complete)
         }
         return (corpus, search, library, downloads)
     }

@@ -82,12 +82,15 @@ struct LibraryStore: Sendable {
         return true
     }
 
-    private init(db: Database, taxonomy: TopicTaxonomy) {
+    let supportsEmbeddings: Bool
+
+    private init(db: Database, taxonomy: TopicTaxonomy, supportsEmbeddings: Bool) {
+        self.supportsEmbeddings = supportsEmbeddings
         self.db = db
         self.taxonomy = taxonomy
     }
 
-    struct NewerLibrary: Error {}
+    typealias NewerLibrary = LibrarySchema.NewerLibrary
 
     // Relate groups checkpoint mismatches with other storage failures. Never
     // infer a cause from the diagnostic, which can contain private data.
@@ -108,35 +111,11 @@ struct LibraryStore: Sendable {
         }
     }
 
-    static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed) async throws -> LibraryStore {
+    static func open(at url: URL? = nil, taxonomy: TopicTaxonomy = .reviewed,
+                     embeddings: Bool = false) async throws -> LibraryStore {
         let url = try url ?? Database.defaultStoreURL(named: "BetterPodcasts.rl")
-        let db = try Database(url: url)
-        var migrator = Migrator()
-        migrator.schema = [
-            "CREATE CONSTRAINT show_id IF NOT EXISTS FOR (p:Podcast) REQUIRE p.id IS UNIQUE",
-            "CREATE CONSTRAINT person_id IF NOT EXISTS FOR (n:Person) REQUIRE n.id IS UNIQUE",
-            "CREATE CONSTRAINT topic_id IF NOT EXISTS FOR (t:Topic) REQUIRE t.id IS UNIQUE",
-            "CREATE CONSTRAINT episode_id IF NOT EXISTS FOR (e:Episode) REQUIRE e.id IS UNIQUE",
-            "CREATE CONSTRAINT playlist_id IF NOT EXISTS FOR (l:Playlist) REQUIRE l.id IS UNIQUE",
-            "CREATE INDEX interacted IF NOT EXISTS FOR (e:Episode) ON (e.interacted)"
-        ]
-        migrator.register(version: 1, [])
-        let version = try migrator.currentVersion(db.connect())
-        guard version >= 0 else { throw CocoaError(.fileReadCorruptFile) }
-        guard version <= migrator.latestVersion else { throw NewerLibrary() }
-        if version == 0 {
-            // No imports or edits can run until open returns. Committed batches
-            // are skipped on retry if the app stops before publishing the version.
-            while true {
-                let batch = try await db.write("""
-                    MATCH (e:Episode) WHERE e.interacted IS NULL
-                    WITH e LIMIT 256 SET e.interacted = true RETURN e.id
-                    """)
-                if batch.isEmpty { break }
-            }
-        }
-        try await migrator.migrate(db)
-        return LibraryStore(db: db, taxonomy: taxonomy)
+        let db = try await LibrarySchema.shared.open(at: url, embeddings: embeddings)
+        return LibraryStore(db: db, taxonomy: taxonomy, supportsEmbeddings: embeddings)
     }
 
     // Keep older show nodes for saved episodes even if a future catalog drops a feed.
@@ -296,7 +275,7 @@ struct LibraryStore: Sendable {
     }
 
     #if DEBUG
-    enum LaunchStep { case checkpoint, checkpointed, creatingIndexes, createdIndexes }
+    enum LaunchStep { case checkpoint, checkpointed, searchBackfill }
     var onLaunchStep: (@MainActor @Sendable (LaunchStep) async throws -> Void)?
     #endif
 

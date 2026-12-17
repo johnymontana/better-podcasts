@@ -13,6 +13,77 @@ extension XCTestCase {
 
 final class LibraryStoreTests: XCTestCase {
     @MainActor
+    func testCancellationBeforePublishingLegacySchemaPreservesOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
+        try await checkInterruptedPublication(fixture, failure: CancellationError())
+    }
+
+    @MainActor
+    func testOutOfSpaceBeforePublishingRevisionOneUpgradePreservesOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
+        // The previous release could checkpoint before creating its search indexes.
+        do {
+            let db = try Database(url: fixture.url)
+            try await db.write([
+                "MATCH (e:Episode) SET e.interacted = true",
+                "CREATE (:RelateMigration {key:'schema_version', version:1})"
+            ])
+            try await db.checkpointInBackground()
+        }
+        try await checkInterruptedPublication(fixture, failure: CocoaError(.fileWriteOutOfSpace))
+    }
+
+    @MainActor
+    private func checkInterruptedPublication(_ fixture: ReopenFixture, failure: any Error) async throws {
+        let original = try Data(contentsOf: fixture.url)
+        let reached = XCTestExpectation(description: "Verified candidate reached publication")
+        do {
+            _ = try await LibrarySchema.shared.open(at: fixture.url, embeddings: false) {
+                reached.fulfill()
+                throw failure
+            }
+            XCTFail("Published an interrupted upgrade")
+        } catch {
+            XCTAssertEqual(error as NSError, failure as NSError)
+        }
+        let result = await XCTWaiter.fulfillment(of: [reached], timeout: 1)
+        XCTAssertEqual(result, .completed)
+        XCTAssertTrue(try Data(contentsOf: fixture.url) == original)
+        do {
+            let app = try await fixture.open()
+            await app.prepareSnapshot()
+            try await fixture.checkPreparedSnapshot(app)
+            await fixture.checkSearch(app)
+        }
+        try await fixture.verifyReopens()
+    }
+
+    @MainActor
+    func testRetryAfterManifestReadFailureReleasesWriterAndRestoresOfflineListener() async throws {
+        let fixture = try await ReopenFixture(offlineServices())
+        do {
+            let store = try await LibraryStore.open(at: fixture.url)
+            try await store.db.write("MATCH (e:Episode {id: \(fixture.id)}) SET e.media = '{'")
+            try await store.checkpoint()
+        }
+        let app = AppModel(services: fixture.services)
+        await app.load()
+        XCTAssertNotNil(app.startupError)
+        XCTAssertNil(app.transcripts)
+        XCTAssertNil(app.episodes)
+        XCTAssertTrue(app.selectableTopics.isEmpty)
+        // Opening an independent writer proves the failed startup released its lease.
+        do {
+            let db = try Database(url: fixture.url)
+            try await db.write("MATCH (e:Episode {id: \(fixture.id)}) REMOVE e.media")
+        }
+        await app.load()
+        XCTAssertNil(app.startupError)
+        try await fixture.checkPreparedSnapshot(app)
+        XCTAssertEqual(fixture.services.fixtures?.dispatched, [:])
+    }
+
+    @MainActor
     func testStartupFailureRedactionAndRetryPreserveLibrary() async throws {
         let services = AppServices(environment: [
             "BP_TEST_LIBRARY": UUID().uuidString,
@@ -95,7 +166,7 @@ final class LibraryStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testBackgroundCheckpointBeforeInterruptedIndexCreation() async throws {
+    func testBackgroundCheckpointDuringInterruptedSearchBackfill() async throws {
         let fixture = try await ReopenFixture(offlineServices())
         do {
             let app = try await fixture.open()
@@ -108,9 +179,10 @@ final class LibraryStoreTests: XCTestCase {
         }
         do {
             let app = try await fixture.open { app, step in
-                guard !fixture.steps.dropLast().contains(.createdIndexes) else { return }
-                if step == .creatingIndexes { await app.checkpoint() }
-                if step == .createdIndexes { withUnsafeCurrentTask { $0?.cancel() } }
+                if step == .searchBackfill, !fixture.steps.dropLast().contains(.searchBackfill) {
+                    await app.checkpoint()
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
             }
             await app.prepareSnapshot()
             XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed])
@@ -118,8 +190,7 @@ final class LibraryStoreTests: XCTestCase {
             await Task { await app.prepareSearch() }.value
             XCTAssertTrue(app.searchFailed)
             XCTAssertNil(app.search)
-            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed, .creatingIndexes, .checkpoint, .checkpointed,
-                                           .createdIndexes, .checkpoint, .checkpointed])
+            XCTAssertEqual(fixture.steps, [.checkpoint, .checkpointed, .searchBackfill, .checkpoint, .checkpointed])
             await fixture.checkSearch(app)
         }
         try await fixture.verifyReopens()
@@ -173,10 +244,12 @@ final class LibraryStoreTests: XCTestCase {
             let app = AppModel(services: services)
             var store = try await LibraryStore.open(at: url)
             let (shows, loaded) = try await store.load(catalog: catalog)
-            XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 1)
+            XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 2)
             XCTAssertTrue(loaded == expected)
             var state = loaded
-            state.records = try await app.downloads.restore(store: store, library: loaded)
+            try await app.downloads.restore(store: store, library: loaded)
+            let updates = app.downloads.connect { _ in }
+            for update in updates { state.apply(update) }
             XCTAssertTrue(state == expected)
             XCTAssertEqual(app.downloads.manifest[id]?.pins, [.manual])
             XCTAssertNotNil(app.downloads.verifiedMedia(for: episode))
@@ -258,7 +331,7 @@ final class LibraryStoreTests: XCTestCase {
             try await store.checkpoint()
         }
         let db = try Database(url: url, readOnly: true)
-        XCTAssertEqual(try Migrator().currentVersion(db.connect()), 1)
+        XCTAssertEqual(try Migrator().currentVersion(db.connect()), 2)
         let migrated = try await db.read("MATCH (:Podcast)-[:PUBLISHED]->(e:Episode {interacted: true}) RETURN e.id")
         XCTAssertEqual(migrated.count, fixture.library.records.count)
     }
@@ -301,11 +374,10 @@ final class LibraryStoreTests: XCTestCase {
         let fixture = try await LegacyLibraryFixture.write(to: url)
         let id = try XCTUnwrap(fixture.library.currentID)
         let stale = try XCTUnwrap(fixture.library.records[id]?.episode)
-        do {
-            let db = try Database(url: url)
-            try await db.write("MATCH (e:Episode {id: \(id)}) SET e.title = 'Correction', e.duration = 90.5")
-        }
         let store = try await LibraryStore.open(at: url)
+        // Feed refresh and the late callback use the same library writer.
+        // A separate asynchronous writer can still hold the file on reopen.
+        try await store.db.write("MATCH (e:Episode {id: \(id)}) SET e.title = 'Correction', e.duration = 90.5")
         let (_, current) = try await store.load(catalog: fixture.catalog)
         var late = current
         late.remember(stale)
@@ -343,7 +415,7 @@ final class LibraryStoreTests: XCTestCase {
             let store = try await LibraryStore.open(at: url)
             let (_, state) = try await store.load(catalog: fixture.catalog)
             XCTAssertEqual(state, fixture.library)
-            XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 1)
+            XCTAssertEqual(try Migrator().currentVersion(store.db.connect()), 2)
             let episodes = try await store.db.read("MATCH (e:Episode) RETURN e.id")
             let links = try await store.db.read("MATCH (:Podcast)-[:PUBLISHED]->(e:Episode) RETURN e.id")
             let members = try await store.db.read("MATCH (:Playlist)-[r:CONTAINS]->(:Episode) RETURN r.ordinal")

@@ -37,7 +37,9 @@ struct IndexJob: IndexStage {
 
     init(store: LibraryStore, cap: Int = maximum, batchSize: Int = 32,
          embeddings: (any EmbeddingProvider)? = nil) {
-        self.embeddings = embeddings
+        // A provider cannot add schema to the active writer. Keep the local
+        // text fallback on both new and resumed jobs without a verified index.
+        self.embeddings = store.supportsEmbeddings ? embeddings : nil
         self.store = store
         self.cap = min(Self.maximum, max(1, cap))
         self.batchSize = min(128, max(1, batchSize))

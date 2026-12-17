@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="944" viewBox="0 0 1200 944" role="img" aria-labelledby="title desc">
 <title id="title">Inside Better Podcasts</title>
-<desc id="desc">SwiftUI and AppModel coordinate repositories, optional Apple frameworks and media services. The repositories share one local Relate store, where matching starter listings and discussion evidence publish together after resumable staging. Publisher updates can replace listing titles. Audio lives in files. NetworkPolicy gates publisher access. Core playback and search work without a model.</desc>
+<desc id="desc">SwiftUI and AppModel coordinate repositories, optional Apple frameworks and media services. The repositories share one local Relate store. The app checkpoints and verifies schema changes on a private copy before publication. Matching starter listings and discussion evidence publish together after resumable staging. Publisher updates can replace listing titles. Audio lives in files. NetworkPolicy gates publisher access. Core playback and search work without a model.</desc>
 <defs>
   <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
     <path d="M0 0 L12 6 L0 12 Z" fill="#385970"/>
@@ -56,8 +56,8 @@
 <path d="M215 558 V592" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
 <rect x="36" y="595" width="358" height="140" rx="18" fill="#dcf1e9" stroke="none" stroke-width="2"/>
 <text x="215" y="637" fill="#006962" font-size="24" font-weight="700" text-anchor="middle" letter-spacing="0">LibraryStore  ·  Relate</text>
-<text x="215" y="675" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Graph, indexes and progress</text>
-<text x="215" y="703" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">in BetterPodcasts.rl</text>
+<text x="215" y="675" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">Verified schema upgrades</text>
+<text x="215" y="703" fill="#11314a" font-size="20" font-weight="400" text-anchor="middle" letter-spacing="0">One shared BetterPodcasts.rl</text>
 <rect x="421" y="371" width="358" height="186" rx="18" fill="white" stroke="#57439a" stroke-width="2"/>
 <circle cx="600" cy="413" r="25" fill="#ebe8f9"/>
 <g transform="translate(600 413)">

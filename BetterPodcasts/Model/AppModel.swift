@@ -120,6 +120,11 @@ final class AppModel {
 
     @ObservationIgnored private var loading: Task<Void, Never>?
 
+    func handleBackgroundDownloads(_ completion: @escaping () -> Void) {
+        downloads.beginDelivery(completion)
+        Task { await load() }
+    }
+
     func load() async {
         guard store == nil else { return }
         // A background delivery overlapping launch needs the same failure result.
@@ -137,20 +142,32 @@ final class AppModel {
             #if DEBUG
             try await services.prepareTestLibrary()
             #endif
-            let database = try await LibraryStore.open(at: services.databaseURL)
+            let database = try await LibraryStore.open(at: services.databaseURL, embeddings: embeddings != nil)
             let data = try await services.catalogData()
             let (podcasts, loaded) = try await database.load(catalog: data)
             let text = TranscriptRepository(store: database, services: services)
             do { try await text.reconcile() }
             catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
-            transcripts = text
-            snapshot = try await EpisodeRepository(store: database).publishedRevision()
+            let revision = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
             downloads.onError = { [weak self] message in self?.error = message }
-            state.records = try await downloads.restore(store: database, library: loaded)
+            try await downloads.restore(store: database, library: loaded)
             downloads.setTransfersAllowed(policy.allowsNetwork)
             await finishTransition()
+            // Offline suspension can drain more completions. Install the latest
+            // records and connect the change handler without another suspension.
+            let recovered = downloads.connect { [weak self] update in
+                guard let self else { return }
+                library.apply(update)
+                if let show = update.retiredShow, shows[show.id] == nil { shows[show.id] = show }
+                syncArtwork()
+            }
+            for update in recovered { state.apply(update) }
+            state.retainedShows.sort { $0.title < $1.title }
+            // Publish repositories only after the last throwing restore step.
+            transcripts = text
+            snapshot = revision
             install(state, catalog: podcasts, store: database)
             #if DEBUG
             if library.queue.episodeIDs.isEmpty {
@@ -171,6 +188,7 @@ final class AppModel {
             await prepareSearch()
         } catch {
             startupError = (.init(error), retry)
+            downloads.failBackgroundLaunch()
         }
     }
 
@@ -282,21 +300,12 @@ final class AppModel {
         }
     }
 
-    private enum SearchSchema { case pending, checkpointRequested, ready }
-    @ObservationIgnored private var searchSchema = SearchSchema.pending
-
     func prepareSearch() async {
         guard let store else { return }
         searchFailed = false
         let repository = SearchRepository(store: store)
         do {
-            try await repository.prepare {
-                let requested = self.searchSchema == .checkpointRequested
-                self.searchSchema = .ready
-                // The index transaction committed. A cancelled backfill must
-                // not cancel the scene’s outstanding checkpoint as well.
-                if requested { await Task { await self.checkpoint() }.value }
-            }
+            try await repository.prepare()
             search = repository
             await preparePassages(selected: [])
             do {
@@ -453,9 +462,6 @@ final class AppModel {
         await saving?.value
         await downloads.waitForIdle()
         await saving?.value
-        // Save now, then coalesce any early scene requests into one follow-up
-        // after the search indexes are committed on the same writer.
-        if searchSchema == .pending { searchSchema = .checkpointRequested }
         do { try await store?.checkpoint() }
         catch {
             self.error = "Couldn’t finish saving the library. Check device storage and try again. (\(LibraryStore.OpenFailure(error).rawValue))"
@@ -484,12 +490,6 @@ final class AppModel {
             guard let self, let episode = player.episode else { return }
             failedStart = PlaybackRequest(episode: episode, remaining: nil)
             playbackError = message
-        }
-        downloads.onChange = { [weak self] episode, saved in
-            guard let self else { return }
-            library.remember(episode)
-            library.records[episode.id]?.downloaded = saved
-            syncArtwork()
         }
         player.onProgress = { [weak self] episode, position, duration in
             guard let self, library.currentID == episode.id, player.episode?.id == episode.id else { return }

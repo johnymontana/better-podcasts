@@ -123,9 +123,10 @@ final class FlightTests: XCTestCase {
         mini.tap()
         XCTAssertTrue(position.waitForExistence(timeout: 8))
         scrub(position, to: 0.85)
-        let stopped = expectation(for: NSPredicate(format: "label == 'Play'"),
-                                  evaluatedWith: app.buttons["Player play or pause"])
-        wait(for: [stopped], timeout: 12)
+        // The elapsed label rounds before AVPlayer reports the end of the
+        // item. Allow up to one fixture duration for actual completion.
+        let playback = app.buttons["Player play or pause"]
+        XCTAssertTrue(playback.wait(for: \.label, toEqual: "Play", timeout: 30))
         app.buttons["Close player"].tap()
         app.terminate()
         app.launch()
