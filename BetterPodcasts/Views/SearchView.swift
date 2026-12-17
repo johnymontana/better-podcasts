@@ -61,8 +61,8 @@ struct SearchView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: short ? 6 : 16) {
-                    VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: short ? 6 : 14) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if let seed {
                             Text(seed.title).font(.beach(.title)).accessibilityAddTraits(.isHeader)
                             SearchField(text: $session.query.term, prompt: "Filter similar episodes")
@@ -72,7 +72,7 @@ struct SearchView: View {
                         }
                     }.id("searchStart")
                     if seed == nil, session.appliedTerm != term && SearchIntent.recognizes(term) {
-                        IntentReview(controls: query, draft: $session.draft) { filters in
+                        IntentReview(controls: query, session: session) { filters in
                             session.appliedTerm = filters.term
                             session.query = filters
                         }
@@ -82,7 +82,7 @@ struct SearchView: View {
                         ordinarySearch
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, short ? 6 : 20)
+                .padding(.horizontal, 20).padding(.top, short ? 6 : 12).padding(.bottom, short ? 6 : 34)
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
             }
             .scrollPosition(id: Binding(
@@ -114,14 +114,15 @@ struct SearchView: View {
 
     private func suggestion(_ phrase: String, icon: String) -> some View {
         Button { session.query.term = phrase } label: {
-            HStack {
-                Image(systemName: icon).foregroundStyle(Color.lagoon).accessibilityHidden(true)
-                Text(phrase).multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 28).foregroundStyle(Color.lagoon).accessibilityHidden(true)
+                Text(phrase).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.left").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                    .accessibilityHidden(true)
             }
-            .frame(minHeight: 44).contentShape(Rectangle())
+            .frame(minHeight: 46).contentShape(Rectangle())
         }
+        .buttonStyle(.plain).multilineTextAlignment(.leading)
     }
 
     @ViewBuilder private var searchControls: some View {
@@ -168,21 +169,22 @@ struct SearchView: View {
                 ForEach(term.isEmpty ? Array(guests.prefix(1)) : guests) { guest in
                     GuestLink(guest: guest, spotlight: term.isEmpty, topicID: query.topicIDs.first)
                 }
-                results(question: question, hasGuests: !guests.isEmpty)
+                results(question: question, guestsCheckedAndEmpty: directory != nil && guests.isEmpty)
             }
         } else {
             results(question: question)
         }
     }
 
-    private func results(question: AnswerQuestion?, hasGuests: Bool = false) -> some View {
+    private func results(question: AnswerQuestion?, guestsCheckedAndEmpty: Bool = true) -> some View {
         let asking = question != nil
         let prefix = "Where do they discuss "
         let location = asking && term.hasSuffix("?") && term.lowercased().hasPrefix(prefix.lowercased())
         let phrase = location ? String(term.dropFirst(prefix.count).dropLast()) : term
         return SearchResults(session: session, compactOptions: compactOptions,
                              term: question?.show?.title ?? phrase,
-                             question: question, hasGuests: hasGuests)
+                             question: question, guestsCheckedAndEmpty: guestsCheckedAndEmpty)
+            .transformEnvironment(\.showsArchie) { $0 = $0 && session === navigation.search }
             .onDisappear { app.answers.cancel() }
             .id(query).id(asking).id(app.snapshot?.id).id(app.feedRevision)
             .id(app.transcriptRevision).id(app.discussionRevision).id(app.search != nil).id(app.indexWork != nil)
@@ -340,7 +342,7 @@ private struct SearchResults: View {
     let term: String
     let question: AnswerQuestion?
     private var topicID: String? { query.topicIDs.first }
-    let hasGuests: Bool
+    let guestsCheckedAndEmpty: Bool
     @State private var request = 0
     @State private var hasMore = false
     @State private var loaded = 0
@@ -452,22 +454,10 @@ private struct SearchResults: View {
                     session.size += 20
                     reload()
                 }.frame(minHeight: 44)
-            } else if !hasGuests && matches.isEmpty && rows.episodes.isEmpty && rows.passages.isEmpty && page.comments.isEmpty {
-                ContentUnavailableView {
-                    Label("No matches", systemImage: "magnifyingglass")
-                } description: {
-                    if noRelatedPassages {
-                        Text("No related episodes or transcripts match this phrase and your filters.")
-                    } else if topicID != nil && !query.episodeOnly {
-                        Text("No results match this topic. Clear it to search all topics.")
-                    } else {
-                        Text(query.episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
-                    }
-                } actions: {
-                    if topicID != nil { Button("Clear topic") { session.query.topicIDs.removeAll() } }
-                    if query.localOnly { Button("Search all results") { session.query.localOnly = false } }
-                    if noRelatedPassages { wholeLibrary }
-                }
+            } else if !loading, guestsCheckedAndEmpty, matches.isEmpty, rows.episodes.isEmpty,
+                      rows.passages.isEmpty, page.comments.isEmpty, !evidence.failed,
+                      evidence.requestID == nil, evidence.snapshot?.sources.isEmpty != false {
+                noMatches(related: noRelatedPassages)
             }
         }
         .scrollTargetLayout()
@@ -492,6 +482,36 @@ private struct SearchResults: View {
             heading("Transcripts")
             Text("No related transcripts match this phrase and your filters.")
             wholeLibrary
+        }
+    }
+
+    private func noMatches(related: Bool) -> some View {
+        ContentUnavailableView {
+            HStack(spacing: 12) {
+                heading("No matches")
+                if !app.preparingSnapshot, app.snapshotError == nil, !app.discussionFailed, app.indexWork == nil {
+                    Archie(width: 42)
+                }
+            }
+        } description: {
+            if related {
+                Text("No related episodes or transcripts match this phrase and your filters.")
+            } else if topicID != nil && !query.episodeOnly {
+                Text("No results match this topic. Clear it to search all topics.")
+            } else {
+                Text(query.episodeOnly ? "No episode matches these filters. Try changing the time, topic or availability." : "Try a show name or a shorter phrase.")
+            }
+        } actions: {
+            VStack {
+                if topicID != nil { Button("Clear topic") { session.query.topicIDs.removeAll() } }
+                if query.localOnly { Button("Search all results") { session.query.localOnly = false } }
+                if !query.episodeOnly && topicID == nil {
+                    Button("Clear search") { session.query.term = "" }
+                        .accessibilityIdentifier("search.miss.clear")
+                }
+            }
+            .buttonStyle(.bordered).controlSize(.large)
+            if related { wholeLibrary }
         }
     }
 
@@ -594,22 +614,27 @@ private struct SearchResults: View {
     private func episode(_ hit: SearchRepository.EpisodeHit, local: Bool) -> some View {
         let item = hit.episode
         return DestinationLink(value: DetailRoute(item)) {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title).font(.beach(.headline))
-                    if let show = app.shows[item.showID] { Text(show.title).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk) }
-                    EpisodeFacts(episode: item).font(.reading(.caption))
-                    if let reason = hit.recommendationReason {
-                        Text(reason).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    if let show = app.shows[item.showID] {
+                        Text(show.title).font(.beach(.caption)).foregroundStyle(Color.lagoon)
+                            .accessibilityLabel("Episode from \(show.title)")
                     }
-                    if let snippet = hit.snippet { Text(snippet).font(.reading(.subheadline)) }
-                    Label(local ? "Audio on this device" : "Listing only", systemImage: local ? "checkmark.circle" : "doc.text")
-                        .font(.reading(.footnote)).foregroundStyle(local ? Color.verified : Color.mutedInk)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.mutedInk)
+                        .accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }.contentShape(Rectangle())
+                Text(item.title).font(.beach(.headline))
+                EpisodeFacts(episode: item).font(.reading(.caption))
+                if let reason = hit.recommendationReason {
+                    Text(reason).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
+                }
+                if let snippet = hit.snippet { Text(snippet).font(.reading(.subheadline)) }
+                Label(local ? "Audio on this device" : "Listing only", systemImage: local ? "checkmark.circle" : "doc.text")
+                    .font(.reading(.footnote)).foregroundStyle(local ? Color.verified : Color.mutedInk)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
         }
         .multilineTextAlignment(.leading).buttonStyle(.plain)
         .accessibilityIdentifier("episode." + hit.id)

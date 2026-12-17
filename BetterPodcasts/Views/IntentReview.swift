@@ -3,23 +3,27 @@ import SwiftUI
 struct IntentReview: View {
     @Environment(AppModel.self) private var app
     let controls: SearchRepository.Query
-    @Binding var draft: SearchIntent?
+    let session: SearchSession
     let apply: (SearchRepository.Query) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let binding = Binding($draft) {
+            if let draft = session.draft {
+                // SwiftUI can read the outgoing controls after typing has cleared their draft.
+                let binding = Binding(
+                    get: { session.draft ?? draft },
+                    set: { if session.query == controls { session.draft = $0 } })
                 ReviewControls(intent: binding, request: controls.term, apply: apply)
             } else {
                 ProgressView("Reading filters…")
             }
         }
         .task {
-            guard draft == nil else { return }
+            guard session.draft == nil else { return }
             let result = await interpret(controls, topics: app.selectableTopics, catalog: app.catalog)
-            if !Task.isCancelled { draft = result }
+            if !Task.isCancelled, session.query == controls { session.draft = result }
         }
-        .onChange(of: draft) { app.answers.cancel() }
+        .onChange(of: session.draft) { app.answers.cancel() }
         .onDisappear { app.answers.cancel() }
     }
 
