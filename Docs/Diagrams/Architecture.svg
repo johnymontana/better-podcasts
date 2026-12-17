@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="944" viewBox="0 0 1200 944" role="img" aria-labelledby="title desc">
 <title id="title">Inside Better Podcasts</title>
-<desc id="desc">SwiftUI and AppModel coordinate repositories, optional Apple frameworks and media services. The repositories share one local Relate store, populated from a reviewed bundle and publisher updates. Audio lives in files. NetworkPolicy gates publisher access. Core playback and search work without a model.</desc>
+<desc id="desc">SwiftUI and AppModel coordinate repositories, optional Apple frameworks and media services. The repositories share one local Relate store, where matching starter listings and discussion evidence publish together after resumable staging. Publisher updates can replace listing titles. Audio lives in files. NetworkPolicy gates publisher access. Core playback and search work without a model.</desc>
 <defs>
   <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
     <path d="M0 0 L12 6 L0 12 Z" fill="#385970"/>
@@ -93,8 +93,8 @@
 <rect x="36" y="785" width="535" height="125" rx="18" fill="white" stroke="#b6cec9" stroke-width="2"/>
 <rect x="594" y="785" width="570" height="125" rx="18" fill="white" stroke="#dfc4b3" stroke-width="2"/>
 <text x="62" y="821" fill="#006962" font-size="16" font-weight="700" text-anchor="start" letter-spacing="1.6">APP BUNDLE</text>
-<text x="62" y="855" fill="#11314a" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">Reviewed catalog and discussion</text>
-<text x="62" y="885" fill="#415f70" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">Starter listings import in resumable batches.</text>
+<text x="62" y="855" fill="#11314a" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">Reviewed catalog  ·  Resumable import</text>
+<text x="62" y="885" fill="#415f70" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">Listings and discussion publish together.</text>
 <text x="620" y="821" fill="#b3432d" font-size="16" font-weight="700" text-anchor="start" letter-spacing="1.6">ONLINE ONLY</text>
 <text x="620" y="855" fill="#11314a" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">NetworkPolicy gates publisher requests</text>
 <text x="620" y="885" fill="#415f70" font-size="20" font-weight="400" text-anchor="start" letter-spacing="0">Feeds, artwork, audio and publisher text over HTTPS</text>

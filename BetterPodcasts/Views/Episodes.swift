@@ -220,6 +220,7 @@ struct EpisodeRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
+    var mention: DiscussionRepository.Source?
 
     var body: some View {
         let show = app.shows[episode.showID]
@@ -239,8 +240,9 @@ struct EpisodeRow: View {
                                 .accessibilityLabel("Episode from \(show.title)")
                         }
                         Text(episode.title).font(.headline).foregroundStyle(Color.ink)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                            .lineLimit(typeSize.isAccessibilitySize || mention != nil ? nil : 3)
                         EpisodeFacts(episode: episode).font(.caption)
+                        if let mention { MentionCertainty(source: mention) }
                         HStack(spacing: 5) {
                             if record?.finished == true {
                                 Label("Played", systemImage: "checkmark.circle")
@@ -250,6 +252,8 @@ struct EpisodeRow: View {
                             }
                             if app.downloads.localURL(for: episode) != nil {
                                 Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                            } else if mention != nil {
+                                Label("Listing only", systemImage: "doc.text").foregroundStyle(Color.mutedInk)
                             }
                         }.font(.caption).foregroundStyle(Color.lagoon)
                     }.multilineTextAlignment(.leading)
@@ -399,15 +403,46 @@ struct EpisodeMenu: View {
 struct EpisodeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    let episode: Episode
+    let id: String
+    @State private var result: Result<Episode?, Error>?
 
     var body: some View {
+        Group {
+            switch result {
+            case .success(let episode?):
+                details(episode)
+            case .success(nil):
+                ContentUnavailableView("Episode unavailable", systemImage: "tray",
+                    description: Text("This episode is no longer listed. Go back to choose another episode."))
+            case .failure:
+                ContentUnavailableView {
+                    Label("Couldn’t read episode", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("Try again") { result = nil }
+                }
+            case nil:
+                ProgressView("Loading episode…").task {
+                    do {
+                        result = .success(try await app.readListings { try await $0.episode(id: id) })
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if !Task.isCancelled { result = .failure(error) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
+        .background(Color.sand.ignoresSafeArea())
+    }
+
+    private func details(_ episode: Episode) -> some View {
         let show = app.shows[episode.showID]
         let saved = app.library.records[episode.id]?.saved == true
         let downloaded = app.downloads.localURL(for: episode) != nil
         let progress = app.downloads.progress(for: episode)
         let playable = downloaded || app.policy.allowsNetwork
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 20) {
                 if let show {
                     Cover(show: show, radius: 20).frame(width: 156)
@@ -476,8 +511,7 @@ struct EpisodeView: View {
             }
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 660).frame(maxWidth: .infinity)
-        }.navigationTitle("Episode").navigationBarTitleDisplayMode(.inline)
-            .background(Color.sand.ignoresSafeArea())
-            .toolbar { EpisodeMenu(episode: episode) }
+        }
+        .toolbar { EpisodeMenu(episode: episode) }
     }
 }

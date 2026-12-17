@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct BrowseView: View {
-    private enum Route: Hashable { case catalog }
+    private enum Route: Hashable { case catalog, mentions }
 
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
@@ -42,7 +42,20 @@ struct BrowseView: View {
                     .contentMargins(.horizontal, inset, for: .scrollContent)
                     .scrollTargetBehavior(.viewAligned)
                     .scrollIndicators(.hidden)
-                    .padding(.bottom, 19)
+                    .padding(.bottom, 14)
+                    NavigationLink(value: Route.mentions) {
+                        HStack {
+                            Label("Episodes mentioned on HN", systemImage: "bubble.left.and.bubble.right.fill")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 48)
+                        .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Episodes mentioned on HN")
+                    .accessibilityIdentifier("Episodes mentioned on HN")
+                    .padding(.horizontal, inset).padding(.bottom, 16)
                     VStack(alignment: .leading, spacing: 10) {
                         section("New episodes") {
                             TopicMenu(topicID: $topicID, subject: "episodes")
@@ -62,7 +75,7 @@ struct BrowseView: View {
                             let verified = localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil
                             NewEpisodes(topicID: $topicID, localOnly: $localOnly, verified: verified)
                                 .id(verified)
-                                .id(topicID).id(app.snapshot?.id).id(app.feedRevision)
+                                .id(topicID).id(app.listingVersion)
                         }
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
@@ -70,7 +83,12 @@ struct BrowseView: View {
             .clipShape(Rectangle().offset(y: atTop ? 0 : proxy.safeAreaInsets.top))
             .ignoresSafeArea(edges: .top)
         }
-        .navigationDestination(for: Route.self) { _ in CatalogGrid() }
+        .navigationDestination(for: Route.self) { route in
+            switch route {
+            case .catalog: CatalogGrid()
+            case .mentions: EpisodeMentions().id(app.discussionVersion)
+            }
+        }
         .sheet(isPresented: $settings) { SettingsView() }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
@@ -126,10 +144,10 @@ private struct NewEpisodes: View {
     }
 
     private func load() async {
-        guard let repository = app.episodes else { return }
         do {
-            let page = try await repository.discover(topicID: topicID, verified: verified, after: next)
-            guard !Task.isCancelled else { return }
+            let page = try await app.readListings {
+                try await $0.discover(topicID: topicID, verified: verified, after: next)
+            }
             episodes += page.episodes
             next = page.next
             failed = false

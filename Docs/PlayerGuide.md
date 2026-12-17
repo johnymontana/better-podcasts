@@ -7,6 +7,7 @@
 ### Discover
 
 - In **Discover → From Hacker News**, swipe through the covers. Touch and hold to **Follow** or **Play latest**. A followed show displays **Following**. Open **See all** to search every active show by title, creator or topic. The sliders change the order and layout. The gear on Discover opens Settings.
+- **[Episodes mentioned on HN](#episodes-mentioned-on-hn)** opens a local collection of reviewed episodes and the posts that mention them.
 - **New episodes** lists cached episodes across shows, newest first. Choose a topic to narrow the list. Reviewed publisher categories take precedence over the show topic. If none match the reviewed list, the episode inherits the show topic. A refresh keeps your choice even if its last match disappears. Tap **Show all episodes** to clear the filter. Tap an episode to read its description, check the date, remaining time and download status, or save it.
 - If **New episodes** shows an update warning, you can browse the last complete list. Tap **Try again** to finish saving it on this device. If the new list is already published, the app keeps it in place and retries the save.
 - Open a show and enter part of a title in **Search episodes**. The search includes cached titles beyond the first page. Tap **Newest first** to choose **Oldest first** or turn on **Unplayed only**. You can combine these with **On this device**. **More episodes** continues in that order, with undated listings last. Saving or queuing an episode keeps your place in the list. After a miss, **Show all episodes** clears the search and both filters. Pull down to check the publisher for updates.
@@ -75,7 +76,7 @@ In this [offline search example](Screenshots/DiscussionFallback.png), a test tra
 
 ## Data and storage
 
-[Catalog.json](../BetterPodcasts/Resources/Catalog.json) is a curated snapshot of the December 14, 2026 discussion, including nested replies. Each record has a stable ID, display title, creator, manually assigned topic, artwork URL, feed URL, and a Hacker News post or comment ID. Public feeds and artwork were resolved using the Apple podcast directory and publisher sites. The featured order is editorial. The app has no open directory search or arbitrary feed import.
+[Catalog.json](../BetterPodcasts/Resources/Catalog.json) uses the December 15, 2026 review of the discussion, including nested replies. Each record has a stable ID, display title, creator, manually assigned topic, artwork URL, feed URL, and a Hacker News post or comment ID. Public feeds and artwork were resolved using the Apple podcast directory and publisher sites. The featured order is editorial. The app has no open directory search or arbitrary feed import.
 
 The catalog omits ambiguous titles, video-only channels and shows without a verified public audio feed. Some publishers limit their free archives or use one feed for multiple seasons. New discussion comments require an updated catalog. Opening a show displays local listings before checking its publisher. A dated snapshot describes the listing. Only a completed local download earns the download checkmark. Cover art, publisher refresh and the first audio transfer need connectivity. If a refresh fails, you can still open cached episodes and retry.
 
@@ -99,29 +100,44 @@ Open **Offline → On this device → episode → Transcript → Transcribe on t
 
 ## Offline discussion
 
-Choose **From Hacker News → Read discussion** on a show or episode. Open a parent or reply to follow the conversation and use Back to retrace your steps. This works offline. **Open item on Hacker News** opens the website and requires a connection.
+Choose **From Hacker News → Read discussion** on a show or choose a source on episode details. Open a parent or reply to follow the conversation and use Back to retrace your steps. This works offline. **Open item on Hacker News** opens the website and requires a connection.
 
-The [December snapshot](../Data/Discussion/README.md) includes the original story and 454 reply positions. Contributor numbers group posts by author within that snapshot. The 518 reviewed show links include 261 positive mentions. Comment text, usernames and unverified episode links stay out of the app. The reader keeps missing positions so you can still reach their replies. A mention alone does not imply a recommendation.
+The [December snapshot](../Data/Discussion/README.md) includes the original story and 517 reply positions. Contributor numbers group posts by author within that snapshot. The 551 reviewed show links include 273 positive mentions. Comment text, usernames and unreviewed episode links stay out of the app. The reader keeps missing positions so you can still reach their replies. A mention alone does not imply a recommendation.
 
 On a show, scroll past the episodes to **Also recommended**. A person counts once if they recommended both shows, even in one comment. Tap a show to open it or choose **See who recommended both** to inspect the source items and their classifications offline. In the [December snapshot](../Data/Discussion/README.md), two contributors recommended both Acquired and Hardcore History. Open the original comments on Hacker News when connected. The [shared recommendation checks](CI.md#shared-recommendations) use separate test data.
-
-**Show only** on episode details points to the show's source. **This episode** requires independent verification and a matching local episode. The [discussion decision](adr/0009-discussion.md) describes publication and withdrawal. See the [offline thread checks](CI.md#offline-discussion) for reviewed examples using test data.
 
 [Optional sentence embeddings](NotePreparation.md#optional-sentence-embeddings) are available for local evaluation in Debug builds. Search still uses keyword and graph results by default.
 
 The [local search index](adr/0012-local-text-search.md) covers the first 512 characters of each episode title and 4,096 characters of its notes. While it prepares, you can still find shows by name or creator. No model or search service is required. The December snapshot has no approved excerpts to search. An exact show name still links to its source position. See the [Search checks](CI.md#offline-text-search) for the test library with excerpts.
 
+### Episodes mentioned on HN
+
+1. Open **Discover → Episodes mentioned on HN** below the show shelf. Scroll past **Confirmed mentions** to **Possible episodes** to read why each match is uncertain. Both groups follow the discussion order. Returning to Discover keeps the topic and **On this device** filters for **New episodes**.
+2. Tap a listing, then **Save Episode** or use **Episode options → Play Next** or **Play Last**. Try Acquired’s **How Visa built its payment network** from [item 50877348](https://news.ycombinator.com/item?id=50877348). These actions work before the first feed check. They leave History alone and start no downloads. **Listing only** needs a connection to play. **Downloaded** means a verified file is available locally.
+3. On episode details, look under **From Hacker News**. **Read discussion** opens a single source. When several posts name the same episode, choose an item. One can say **This episode** and another **Possible match**. If any source confirms the episode, it appears once under confirmed mentions. **Show only** leads to the show’s source when no episode association applies.
+4. Open **Listing unavailable** to read the source. That reference has no playback, download, save or queue actions. A different episode in the same post can still have its own controls.
+
+<p align="center">
+  <a href="Screenshots/EpisodeMentions.png"><img src="Screenshots/EpisodeMentions.png" width="31%" alt="Confirmed mentions and a possible match with the reason and audio status"></a>
+  <a href="Screenshots/EpisodeSources.png"><img src="Screenshots/EpisodeSources.png" width="31%" alt="Item 2 confirms one episode and item 3 might refer to it"></a>
+  <a href="Screenshots/EpisodeReply.png"><img src="Screenshots/EpisodeReply.png" width="31%" alt="Reply 3 with its parent and two possible matches"></a>
+</p>
+
+**Collection · Episode details · Nested reply.** These production screens use synthetic Atlas and Port data on an iPad simulator in dark appearance. Details and reply use Accessibility Large. See the [journey checks](DiscoveryChecks.md#episodes-mentioned-on-hn) to repeat them.
+
+If preparation fails, **Try again** retries the local import. The previous review stays visible while it still matches the catalog. A successful empty review offers **Back to shows**. A later withdrawal removes the episode link even from an open thread. Episodes in Saved, Up Next, a playlist or Now Playing keep their details without the withdrawn source. If the review was the only way to access the episode, its open details now say **Episode unavailable**. Go back to choose another episode. **Add episodes** drops unavailable selections and keeps the others in order.
+
 ## Guest coverage
 
-In **Library → Guests**, check how many cached episodes on followed shows include an explicit guest role and a stable profile link or identifier. Open a show while connected to refresh its feed. A short feed can leave older credits in the cache. Unfollowing a show removes its appearances from results.
+In **Library → Guests**, check how many cached episodes on followed shows include an explicit guest role and a stable profile link or identifier. Open a show while connected to refresh its feed. A short feed can leave older credits in the cache. Unfollowing a show removes its appearances from results. If a withdrawn review was the only reason an episode was listed, it disappears from **Guest appearances** too. The guest drops out of Library and the Search spotlight when fewer than two followed shows have eligible credits.
 
 A name in the notes or a show-level credit can’t establish a guest appearance. None of the [114 initially sampled episodes](DiscoveryLab/feed-coverage.json) listed an explicit guest role. See the [identity rules](adr/0017-guest-credits.md) and [guest checks](CI.md#verified-guests) for a local example with two credits.
 
 ## Cached episodes
 
-Debug and Release builds include a [dated starter catalog](../StarterCatalog/README.md) with 897 listings for 300 of the 318 shows. While **Preparing episode listings…** is visible, you can browse Discover, open a show, follow it and use existing Library entries. The first offline page appears when the final local import batch publishes the snapshot. The show stays open. An upgrade keeps the last complete snapshot visible while its replacement loads. An interruption resumes at the last committed offset. A show missing from the snapshot can still show episodes from your library. Otherwise the app explains how to check the feed.
+Debug and Release builds include a [dated starter catalog](../StarterCatalog/README.md) with 977 listings for 300 of the 318 shows. While **Preparing episode listings…** is visible, you can browse Discover, open a show, follow it and use existing Library entries. The first offline page appears when the [starter listings and matching discussion publish together](adr/0033-joint-publication.md). The show stays open. An upgrade keeps the last complete snapshot visible while its replacement loads. An interruption resumes at the last committed offset. A show missing from the snapshot can still show episodes from your library. Otherwise the app explains how to check the feed.
 
-The [approved snapshot](../Data/Discussion/2026-12-14/Review.md) uses generated labels until a publisher refresh provides episode titles. Download the audio before listening offline.
+The [approved snapshot](../Data/Discussion/2026-12-15/Review.md) includes 92 [reviewed episode listings](adr/0032-mentioned-episode-listings.md). Twelve already belonged to the ordinary selection and 80 are additions. These use reviewed topic labels. Other listings use generated labels. A publisher refresh supplies titles without changing the [certainty of the match](adr/0031-reviewed-episode-evidence.md). Download the audio before listening offline.
 
 Discover and Library can use `AppModel.episodes`, an [EpisodeRepository](../BetterPodcasts/Model/EpisodeRepository.swift) sharing the library database. Call `page(showID:filter:after:limit:)` for a show or `discover(topicID:verified:after:limit:)` for active shows with the previous page’s `next` cursor. The latter checks the current catalog and topic before paging. The show filter applies title, availability, completion and date order before paging. Both routes order ties by ID and place undated entries last. Restart from page one on `ExpiredCursor`. Use `latest(showID:)` for Play latest and `episode(id:)` for details.
 
@@ -131,9 +147,11 @@ Use `AppModel.selectableTopics` for active IDs and labels. `EpisodeRepository.to
 
 After an error the app keeps the list and shows **Try again**. Automatic checks pause for five minutes. If a publisher asks you to wait, the app shows the retry time and honors it even on a pull. **Play latest** starts from the newest cached listing when one is available. Streaming still requires a connection.
 
-The app keeps the newest 100 known entries per refreshed show and older entries you interacted with, including playlist, queue and downloaded episodes. A shortened feed can leave older listings visible. Without a publisher ID, a changed audio URL can produce a separate entry. Your position stays with the original. See the [feed refresh decision](adr/0008-feed-refresh.md).
+The app keeps the newest 100 known entries per refreshed show plus [active reviewed listings](adr/0034-reviewed-episode-retention.md) and older entries you interacted with, including playlist, queue and downloaded episodes. A shortened feed can leave older listings visible. Without a publisher ID, a changed audio URL can produce a separate entry. Your position stays with the original.
 
 ## Tests
+
+For the offline discussion, run the [episode journey](DiscoveryChecks.md#episodes-mentioned-on-hn), [upgrade cases](DiscoveryChecks.md#upgrade-and-withdrawal) and [thread checks](CI.md#offline-discussion).
 
 See the [pull request checks](CI.md) for the default simulator run, pinned tools and local verification commands. The [download checks](MediaDownloads.md) cover file recovery, suspended transfers and relaunch.
 

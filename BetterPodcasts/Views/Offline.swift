@@ -394,7 +394,7 @@ private struct MissingAudio: View {
             ForEach(episodes) { episode in
                 let show = app.shows[episode.showID]?.title ?? "Unknown show"
                 NavigationLink {
-                    EpisodeView(episode: episode).environment(\.cachedArtworkOnly, true)
+                    EpisodeView(id: episode.id).id(app.listingVersion).environment(\.cachedArtworkOnly, true)
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {

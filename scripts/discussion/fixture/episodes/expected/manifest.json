@@ -1,0 +1,39 @@
+{
+  "addedListings": 3,
+  "byCertainty": {
+    "confirmed": 4,
+    "possible": 2
+  },
+  "catalogSHA256": "4797a78a2088f87138ba9ae31b7b5ccbf81cf72c6eb7afea3d8282bfea10d5e5",
+  "catalogShows": 2,
+  "commentPositions": 3,
+  "distinctAuthors": 4,
+  "episodeFactsSHA256": "8b843a0c664155e2cd038c0691599ef11a455e9f571f261c11561cc5b2e814ec",
+  "episodeReviewSHA256": "63615798707ff1c343207f4b54be7fb14f1cdaa4523efe9ea8e1e9d70dfd0f2e",
+  "episodeSpans": 7,
+  "frozenSHA256": "a613b88a4d6158f58b8cfbe6a97e440ec7e6f338b70659c1ccb8db05d1c24e1b",
+  "generatorVersion": 2,
+  "outputs": {
+    "StarterCatalog.json": "f025dc0d4442afcb3d0f7ba4baf588dbeee57e5a82400a3052bea8bf7acc6077",
+    "StarterManifest.json": "b142acebc218f3640a10f2edbe54bd28639e2e376038bcbb382fa9f0bf5844e1",
+    "exceptions.json": "163dae9a13fdd6d5aba8785b8e23412ee6e2d75bd041e5254e33ddb446865dd4",
+    "seed.json": "b7beca91a03d575e2bc174c1caba1b69710cd8df14d9c5c685032bd38973fab6"
+  },
+  "parserVersion": 2,
+  "rawTextsReleased": 0,
+  "releasedAssociations": 6,
+  "releasedMentions": 2,
+  "reviewSHA256": "584c85b376e766d98d1abee19da57114c3767f843c1e8df06d487175e7ae77cd",
+  "reviewSpans": {
+    "approved": 2
+  },
+  "revision": "998a3bca5ab160f31f8ecee7f84068d7b257c9ae487fd5e13dc2a02dec1d20b8",
+  "snapshotDate": "2026-12-14",
+  "sourceSHA256": "bff45fc962d1413c1cb2a1f611fbf2242e359deeeb6aa4fe539e9652bad6def6",
+  "starterSHA256": "f025dc0d4442afcb3d0f7ba4baf588dbeee57e5a82400a3052bea8bf7acc6077",
+  "states": {
+    "present": 4
+  },
+  "story": 50876124,
+  "uniqueTargets": 5
+}

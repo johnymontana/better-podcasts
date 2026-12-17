@@ -1,0 +1,7 @@
+<rss><channel>
+  <item><title>Publisher prose</title><guid>one</guid><pubDate>Thu, 2 Jan 2025 06:00:00 -0700</pubDate><enclosure url="https://example.org/port/one.mp3"/></item>
+  <item><title>Publisher prose</title><guid>two</guid><enclosure url="https://example.org/port/two.mp3"/></item>
+  <item><title>Publisher prose</title><guid>three</guid><enclosure url="https://example.org/port/three.mp3"/></item>
+  <item><title>Same publisher title</title><guid>old</guid><enclosure url="https://example.org/port/old.mp3"/></item>
+  <item><title>Publisher prose</title><guid>lost</guid><enclosure url="https://example.org/port/lost.mp3?token=synthetic"/></item>
+</channel></rss>

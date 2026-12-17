@@ -70,7 +70,7 @@ final class GroundedAnswerTests: XCTestCase {
         var services = offlineServices()
         services.reviewedDiscussion = true
         services.localModel = probe
-        services.fixtures = FixtureServices(transcript: .acquired)
+        services.fixtures = FixtureServices(variant: .init(environment: ["BP_TEST_TRANSCRIPT": "acquired"]))
         let (app, ocean) = try await openPassageLibrary(services)
         try await app.saveTranscript(ocean, language: "en")
         let show = try XCTUnwrap(app.shows["1050462261"])

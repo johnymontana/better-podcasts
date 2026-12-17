@@ -303,9 +303,10 @@ For every failed assertion file a linked defect with owner, affected build,
 sanitized reproduction, expected and observed counts and rerun requirement.
 Repeat failed runs after each fix. Any strict violation requires fresh connected
 and disconnected traces. Keep #18 open while evidence, defects or reviews are
-outstanding. Use the [December 15 approval](../Data/Discussion/2026-12-14/Review.md)
-and [checksums](../Data/CatalogRelease.sha256) for #4 and #8. Check the 897
-listings and two shared contributors for Acquired and Hardcore History offline.
-Comment text and unverified episode references are withheld. Require independent
+outstanding. Use the [December 15 approval](../Data/Discussion/2026-12-15/Review.md)
+and [checksums](../Data/CatalogRelease.sha256) for #4 and #8. Before refreshing any
+feeds, check all 977 starter listings offline. Verify that Acquired and Hardcore
+History share two contributors. Comment text remains withheld.
+Check that possible matches are labeled separately from confirmed episodes. Require independent
 review of the device sheets, content and traces plus a dated maintainer
 go/no-go before claiming readiness.

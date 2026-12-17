@@ -121,7 +121,7 @@ extension View {
             ShowView(show: app.shows[route.item.id] ?? route.item)
         }
         .navigationDestination(for: DetailRoute<Episode>.self) { route in
-            EpisodeView(episode: route.item)
+            EpisodeView(id: route.item.id).id(app.listingVersion)
         }
         .navigationDestination(for: SourceRoute.self) { route in
             SourceReader(source: route.source, query: route.query)
@@ -141,7 +141,7 @@ extension View {
             GuestsView(person: route.id, topicID: route.topicID)
         }
         .navigationDestination(for: DiscussionRoute.self) { route in
-            DiscussionView(id: route.id).id(app.discussionRevision)
+            DiscussionView(id: route.id).id(app.discussionVersion)
         }
     }
 

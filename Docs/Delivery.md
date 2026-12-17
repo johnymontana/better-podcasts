@@ -45,11 +45,17 @@ preserves the proposal and early experiments.
 - [#8](https://github.com/johnymontana/better-podcasts/issues/8) covers [discussion review](../Data/Discussion/README.md), [#9](https://github.com/johnymontana/better-podcasts/issues/9) the offline
   reader and [#10](https://github.com/johnymontana/better-podcasts/issues/10) distinct contributors who recommended both shows. [#39](https://github.com/johnymontana/better-podcasts/issues/39) covers
   topics, [#11](https://github.com/johnymontana/better-podcasts/issues/11) full-text search and [#12](https://github.com/johnymontana/better-podcasts/issues/12) [regressions and timings](DiscoveryChecks.md).
-- The [December 15 catalog approval](../Data/Discussion/2026-12-14/Review.md)
-  covers 318 active shows, 897 starter listings across 300 shows and 518 reviewed
-  post/show links, including 261 positive links. The [Release checksums](../Data/CatalogRelease.sha256)
-  pin those inputs for [#4](https://github.com/johnymontana/better-podcasts/issues/4) and [#8](https://github.com/johnymontana/better-podcasts/issues/8). Keep all 60 quarantined spans, HN text, usernames
-  and episode references out of this bundle. Review new inputs separately.
+- The [December 15 catalog approval](../Data/Discussion/2026-12-15/Review.md)
+  covers 318 active shows and 977 starter listings across 300 shows. The
+  518 positions yield 551 post/show links, including 273 positive links.
+  There are 56 confirmed and 45 possible episode associations from 59 posts.
+  Of 98 targets, 92 have listings and six are source-only. No episode adds a
+  show endorsement. The [Release checksums](../Data/CatalogRelease.sha256)
+  pin the approved labels, explanations, public URLs and metadata for
+  [#4](https://github.com/johnymontana/better-podcasts/issues/4) and [#8](https://github.com/johnymontana/better-podcasts/issues/8).
+  Keep the 97 held show spans, 75 held episode clues, raw text, usernames,
+  publisher episode prose, private routes and audio out of the app.
+  Review new inputs separately.
   The [324-show performance fixture](../BetterPodcasts/Fixtures/BaselineFixture.swift)
   includes six synthetic stand-ins.
 
@@ -101,7 +107,7 @@ preserves the proposal and early experiments.
 
 ## Evidence and sign-off
 
-[Technical acceptance of ADRs 0001–0030](adr-vault.md#review-and-replace)
+[Technical agreement on ADRs 0001–0034](adr-vault.md#review-and-replace)
 and catalog distribution approval are separate from a release decision.
 Keep these issues open for independent hardware evidence and maintainer review.
 

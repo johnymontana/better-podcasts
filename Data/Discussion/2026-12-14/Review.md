@@ -32,7 +32,7 @@ and discussion manifest SHA-256 `2e40f4da3fab3d985f92ba06fc9b63eca4759a67ddb6efd
 Promotion changes only the starter distribution label, marks the reviewed
 spans approved, clears draft context and regenerates the discussion files.
 The show catalog, starter listings, positions and exceptions are unchanged.
-The [Release checksums](../../CatalogRelease.sha256) bind the resulting
+The [archived Release checksums](CatalogRelease.sha256) bind the resulting
 manifests and app resources to this decision.
 
 The [ledger](provenance.csv) reconciles all 324 IDs in the

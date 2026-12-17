@@ -43,7 +43,10 @@ final class AppModel {
     var transcribing: Bool { speechID != nil && indexWork != nil }
     private(set) var discussion: DiscussionRepository?
     private(set) var discussionFailed = false
-    var discussionRevision: String? { discussion?.store.discussionPublication.revision }
+    // Listings also publish when the discussion is unavailable or still preparing.
+    var listingVersion: LibraryStore.Revision? { episodes?.store.publication.current }
+    var discussionVersion: LibraryStore.Revision? { discussion == nil ? nil : listingVersion }
+    var discussionRevision: String? { discussionVersion?.discussion }
     private(set) var search: SearchRepository?
     private(set) var searchFailed = false
     var indexProgress: IndexProgress?
@@ -53,14 +56,14 @@ final class AppModel {
     private(set) var snapshot: EpisodeRepository.Revision?
     private(set) var preparingSnapshot = false
     private(set) var snapshotError: String?
-    private(set) var feedRevision: String?
-    private(set) var selectableTopics: [Topic] = []
+    var feedRevision: String? { listingVersion?.feed }
+    var selectableTopics: [Topic] { episodes?.store.selectableTopics() ?? [] }
     private let feeds: FeedRefresh
 
     let capacity: @Sendable () async -> Int64?
     private let now: @Sendable () -> Date
 
-    init(services: AppServices = .current, playback: Playback? = nil,
+    init(services: AppServices = .current, playback: Playback? = nil, feeds: FeedRefresh? = nil,
          now: @escaping @Sendable () -> Date = { .now },
          capacity: @escaping @Sendable () async -> Int64? = AppServices.freeSpace) {
         self.now = now
@@ -71,9 +74,9 @@ final class AppModel {
         player = playback ?? Playback(services: services)
         downloads = Downloads(services: services)
         #if DEBUG
-        feeds = FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
+        self.feeds = feeds ?? FeedRefresh(client: FeedClient(policy: services.policy, fixtures: services.fixtures))
         #else
-        feeds = FeedRefresh(client: FeedClient(policy: services.policy))
+        self.feeds = feeds ?? FeedRefresh(client: FeedClient(policy: services.policy))
         #endif
     }
 
@@ -131,19 +134,16 @@ final class AppModel {
         let retry = startupError != nil
         startupError = nil
         do {
-            guard let url = Bundle.main.url(forResource: services.catalogName, withExtension: "json")
-            else { throw CocoaError(.fileNoSuchFile) }
             #if DEBUG
             try await services.prepareTestLibrary()
             #endif
             let database = try await LibraryStore.open(at: services.databaseURL)
-            let data = try await Self.catalogData(at: url)
+            let data = try await services.catalogData()
             let (podcasts, loaded) = try await database.load(catalog: data)
             let text = TranscriptRepository(store: database, services: services)
             do { try await text.reconcile() }
             catch { self.error = "Couldn’t clean up old transcript files. Reopen the app to try again." }
             transcripts = text
-            selectableTopics = try await database.selectableTopics()
             snapshot = try await EpisodeRepository(store: database).publishedRevision()
             var state = loaded
             downloads.onStoragePressure = { [weak self] in await self?.answers.clearSummaries() }
@@ -165,7 +165,9 @@ final class AppModel {
             connectServices()
             syncArtwork()
             await prepareSnapshot()
-            await prepareDiscussion()
+            #if DEBUG
+            try await installGuestFixtureIfNeeded()
+            #endif
             await prepareSearch()
         } catch {
             startupError = (.init(error), retry)
@@ -180,14 +182,6 @@ final class AppModel {
         saved = state
         library = state
         self.store = store
-    }
-
-    @concurrent
-    private static func catalogData(at url: URL) async throws -> Data {
-        #if DEBUG
-        if AppServices.current.fixtures?.isBaseline == true { return try BaselineFixture.catalog() }
-        #endif
-        return try Data(contentsOf: url)
     }
 
     func saveTranscript(_ episode: Episode, language: String) async throws {
@@ -205,28 +199,46 @@ final class AppModel {
         transcriptRevision += 1
     }
 
+    // A local publication can invalidate a read even while its view stays on screen.
+    func readListings<Result: Sendable>(
+        _ read: (EpisodeRepository) async throws -> Result
+    ) async throws -> Result {
+        guard let episodes, let version = listingVersion else { throw CancellationError() }
+        try Task.checkCancellation()
+        let result = try await read(episodes)
+        try Task.checkCancellation()
+        guard version == listingVersion else { throw CancellationError() }
+        return result
+    }
+
+    func readDiscussion<Result: Sendable>(
+        _ read: (DiscussionRepository) async throws -> Result
+    ) async throws -> Result {
+        guard let discussion, discussionRevision != nil else { throw CancellationError() }
+        return try await readListings { _ in try await read(discussion) }
+    }
+
+    func readSources(show: Podcast, episodeID: String? = nil) async throws -> DiscussionRepository.SourcePage {
+        let page = try await readDiscussion { try await $0.sources(show: show, episodeID: episodeID) }
+        guard page.revision == discussionVersion else { throw EpisodeRepository.ExpiredCursor() }
+        return page
+    }
+
+    func readThread(id: Int, after: DiscussionRepository.ReplyCursor?) async throws -> DiscussionRepository.ThreadPage {
+        let page = try await readDiscussion { try await $0.threadPage(id: id, after: after) }
+        // The writer may already have committed before the main actor installs the snapshot.
+        guard page.revision == discussionVersion else { throw EpisodeRepository.ExpiredCursor() }
+        return page
+    }
+
     func prepareDiscussion() async {
-        guard let store else { return }
-        // Drop cached excerpts before the publication transaction, including
-        // those in navigation stacks hidden behind another tab.
-        discussion = nil
-        discussionFailed = false
-        let repository = DiscussionRepository(store: store)
-        do {
-            try await repository.importSeed(DiscussionRepository.Seed.bundled(services: services))
-            await summaries.reconcile(revision: store.discussionPublication.revision, shows: Set(catalog.map(\.id)))
-            discussion = repository
-        } catch {
-            discussionFailed = true
-        }
+        await prepareSnapshot()
     }
 
     func guestDirectory(topicID: String?) async throws -> GuestDirectory {
         // Wait for optimistic follow edits to commit or roll back before reading the graph.
         await saving?.value
-        try Task.checkCancellation()
-        guard let episodes else { throw CancellationError() }
-        return try await episodes.guestDirectory(topicID: topicID)
+        return try await readListings { try await $0.guestDirectory(topicID: topicID) }
     }
 
     // One coordinator per presented search. A suggestion list can itself open
@@ -298,20 +310,100 @@ final class AppModel {
     }
 
     func prepareSnapshot() async {
-        guard let episodes, !preparingSnapshot else { return }
+        guard let episodes, let store, !preparingSnapshot else { return }
         preparingSnapshot = true
+        let retryCheckpoint = snapshotError != nil
+        snapshotError = nil
+        discussionFailed = false
         defer { preparingSnapshot = false }
+        #if DEBUG
+        await services.fixtures?.waitForFollow()
+        #endif
+        let repository = DiscussionRepository(store: store)
+        // Keep a compatible previous publication available during preparation
+        // and after failure. Both retry controls use the same local resources.
+        if store.publication.current?.discussion != nil { discussion = repository }
+        let failure = "Couldn’t update the local episode list. Try again."
+        let seed = try? await DiscussionRepository.Seed.bundled(services: services)
+        if let seed, seed.episodeMentions != nil {
+            // An empty review still publishes with its matching starter.
+            do {
+                let starter = try await EpisodeRepository.Seed.bundled(services: services)
+                try await repository.importSeed(seed, starter: starter)
+                try await reconcileStarter(in: episodes)
+                await reconcileDiscussion(repository)
+            } catch {
+                if store.publication.current?.discussion == seed.revision {
+                    try? await reconcileStarter(in: episodes)
+                    await reconcileDiscussion(repository)
+                }
+                snapshotError = failure
+                discussionFailed = true
+            }
+            return
+        }
+
+        // Independent legacy inputs may arrive without each other. A reviewed
+        // starter cannot stand alone, even when it is already installed.
         do {
-            #if DEBUG
-            await services.fixtures?.waitForFollow()
-            #endif
-            guard let seed = try await EpisodeRepository.Seed.bundled(services: services) else { return }
-            try await episodes.importSeed(seed, retryCheckpoint: snapshotError != nil)
-            snapshot = try await episodes.publishedRevision()
-            snapshotError = nil
+            if let starter = try await EpisodeRepository.Seed.bundled(services: services) {
+                guard !starter.requiresReview else { throw CocoaError(.fileReadCorruptFile) }
+                try await episodes.importSeed(starter, retryCheckpoint: retryCheckpoint)
+            }
+            try await reconcileStarter(in: episodes)
         } catch {
-            if let published = try? await episodes.publishedRevision() { snapshot = published }
-            snapshotError = "Couldn’t finish updating the local episode list. Try again."
+            // Publication may have committed before a failed checkpoint.
+            try? await reconcileStarter(in: episodes)
+            snapshotError = failure
+        }
+        guard let seed else {
+            discussionFailed = true
+            return
+        }
+        do {
+            try await repository.importSeed(seed)
+            await reconcileDiscussion(repository)
+        } catch {
+            discussionFailed = true
+        }
+    }
+
+    private func reconcileDiscussion(_ repository: DiscussionRepository) async {
+        await summaries.reconcile(revision: repository.store.publication.current?.discussion, shows: Set(catalog.map(\.id)))
+        discussion = repository
+    }
+
+    private func reconcileStarter(in episodes: EpisodeRepository) async throws {
+        let publication = episodes.store.publication
+        guard publication.current?.starter != snapshot?.id,
+              let published = try await episodes.publishedRevision() else { return }
+        var recordIDs: Set<String> {
+            var ids = Set(library.records.keys)
+            if let failedEdit { ids.formUnion(failedEdit.records.keys) }
+            return ids
+        }
+        while publication.current?.starter == published.id {
+            let version = publication.current
+            let ids = recordIDs
+            let entries = try await episodes.starterMetadata(for: Array(ids))
+            // Keep an in-flight save from restoring the pre-publication baseline.
+            while let saving { await saving.value }
+            try Task.checkCancellation()
+            guard version == publication.current, ids == recordIDs else { continue }
+            applyMetadata(entries)
+            snapshot = published
+            return
+        }
+        throw CancellationError()
+    }
+
+    private func applyMetadata(_ entries: [Episode]) {
+        for episode in entries {
+            saved.records[episode.id]?.episode = episode
+            failedEdit?.records[episode.id]?.episode = episode
+            if let current = library.records[episode.id], current.episode != episode {
+                library.records[episode.id]?.episode = episode
+            }
         }
     }
 
@@ -552,15 +644,7 @@ final class AppModel {
     func refresh(_ show: Podcast, manual: Bool) async throws -> FeedUpdate {
         guard let episodes else { throw CancellationError() }
         let update = try await feeds.refresh(show, in: episodes, manual: manual)
-        if let revision = update.revision, revision != feedRevision {
-            for episode in update.changed where library.records[episode.id] != nil {
-                saved.records[episode.id]?.episode = episode
-                library.records[episode.id]?.episode = episode
-            }
-            feedRevision = revision
-            let topics = try await episodes.store.selectableTopics()
-            if revision == feedRevision { selectableTopics = topics }
-        }
+        applyMetadata(update.changed)
         return update
     }
 
@@ -750,6 +834,44 @@ final class AppModel {
         downloads.start(episode, pin: pins?.first ?? .manual)
     }
 }
+
+#if DEBUG
+// Attach explicit credits to review-only listings without making them feed listings.
+extension AppModel {
+    var canWithdrawGuestFixture: Bool { services.fixtures?.variant.isGuestReview == true }
+
+    private func installGuestFixtureIfNeeded() async throws {
+        guard canWithdrawGuestFixture else { return }
+        guard let episodes,
+              let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let credit = FeedCredits.Credit(name: "Ari West", attributes: [
+            "role": "guest", "href": "https://fixtures.invalid/people/ari"
+        ])
+        let targets = [("atlas", "Night crossing"), ("port", "Lights at the harbor")]
+        let listings = try targets.map { id, title in
+            guard let show = catalog.first(where: { $0.id == id }),
+                  let item = starter.episodes.first(where: { $0.showID == id && $0.title == title })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            return (show: show, episode: item)
+        }
+        try await episodes.installGuestCredits(credit, for: listings)
+        library.following = Set(listings.map(\.show.id))
+    }
+
+    func withdrawGuestFixture() async throws {
+        guard canWithdrawGuestFixture, let discussion else { return }
+        let starter = try await EpisodeRepository.Seed.bundled(services: services)
+        var replacement = try await DiscussionRepository.Seed.bundled(services: services)
+        replacement.revision += "-deleted"
+        // Only the reply supplies Night crossing. Its parent and the Port credit survive.
+        guard let reply = replacement.posts.firstIndex(where: { $0.id == 3 })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        replacement.posts[reply].state = .deleted
+        try await discussion.importSeed(replacement, starter: starter)
+    }
+}
+#endif
 
 private extension Array where Element == Podcast {
     var featured: [Podcast] {

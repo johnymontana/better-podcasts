@@ -19,9 +19,68 @@ final class FixtureServices: Sendable {
         case normal, pages, keyword, topics, guests, transcripts, malformed, slow(Duration), offline
     }
 
-    let isBaseline: Bool
+    struct Variant: Sendable {
+        enum Review: String, Sendable {
+            case pair, retracted, episodes, withdrawal
+
+            var isEpisodeReview: Bool { self == .episodes || self == .withdrawal }
+        }
+
+        let review: Review?
+        let isBaseline: Bool
+        let feed: Response
+        let transcript: TranscriptFixture?
+        let forbidStreaming: Bool
+        let adAudio: Bool
+
+        init(environment: [String: String]) {
+            isBaseline = environment["BP_TEST_MODE"] == "baseline"
+            transcript = environment["BP_TEST_TRANSCRIPT"].flatMap(TranscriptFixture.init(rawValue:))
+            forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
+            adAudio = environment["BP_TEST_AUDIO"] == "ad"
+            let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
+            // Baseline uses its own generated listings but also exercises the pair discussion.
+            review = isBaseline && requested?.isEpisodeReview == true ? nil : requested
+            feed = switch environment["BP_TEST_FEED"] {
+            case "pages": .pages
+            case "keyword": .keyword
+            case "topics": .topics
+            case "guests": .guests
+            case "transcripts": .transcripts
+            case "hanging": .slow(.seconds(120))
+            case "offline": .offline
+            default: .normal
+            }
+        }
+
+        var isEpisodeReview: Bool { review?.isEpisodeReview == true }
+
+        var isGuestReview: Bool {
+            guard case .guests = feed else { return false }
+            return review == .episodes
+        }
+
+        var resources: AppServices.Resources {
+            switch review {
+            case .episodes:
+                .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureEpisodeDiscussion",
+                      starterCatalog: "FixtureEpisodeStarterCatalog", starterManifest: "FixtureEpisodeStarterManifest")
+            case .withdrawal:
+                .init(catalog: "FixtureEpisodeCatalog", discussion: "FixtureWithdrawalDiscussion",
+                      starterCatalog: "FixtureWithdrawalStarterCatalog", starterManifest: "FixtureWithdrawalStarterManifest")
+            case .pair, .retracted:
+                .init(catalog: "FixturePairCatalog", discussion: "FixturePairDiscussion",
+                      starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest")
+            case nil:
+                .init(catalog: "FixtureCatalog", discussion: "FixtureDiscussion",
+                      starterCatalog: "FixtureStarterCatalog", starterManifest: "FixtureStarterManifest")
+            }
+        }
+    }
+
+    let variant: Variant
+    private let failDiscussionRead: OSAllocatedUnfairLock<Bool>
     private let openFailures: [Substring]
-    private let transcriptFixture: TranscriptFixture?
     @MainActor private(set) var openAttempts = 0
     let holdTransfers: Bool
     private let failSecondTransfer: Bool
@@ -33,17 +92,31 @@ final class FixtureServices: Sendable {
     private let onBlocked: @Sendable (Service) -> Void
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
-    init(isBaseline: Bool = false, openFailures: String? = nil, transcript: TranscriptFixture? = nil,
-         holdTransfers: Bool = false, failSecondTransfer: Bool = false,
+    init(variant: Variant = .init(environment: [:]), failDiscussionRead: Bool = false,
+         openFailures: String? = nil, holdTransfers: Bool = false,
+         failSecondTransfer: Bool = false,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
-        self.isBaseline = isBaseline
-        transcriptFixture = transcript
+        self.variant = variant
+        let eligible = variant.isEpisodeReview || variant.review == .retracted
+        self.failDiscussionRead = .init(initialState: eligible && failDiscussionRead)
         self.openFailures = openFailures?.split(separator: ",") ?? []
         self.holdTransfers = holdTransfers
         self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
+    }
+
+    func prepareDiscussion(_ seed: inout DiscussionRepository.Seed) throws {
+        try failDiscussionRead.withLock { pending in
+            guard pending else { return }
+            pending = false
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if variant.review == .retracted {
+            seed.revision += "-retracted"
+            seed.mentions.removeAll { $0.post == 12 }
+        }
     }
 
     static func tripEpisodes(count: Int, showID: String) -> [Episode] {
@@ -102,19 +175,21 @@ final class FixtureServices: Sendable {
         return file
     }
 
-    func feed(from url: URL, response: Response) async throws -> Data {
+    func feed(from url: URL, response: Response? = nil) async throws -> Data {
         try record(.feed)
         let name: String
         switch url.absoluteString {
+        case "https://example.org/atlas.rss" where variant.isEpisodeReview: name = "FixtureAtlas"
+        case "https://example.org/port.rss" where variant.isEpisodeReview: name = "FixturePort"
         case "https://fixtures.invalid/rss.xml": name = "FixtureRSS"
         case "https://fixtures.invalid/atom.xml": name = "FixtureAtom"
         default:
-            guard isBaseline, try BaselineFixture.shows().contains(where: { $0.feed == url })
+            guard variant.isBaseline, try BaselineFixture.shows().contains(where: { $0.feed == url })
             else { throw deny(.feed) }
             name = "FixtureRSS"
         }
         try Task.checkCancellation()
-        switch response {
+        switch response ?? variant.feed {
         case .keyword:
             let items = (1...2).map { index in
                 """
@@ -151,7 +226,7 @@ final class FixtureServices: Sendable {
 
     func transcript(from url: URL) throws -> Data {
         try record(.transcript)
-        if transcriptFixture == .failOnce, dispatched[.transcript] == 1 {
+        if variant.transcript == .failOnce, dispatched[.transcript] == 1 {
             throw URLError(.networkConnectionLost)
         }
         switch url.absoluteString {
@@ -159,7 +234,7 @@ final class FixtureServices: Sendable {
         case "https://fixtures.invalid/oversize": return Data(repeating: 65, count: Transcript.byteLimit + 1)
         case "https://fixtures.invalid/interrupted": throw URLError(.networkConnectionLost)
         case "https://fixtures.invalid/signals.vtt":
-            if transcriptFixture == .acquired {
+            if variant.transcript == .acquired {
                 return Data("WEBVTT\n\n00:04.000 --> 00:06.000\nAcquired is on the ferry playlist.".utf8)
             }
             return Data("""
@@ -187,7 +262,9 @@ final class FixtureServices: Sendable {
 
     func artwork(from url: URL, response: (@Sendable () async throws -> Data)?) async throws -> Data {
         try record(.artwork)
-        guard url.absoluteString == "https://fixtures.invalid/cover.png" else { throw deny(.artwork) }
+        guard url.absoluteString == "https://fixtures.invalid/cover.png"
+            || (variant.isEpisodeReview && url.absoluteString == "https://example.org/art.jpg")
+        else { throw deny(.artwork) }
         await waitForFollow()
         if let response { return try await response() }
         return try Data(contentsOf: file("FixtureCover", "png"))
@@ -195,14 +272,20 @@ final class FixtureServices: Sendable {
 
     func audio(from url: URL, for service: Service) throws -> URL {
         try record(service)
-        if service == .playerItem, ProcessInfo.processInfo.environment["BP_TEST_FORBID_STREAMING"] == "1" {
+        if service == .playerItem, variant.forbidStreaming {
             throw deny(service)
         }
         if url.absoluteString == "https://fixtures.invalid/signals.m4a" {
-            let ad = ProcessInfo.processInfo.environment["BP_TEST_AUDIO"] == "ad"
-            return try file(ad ? "FixtureAd" : "FixtureSignals", "m4a")
+            return try file(variant.adAudio ? "FixtureAd" : "FixtureSignals", "m4a")
         }
-        guard url.absoluteString == "https://fixtures.invalid/clip.m4a" else { throw deny(service) }
+        if variant.isEpisodeReview {
+            let routes = ["atlas/one", "atlas/two", "atlas/three", "atlas/old", "atlas/older",
+                          "port/one", "port/two", "port/three", "port/old"]
+            guard routes.contains(where: { url.absoluteString == "https://example.org/\($0).mp3" })
+            else { throw deny(service) }
+        } else if url.absoluteString != "https://fixtures.invalid/clip.m4a" {
+            throw deny(service)
+        }
         if failSecondTransfer, service == .backgroundTransfer, dispatched[service] == 2 {
             throw URLError(.notConnectedToInternet)
         }

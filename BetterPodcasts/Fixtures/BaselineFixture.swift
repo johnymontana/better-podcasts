@@ -108,7 +108,7 @@ struct LegacyLibraryFixture {
     // Used only with an isolated, empty test directory. Keep the same listener
     // edits and verified clip on both sides of the schema upgrade.
     static func returningListener(in services: AppServices, legacy: Bool) async throws -> Self {
-        guard let url = services.databaseURL, services.fixtures?.isBaseline == true,
+        guard let url = services.databaseURL, services.fixtures?.variant.isBaseline == true,
               let clip = Bundle.main.url(forResource: "FixtureClip", withExtension: "m4a")
         else { throw CocoaError(.fileNoSuchFile) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: false)

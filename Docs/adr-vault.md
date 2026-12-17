@@ -39,7 +39,7 @@ relate --load Docs --mode table --param 'key="0002-discussion-catalog"' \
   'MATCH (a:adr)-[:REFERENCES]->(b:adr {name: $key})
    RETURN a.name, a.status ORDER BY a.name LIMIT 20'
 
-# Follow replacements to the current decision. Initially empty.
+# Follow replacements to the current decision.
 relate --load Docs --mode table --param 'state="accepted"' \
   'MATCH (current:adr)-[:SUPERSEDES*]->(old:adr) WHERE current.status = $state
    RETURN old.name, current.name ORDER BY old.name LIMIT 20'
@@ -121,11 +121,17 @@ REFERENCES:
 
 ## Review and replace
 
-ADRs 0001–0030 are accepted. The [implementation review](https://github.com/johnymontana/better-podcasts/pull/43)
+The project accepted ADRs 0001–0030. The [implementation review](https://github.com/johnymontana/better-podcasts/pull/43)
 and [acceptance change](https://github.com/johnymontana/better-podcasts/commit/1e61ba776022f66a803d4a0660fc755a828ee630)
 record technical agreement on 0004–0030. For example, [ADR-0028](adr/0028-local-speech.md)
 accepts a Debug evaluation while individual and bulk speech stay off for release.
 Record device evidence and approval in the [release reviews](Delivery.md#evidence-and-sign-off).
+
+The [approved D1, D2 and L1 design](../docs/design/hn-episode-mentions/design.md)
+at `165ac50` governs ADRs 0031–0034. They replace 0009, 0005, 0007 and 0008
+respectively for episode evidence, listing selection, joint publication and
+retention. The [catalog approval](../Data/Discussion/2026-12-15/Review.md)
+covers distribution of the exact reviewed data separately.
 
 - **Proposed** (`proposed`) is open for discussion. It can land as documentation
   ahead of implementation. Cite a possible predecessor via `REFERENCES` only.
