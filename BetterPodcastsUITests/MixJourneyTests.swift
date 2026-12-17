@@ -130,7 +130,7 @@ final class MixJourneyTests: XCTestCase {
         tap(undo, in: app)
         // The restored row can be offscreen in the lazy list. Check all three clips by duration.
         checkMixDuration(app, minutes: 90)
-        XCTAssertEqual(app.progressIndicators["Listening time"].firstMatch.value as? String, "1:30 of 90 minutes")
+        XCTAssertEqual(app.progressIndicators["Listening time"].firstMatch.value as? String, "1 minute, 30 seconds of 90 minutes")
         XCTAssertFalse(undo.exists)
         app.navigationBars.buttons["Cancel"].tap()
         app.terminate()
@@ -179,7 +179,7 @@ final class MixJourneyTests: XCTestCase {
         let undo = app.buttons["Undo exclusion of Local episode 1"]
         XCTAssertTrue(undo.waitForExistence(timeout: 8))
         XCTAssertFalse(exclude.exists)
-        XCTAssertEqual(app.progressIndicators["Listening time"].firstMatch.value as? String, "1:00 of 90 minutes")
+        XCTAssertEqual(app.progressIndicators["Listening time"].firstMatch.value as? String, "1 minute of 90 minutes")
         // The refreshed rows can be below the sheet at accessibility sizes.
         let next = app.buttons["Exclude Local episode 3 from this mix"]
         if UIDevice.current.userInterfaceIdiom == .pad {

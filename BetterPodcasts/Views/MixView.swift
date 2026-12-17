@@ -147,7 +147,14 @@ struct MixView: View {
 
     private func results(_ request: MixPreview.Request) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let preview, preview.request == request, !preview.mix.items.isEmpty,
+                   !failed, !saving, !replacing, issue == nil, !showingOffline {
+                    Archie(width: 44)
+                }
+            }
             if let last = excluded.last {
                 Button { _ = excluded.popLast() } label: {
                     Label("Undo exclusion of \(last.title)", systemImage: "arrow.uturn.backward")
@@ -163,40 +170,58 @@ struct MixView: View {
                 if let reason = preview.emptyReason {
                     emptyMix(reason)
                 } else {
-                    ProgressView(value: mix.seconds, total: mix.budget).tint(Color.lagoon)
-                        .accessibilityLabel("Listening time")
-                        .accessibilityValue("\(mix.seconds.rounded(.up).clock) of \(minutes) minutes")
-                        .animation(reduceMotion ? nil : .easeInOut, value: mix.seconds)
-                    Text("\(mix.seconds.rounded(.up).clock) at \(request.library.rate.formatted())× · \(Int(mix.unused / 60)) min \(Int(mix.unused) % 60) sec unused")
-                        .monospacedDigit().font(.reading(.subheadline))
-                    Text("Downloads only. Excluding an episode keeps its download.")
+                    budget(mix, rate: request.library.rate)
+                    Text("Excluding an episode keeps its download.")
                         .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                     if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.reading(.footnote)) }
                     if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.reading(.footnote)) }
                 }
                 ForEach(mix.items) { item in
-                    HStack(spacing: 12) {
-                        if let show = app.shows[item.episode.showID], !typeSize.isAccessibilitySize {
-                            Cover(show: show).frame(width: 54)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                        layout {
                             Text(item.episode.title).font(.beach(.headline))
-                            Text(app.shows[item.episode.showID]?.title ?? "").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
-                            if typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock) }
-                            Button { excluded.append(item.episode) } label: {
-                                Text("Exclude from this mix").font(.beach(.subheadline))
-                                    .foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
-                                    .frame(minHeight: 44).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Exclude \(item.episode.title) from this mix")
+                            Spacer(minLength: 0)
+                            Text(item.seconds.rounded(.up).clock).font(.code())
+                                .accessibilityLabel("\(item.seconds.spokenDuration) remaining")
                         }
-                        Spacer()
-                        if !typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock).font(.code()) }
+                        Text(app.shows[item.episode.showID]?.title ?? "").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                        Button { excluded.append(item.episode) } label: {
+                            Text("Exclude from this mix").font(.beach(.subheadline))
+                                .foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Exclude \(item.episode.title) from this mix")
                     }
-                    .padding(.vertical, 4)
+                    Divider()
                 }
             } else { ProgressView("Checking downloads…") }
         }
+    }
+
+    private func budget(_ mix: MixBuilder, rate: Float) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let downloads = mix.items.count == 1 ? "1 download" : "\(mix.items.count) downloads"
+        let unused = mix.unused.rounded(.down)
+        return VStack(alignment: .leading, spacing: 10) {
+            layout {
+                Text("\(mix.seconds.rounded(.up).clock) of \(minutes) min").font(.beach(.title2))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Text("\(rate.formatted())×").font(.reading(.subheadline))
+                    .accessibilityLabel("\(rate.formatted()) times speed")
+            }
+            ProgressView(value: mix.seconds, total: mix.budget).tint(PostcardColor.lightForest.color)
+                .accessibilityLabel("Listening time")
+                .accessibilityValue("\(mix.seconds.spokenDuration) of \(minutes) minutes")
+                .animation(reduceMotion ? nil : .easeInOut, value: mix.seconds)
+            Text("\(downloads) · \(unused.clock) unused")
+                .font(.reading(.subheadline))
+                .accessibilityLabel("\(downloads), \(unused.spokenDuration) unused")
+        }
+        .foregroundStyle(PostcardColor.lightGray.color)
+        .padding(16).background(Color.navy, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder

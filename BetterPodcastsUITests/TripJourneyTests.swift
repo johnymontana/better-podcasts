@@ -119,11 +119,13 @@ final class TripJourneyTests: XCTestCase {
         app.buttons["Play Last"].tap()
         openOffline(app)
         let audio = app.descendants(matching: .any)["Offline audio"].firstMatch
+        let prepared = app.staticTexts["trip.ready"]
         func checkEmpty() {
             XCTAssertTrue(audio.waitForExistence(timeout: 8))
             XCTAssertTrue(audio.label.contains("No audio downloaded"))
             XCTAssertTrue(audio.label.contains("internet connection"))
             XCTAssertFalse(audio.label.contains("Ready to play"))
+            XCTAssertFalse(prepared.exists)
             XCTAssertFalse(app.buttons["Open player"].exists)
         }
         checkEmpty()
@@ -139,6 +141,8 @@ final class TripJourneyTests: XCTestCase {
         tap(app.buttons["Make available offline"], in: app)
         app.buttons["Prepare now"].tap()
         waitForOfflineProgress(app, ready: 1, total: 1)
+        XCTAssertTrue(prepared.waitForExistence(timeout: 5))
+        XCTAssertEqual(prepared.label, "Available offline")
         XCTAssertTrue(audio.label.contains("Ready to play"))
         XCTAssertTrue(audio.label.contains("1 downloaded"))
         app.swipeDown()
@@ -146,9 +150,11 @@ final class TripJourneyTests: XCTestCase {
         tap(app.buttons["Episode options"].firstMatch, in: app)
         app.buttons["Mark Played"].tap()
         XCTAssertTrue(audio.label.contains("All downloads played"))
+        XCTAssertTrue(prepared.exists)
         XCTAssertFalse(audio.label.contains("0 min"))
         app.swipeDown()
         toggleOfflineMode(app, on: true)
+        XCTAssertTrue(prepared.exists)
         capture("All downloads played")
         app.terminate()
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = "vanished"
@@ -303,15 +309,28 @@ final class TripJourneyTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["BP_TEST_DOWNLOAD"] = "normal"
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
+        app.launchArguments += ["-appearance", "dark"]
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         openPreparedPlaylist(app, named: "Island hopping")
         waitForOfflineProgress(app, ready: 1, total: 2)
+        let prepared = app.staticTexts["trip.ready"]
+        XCTAssertFalse(prepared.exists)
         tap(app.buttons["Retry missing items"], in: app)
         waitForOfflineProgress(app, ready: 2, total: 2)
-        capture("Trip ready")
+        XCTAssertTrue(prepared.waitForExistence(timeout: 5))
+        capture("Trip ready · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         app.swipeDown()
         toggleOfflineMode(app, on: true)
+        let shortcut = app.buttons["offline.open"]
+        selectTab("Library", in: app, expecting: shortcut)
+        XCTAssertEqual(shortcut.value as? String, "2 downloaded")
+        capture("Library with two downloads")
+        tap(shortcut, in: app)
+        XCTAssertTrue(app.buttons["Prepare Island hopping"].waitForExistence(timeout: 5))
+        XCTAssertTrue(prepared.exists)
+        checkOfflineMode(app, on: true)
+        capture("Ready playlist from Library")
         tap(app.buttons["Play Crossing the bay"], in: app)
         XCTAssertTrue(app.buttons["Pause Crossing the bay"].waitForExistence(timeout: 5))
         capture("Verified playback offline")
