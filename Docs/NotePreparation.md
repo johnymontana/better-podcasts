@@ -5,7 +5,7 @@
 [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline). Compare
 [Offline](../DesignSpike/Previews/offline.png) and
 [Search](../DesignSpike/Previews/search.png) in the
-[Postcard project](../DesignSpike/BetterPodcastsDesign.xcodeproj) on iPhone and
+[Postcard project](../DesignSpike/RelatedPodcastsDesign.xcodeproj) on iPhone and
 iPad. Keep **Ready to play** tied to verified files. The extra notes controls
 in production work even without an audio download.
 
@@ -15,16 +15,16 @@ Run the [production tests](../AGENTS.md#build-and-verify) with both selectors.
 Require tests in both suites, no skips and zero failures.
 
 ```sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17e' \
-  -parallel-testing-enabled NO \
-  -only-testing:BetterPodcastsTests/IndexJobTests \
-  -only-testing:BetterPodcastsUITests/IndexPreparationTests test
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -only-testing:RelatedPodcastsTests/IndexJobTests \
+  -only-testing:RelatedPodcastsUITests/IndexPreparationTests test
 ```
 
 1. With a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and
    `BP_TEST_FEED=normal`, open Acquired. Save Morning ferry, add it to
-   Up Next and download it. Choose Offline, turn on Offline mode and
+   Up Next and download it. Choose Home → Offline, turn on Offline mode and
    play the verified file under **On this device**.
 2. Under **Prepare for a trip → Notes for search**, tap **Prepare notes**.
    Check the pause reason. Stop preparing notes while the episode continues.
@@ -86,7 +86,7 @@ evaluation stage for D3 and L2. Default Search remains deterministic.
 [EmbeddingIndexTests](../BetterPodcastsTests/EmbeddingIndexTests.swift)
 exercise the production store. PR CI requires the interruption and fallback
 cases in the isolated suite. To run the six cases separately, use the command
-above with just `-only-testing:BetterPodcastsTests/EmbeddingIndexTests`.
+above with just `-only-testing:RelatedPodcastsTests/EmbeddingIndexTests`.
 
 In a Debug scheme set `BP_EVALUATE_EMBEDDINGS=1` before launch and keep it
 set across relaunch. Enable Offline mode. Choose **Prepare notes** (VoiceOver announces **Prepare notes now**).

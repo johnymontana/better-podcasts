@@ -6,15 +6,19 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | Check | What it covers |
 | --- | --- |
 | BetterPodcasts (isolated) | Requires both [isolated player jobs](#isolated-player-tests) and the design walkthroughs to pass. |
-| BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) for Discover → Acquired → mini player, Library → Build a mix, Offline and transcript search. |
+| BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) cover Home, recommendations, playback, Library, Offline and Search. |
 | Projects and ADRs | XcodeGen regeneration of both projects, [offline starter verification](../StarterCatalog/README.md#offline-verification) and validation of the [decision graph](adr-vault.md). |
+
+Keep these three status names when configuring protection. The schemes are
+`RelatedPodcasts` and `RelatedPodcastsDesign`. The [study check](../DesignSpike/Walkthrough.md)
+runs `RelatedPodcastsDesignUITests/Walkthrough`.
 
 The [single player job on PR #62](https://github.com/johnymontana/better-podcasts/actions/runs/49679948959/job/153028247386)
 hit the 100-minute test limit before Xcode could finalize its results. The
 player tests now run serially on each of two independent macOS runners.
-**BetterPodcasts (library UI)** runs the UI suites listed in
+**RelatedPodcasts (library UI)** runs the UI suites listed in
 [`library_suites`](../scripts/ci/test.sh), including offline, playback, queue and episode mention journeys.
-**BetterPodcasts (core)** runs everything else, including new suites, discovery
+**RelatedPodcasts (core)** runs everything else, including new suites, discovery
 timings and the offline search benchmark. The same list selects tests on one
 runner and excludes them on the other. After a [140-minute single-runner timeout](https://github.com/johnymontana/better-podcasts/actions/runs/49705221130/job/153112079562),
 each player job allows 140 minutes for testing and 10 more for setup and reporting.
@@ -22,7 +26,7 @@ Both jobs print running counts without assertion text or app output.
 
 The design walkthroughs run on a third runner with 25 minutes for testing in a
 30-minute job. Both schemes run on every change, including changes to the mock.
-The mock uses fixtures for [D1, L1 and L2](../DesignSpike/UserStories.md).
+The mock uses fixtures for [all nine stories](../DesignSpike/UserStories.md).
 Verify real playback, downloads and disconnected operation through the
 [production release checks](Delivery.md#phase-3).
 
@@ -32,8 +36,9 @@ run sheet](FlightTest.md#physical-run-sheet) open for independent release review
 Every isolated player run must also pass the [answer safety corpus, transcript
 request control and strict fallback journey](AnswerEvaluation.md#pull-request-checks).
 
-The [launch and playback baselines](Baselines.md) cover local Discover, upgrade
-and playback during import. The weekly workflow keeps redacted timings for
+The [launch and playback baselines](Baselines.md) measure time to the first
+tappable show on Home, upgrade and playback during import. The historical
+`fresh_discover`, `cold_discover` and `warm_discover` keys stay the same. The weekly workflow keeps redacted timings for
 phone and tablet separately from the [hardware run sheet](Baselines.md#hardware-run-sheet-for-18).
 It also archives the [#24 ranking comparison](RankingEvaluation.md) across fresh,
 upgraded and empty libraries. Keep physical measurements and approval on #24.
@@ -60,8 +65,8 @@ bash scripts/ci/check-projects.sh
 python3 scripts/check_adrs.py
 
 results=$(mktemp -d)
-bash scripts/ci/test.sh BetterPodcasts "$results/player"
-bash scripts/ci/test.sh BetterPodcastsDesign "$results/design"
+bash scripts/ci/test.sh RelatedPodcasts "$results/player"
+bash scripts/ci/test.sh RelatedPodcastsDesign "$results/design"
 ```
 
 The generation check uses **committed HEAD** in a temporary directory. Commit any changes
@@ -76,10 +81,10 @@ a named iOS 26.5 simulator. Use different simulators for concurrent runs.
 
 ```sh
 results=$(mktemp -d)
-bash scripts/ci/test.sh BetterPodcasts "$results/core" core
-python3 scripts/ci/baselines.py "$results/core/BetterPodcasts.xcresult" --discovery
-bash scripts/ci/export-search.sh "$results/core/BetterPodcasts.xcresult" "$results/search-baseline.json"
-bash scripts/ci/test.sh BetterPodcasts "$results/library" library
+bash scripts/ci/test.sh RelatedPodcasts "$results/core" core
+python3 scripts/ci/baselines.py "$results/core/RelatedPodcasts.xcresult" --discovery
+bash scripts/ci/export-search.sh "$results/core/RelatedPodcasts.xcresult" "$results/search-baseline.json"
+bash scripts/ci/test.sh RelatedPodcasts "$results/library" library
 ```
 
 All isolated runs unset `TEST_RUNNER_BP_LIVE_TESTS`. The core and full runs list the skipped
@@ -98,7 +103,7 @@ Result bundles may include test screenshots, so use isolated test data.
 [D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog),
 [L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) and
 [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
-In the player, Discover → Acquired → Morning ferry → Save Episode → Download episode →
+In the player, Home → Acquired → Morning ferry → Save Episode → Download episode →
 Add to Playlist → Library → Playlists → Play exercises the Postcard journey using individual downloads.
 Trip preparation belongs to [#16](https://github.com/johnymontana/better-podcasts/issues/16).
 
@@ -122,7 +127,7 @@ result directories. The app denies outbound calls at the service boundaries. Thi
 does not require switching off networking for Xcode or the host machine.
 
 ```sh
-bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"
+bash scripts/ci/test.sh RelatedPodcasts "$(mktemp -d)"
 ```
 
 - [FixtureIsolationTests](../BetterPodcastsTests/FixtureIsolationTests.swift)
@@ -141,16 +146,20 @@ For [#35, 1H](https://github.com/johnymontana/better-podcasts/issues/35), run bo
 fixture classes on an installed simulator. The live publisher case stays opt-in.
 
 ```sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -parallel-testing-enabled NO \
-  -only-testing:BetterPodcastsUITests/PostcardShellTests \
-  -only-testing:BetterPodcastsUITests/NavigationTests test
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
+  -only-testing:RelatedPodcastsUITests/PostcardShellTests \
+  -only-testing:RelatedPodcastsUITests/NavigationTests test
 ```
 
 Compare the test attachments and the [Postcard mock](../DesignSpike/README.md#postcard-design-system)
-in light and dark on both device families. Production still uses the spotlight,
-native playlist editor and individual downloads. See the [offline Search checks](#offline-text-search) for grouped results.
+in light and dark on both device families. Follow the [production comparison](Journeys.md)
+for design references, fixtures and accessibility observations.
+Compact layouts use Home, Discover, Library and Search. On wide iPad, use
+the sidebar, then check that changing width preserves selection and the mini
+player. Offline and Up Next are also sidebar shortcuts. See the
+[offline Search checks](#offline-text-search) for grouped results.
 A new install has no sample playback. To simulate a startup failure, use a
 fresh fixture UUID with `BP_TEST_OPEN=mismatch,mismatch`. Tap **Try again**,
 then **Copy code** after the second failure. Only `STORE` should copy.
@@ -159,10 +168,11 @@ Retry again and check that Library opens and Offline says **No audio downloaded*
 Repeat on physical iPhone and iPad for the [flight test](https://github.com/johnymontana/better-podcasts/issues/18),
 including iOS 17 and 26. Record the device, OS, build, connectivity and any defects.
 
-1. **D1** — From Discover check the version and show count in Settings. Open
+1. **D1** — From Home check the version and show count in Settings. Try
+   System, Light and Dark, then check the same settings from Discover. Open
    See all, change sort and layout, open a show, follow it and download an episode.
 2. **L1, L2** — Start that episode. Open Library → Playlists, edit a list,
-   then find the file in Offline. In Airplane Mode check playback from that file.
+   then find the file in Home → Offline and Library → Offline. In Airplane Mode check playback from that file.
 3. **D3** — Search by creator. Open a result and switch tabs. Return to the
    original show, playlist, download and search result. Close Now Playing on
    Search and go back to the same query. Try the last result with the keyboard up.
@@ -172,17 +182,17 @@ including iOS 17 and 26. Record the device, OS, build, connectivity and any defe
    Play or Pause and Forward 30 seconds. Confirm playback changes without a cover
    animation, and verify the paused position after relaunch. In Search and
    Offline, stop a scroll with a row partly visible at the top. Check it stays
-   below the status indicators and the iPad tab strip.
+   below status indicators and clear of tabs or the iPad sidebar.
 
 ## Discover and details
 
 Run [1I](https://github.com/johnymontana/better-podcasts/issues/36) on iPhone and iPad.
-Compare [Discover](../DesignSpike/Previews/home.png), [show](../DesignSpike/Previews/show.png)
+Compare [Discover](../DesignSpike/Previews/discover.png), [show](../DesignSpike/Previews/show.png)
 and [episode](../DesignSpike/Previews/episode.png) with the Postcard mock in both appearances
 and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
 `BP_TEST_MODE=fixtures` and `BP_TEST_FEED=offline`. Reuse the UUID across relaunches.
 
-1. **D1** — Choose Arts under New episodes. Clear the empty result and find Morning ferry.
+1. **D1** — Open Discover and choose Arts under New episodes. Clear the empty result and find Morning ferry.
    Open See all. Check both shows, including the empty 99% Invisible feed. Follow Acquired,
    retry its failed refresh and confirm the snapshot date remains visible.
 2. **L1** — Save Morning ferry from its detail and choose Play Next. Return to Discover
@@ -198,7 +208,7 @@ and at accessibility text sizes. Launch with a fresh `BP_TEST_LIBRARY` UUID,
    and Reduce Motion, verify that titles, controls and statuses remain reachable
    without a decorative transition. Record device, OS, snapshot date and any clipping.
 
-For show search and ordering, run `-only-testing:BetterPodcastsUITests/CachedBrowseTests`.
+For show search and ordering, run `-only-testing:RelatedPodcastsUITests/CachedBrowseTests`.
 Use a fresh fixture UUID with `BP_TEST_FEED=pages`. In Acquired, enter
 **beacon** in **Search episodes** before loading another page. Expect Voyage 1
 Beacon. Search **voyage**, switch **Newest first** to **Oldest first**, then
@@ -212,7 +222,7 @@ and pull to refresh. Expect Voyage 1 Beacon revised first.
 For [2B](https://github.com/johnymontana/better-podcasts/issues/9) and
 [D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), run the
 [production test command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/DiscussionRepositoryTests -only-testing:BetterPodcastsUITests/ThreadNavigationTests`.
+`-only-testing:RelatedPodcastsTests/DiscussionRepositoryTests -only-testing:RelatedPodcastsUITests/ThreadNavigationTests`.
 Check that both suites ran. The store tests interrupt and resume imports, check
 the bundled positions, and withdraw references before and after feed refresh.
 
@@ -244,10 +254,16 @@ the bundled positions, and withdraw references before and after feed refresh.
 For [2C](https://github.com/johnymontana/better-podcasts/issues/10) and
 [D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), run the
 [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/SharedRecommendationTests -only-testing:BetterPodcastsUITests/SupporterNavigationTests`.
+`-only-testing:RelatedPodcastsTests/SharedRecommendationTests -only-testing:RelatedPodcastsUITests/SupporterNavigationTests`.
 Require at least one test in each suite and zero failures. The store checks
 cover both sides of each match, active catalog membership, mixed stances,
 duplicate posts and ties at the ten-show limit.
+
+For the [Discover pair](Journeys.md#discovery), use a fresh baseline library,
+`BP_TEST_DISCUSSION=reviewed`, `BP_TEST_FORBID_REQUESTS=1` and
+`-offlineMode YES`. Under **Recommended together**, check each cover, then
+choose **See who recommended both**. Open item 50877348 and reply 50880627.
+The steps below exercise a separate synthetic review on the show page.
 
 1. Use a fresh `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures`,
    `BP_TEST_FEED=offline` and `BP_TEST_DISCUSSION=pair`. These
@@ -275,10 +291,10 @@ duplicate posts and ties at the ten-show limit.
 ## Reviewed topics
 
 For [2F](https://github.com/johnymontana/better-podcasts/issues/39) compare the
-[Discover](../DesignSpike/Previews/home.png) picker on iPhone and iPad at
+[Discover](../DesignSpike/Previews/discover.png) picker on iPhone and iPad at
 larger text sizes and in dark appearance. Run the production command in
 [AGENTS.md](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/TopicGraphTests -only-testing:BetterPodcastsUITests/TopicFilterTests`.
+`-only-testing:RelatedPodcastsTests/TopicGraphTests -only-testing:RelatedPodcastsUITests/TopicFilterTests`.
 Use one new `BP_TEST_LIBRARY` UUID and `BP_TEST_MODE=fixtures` for these launches.
 
 1. **[D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog)** — Start
@@ -306,7 +322,7 @@ For [6A](https://github.com/johnymontana/better-podcasts/issues/30),
 [R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) and
 [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea), use the
 [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/LocalModelTests -only-testing:BetterPodcastsUITests/AnswerSettingsTests -only-testing:BetterPodcastsUITests/AnswerFallbackTests`.
+`-only-testing:RelatedPodcastsTests/LocalModelTests -only-testing:RelatedPodcastsUITests/AnswerSettingsTests -only-testing:RelatedPodcastsUITests/AnswerFallbackTests`.
 The isolated PR lane checks the unit and UI tests. The unit host injects a model to
 change eligibility, Apple Intelligence, assets and language independently
 of consent, simulate refusal and interruption and complete a canceled request.
@@ -339,7 +355,7 @@ approved local context. If no reviewed text is available, record that gap.
 Repeat on iPad and with speech and semantic features absent.
 
 1. Enable VoiceOver and Offline mode with connectivity available. Monitor
-   app-initiated traffic throughout. Open Discover → Settings. Turn on
+   app-initiated traffic throughout. Open Home → Settings. Turn on
    On-device answers. Confirm VoiceOver reads the switch value separately
    from readiness. Older devices must retain search and playback.
 2. On eligible devices change Apple Intelligence in system Settings, then
@@ -373,7 +389,7 @@ For [6B](https://github.com/johnymontana/better-podcasts/issues/31),
 [R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) and
 [L3](../DesignSpike/UserStories.md#l3-build-a-time-limited-mix), run the
 [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/IntentTests -only-testing:BetterPodcastsUITests/IntentPreviewTests`.
+`-only-testing:RelatedPodcastsTests/IntentTests -only-testing:RelatedPodcastsUITests/IntentPreviewTests`.
 Require both suites in isolated PR CI and zero failures. Compare the
 [Search](../DesignSpike/Previews/search.png) and [mix](../DesignSpike/Previews/mix.png)
 references on iPhone and iPad. Production adds editable filters before the
@@ -414,7 +430,7 @@ For [2D](https://github.com/johnymontana/better-podcasts/issues/11),
 [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) and
 [D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn), use the
 [production test command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/TextSearchTests -only-testing:BetterPodcastsUITests/SearchNavigationTests`.
+`-only-testing:RelatedPodcastsTests/TextSearchTests -only-testing:RelatedPodcastsUITests/SearchNavigationTests`.
 Require both suites to run and zero failures. Compare the
 [Search](../DesignSpike/Previews/search.png) and
 [thread](../DesignSpike/Previews/thread.png) references on iPhone and iPad.
@@ -450,7 +466,7 @@ the bottom controls. At larger sizes check wrapping and scrolling. Apply
 
 For [3H](https://github.com/johnymontana/better-podcasts/issues/40) run the
 [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/SearchEligibilityTests -only-testing:BetterPodcastsUITests/ManualFilterTests`.
+`-only-testing:RelatedPodcastsTests/SearchEligibilityTests -only-testing:RelatedPodcastsUITests/ManualFilterTests`.
 Require tests in both suites and zero failures. Compare the
 [Search mock](../DesignSpike/Previews/search.png) on iPhone and iPad.
 
@@ -510,7 +526,7 @@ assertions, large-text journey and keyword p95 measurements. The
 
 For [4D · #22](https://github.com/johnymontana/better-podcasts/issues/22), run
 the [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/SimilarEpisodeTests -only-testing:BetterPodcastsUITests/SimilarityJourneyTests`.
+`-only-testing:RelatedPodcastsTests/SimilarEpisodeTests -only-testing:RelatedPodcastsUITests/SimilarityJourneyTests`.
 Require a nonzero count for each and no failures. The isolated PR lane checks
 the UI journeys. Compare [Postcard](../DesignSpike/README.md#postcard-design-system)
 with `-preview episode` on iPhone and iPad. Production opens the suggestions
@@ -554,7 +570,7 @@ phrase and filters. See [transcript checks](#transcript-search-and-playback).
 For [5D](https://github.com/johnymontana/better-podcasts/issues/28) and
 [R2](../DesignSpike/UserStories.md#r2-verify-shared-guest-credits), run the
 [production command](../AGENTS.md#build-and-verify) on iPhone and iPad with
-`-only-testing:BetterPodcastsTests/GuestCreditTests -only-testing:BetterPodcastsUITests/GuestJourneyTests`.
+`-only-testing:RelatedPodcastsTests/GuestCreditTests -only-testing:RelatedPodcastsUITests/GuestJourneyTests`.
 Require nonzero counts for both suites and zero failures. The
 [graph tests](../BetterPodcastsTests/GuestCreditTests.swift) reopen temporary
 libraries, compare profile aliases and namesakes, deduplicate credits, exclude
@@ -585,8 +601,8 @@ For [5A, #25](https://github.com/johnymontana/better-podcasts/issues/25),
 check [R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts)
 and [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
 Use the [app test command](../AGENTS.md#build-and-verify) on iPhone and iPad
-with both selectors, `-only-testing:BetterPodcastsTests/TranscriptRepositoryTests`
-and `-only-testing:BetterPodcastsUITests/TranscriptReaderTests`. Require at
+with both selectors, `-only-testing:RelatedPodcastsTests/TranscriptRepositoryTests`
+and `-only-testing:RelatedPodcastsUITests/TranscriptReaderTests`. Require at
 least one pass per class and zero failures. These run in the isolated CI target.
 
 1. Start with a new `BP_TEST_LIBRARY` UUID, `BP_TEST_MODE=fixtures` and
@@ -621,8 +637,8 @@ For [5B, #26](https://github.com/johnymontana/better-podcasts/issues/26),
 check [R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts)
 and [D3](../DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) against
 [ADR-0027](adr/0027-transcript-passages.md). Add
-`-only-testing:BetterPodcastsTests/PassageSearchTests` and
-`-only-testing:BetterPodcastsUITests/TranscriptSeekTests` to the
+`-only-testing:RelatedPodcastsTests/PassageSearchTests` and
+`-only-testing:RelatedPodcastsUITests/TranscriptSeekTests` to the
 [production command](../AGENTS.md#build-and-verify) on both device families.
 Require passes in both classes and zero failures. The isolated pull request
 suite includes these tests. The temporary stores cover Unicode offsets,
@@ -664,8 +680,8 @@ For [5C, #27](https://github.com/johnymontana/better-podcasts/issues/27), check
 [L2](../DesignSpike/UserStories.md#l2-prepare-and-play-offline) against
 [ADR-0028](adr/0028-local-speech.md). Run the
 [app command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/SpeechJobTests` and
-`-only-testing:BetterPodcastsUITests/SpeechJourneyTests`. Require a positive
+`-only-testing:RelatedPodcastsTests/SpeechJobTests` and
+`-only-testing:RelatedPodcastsUITests/SpeechJourneyTests`. Require a positive
 pass count for each class and zero failures. Both run in isolated pull request
 CI. The fake provider emits provisional, final and repeated results, simulates
 expiration, cancellation and locale loss, and never downloads system assets.
@@ -751,7 +767,7 @@ For a local live run, use the command below. Add `TEST_RUNNER_BP_FAIL_PUBLISHER=
 to repeat the failure control. Real publisher connectivity is required.
 
 ```sh
-TEST_RUNNER_BP_LIVE_TESTS=1 bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)" live
+TEST_RUNNER_BP_LIVE_TESTS=1 bash scripts/ci/test.sh RelatedPodcasts "$(mktemp -d)" live
 ```
 
 ## Hosted rehearsal
@@ -776,7 +792,7 @@ For [6C](https://github.com/johnymontana/better-podcasts/issues/32),
 [R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions),
 [D2](../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and
 [R1](../DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts), add
-`-only-testing:BetterPodcastsTests/GroundedAnswerTests -only-testing:BetterPodcastsUITests/CitationJourneyTests`
+`-only-testing:RelatedPodcastsTests/GroundedAnswerTests -only-testing:RelatedPodcastsUITests/CitationJourneyTests`
 to the [production command](../AGENTS.md#build-and-verify). Require passes in
 both suites. The isolated PR lane injects unknown and reused keys, a changed
 quote, opposite opinions, a reversed claim with a valid key and quote, an
@@ -817,8 +833,8 @@ saving prompts or transcript text.
 For [6D](https://github.com/johnymontana/better-podcasts/issues/33),
 [R3](../DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions)
 and [L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume), add
-`-only-testing:BetterPodcastsTests/GenerationBudgetTests` and
-`-only-testing:BetterPodcastsUITests/AnswerSettingsTests/testRepeatSummaryAndClearDuringLocalPlayback`
+`-only-testing:RelatedPodcastsTests/GenerationBudgetTests` and
+`-only-testing:RelatedPodcastsUITests/AnswerSettingsTests/testRepeatSummaryAndClearDuringLocalPlayback`
 to the [production command](../AGENTS.md#build-and-verify). Require at least
 one pass per selector and zero failures. Isolated PR CI requires the six
 budget cases and the playback test. See [ADR-0030](adr/0030-summary-cache.md).
@@ -846,7 +862,7 @@ budget cases and the playback test. See [ADR-0030](adr/0030-summary-cache.md).
   mode. Open [Search](../DesignSpike/Previews/search.png) → **Why do people
   like Acquired?**. Enable answers, ask twice and check both source links.
   Open the mini player → [Now Playing](../DesignSpike/Previews/player.png).
-  Expect elapsed time to advance. Open Discover → Settings → **Clear
+  Expect elapsed time to advance. Open Home → Settings → **Clear
   summaries** and check the status. Repeat on phone and tablet in dark
   appearance with larger type, VoiceOver and Reduce Motion.
 

@@ -1,4 +1,4 @@
-# Better Podcasts
+# Related Podcasts
 
 Native SwiftUI podcast player for iPhone and iPad. Target iOS 17+ with Swift 6.
 Start with the [app overview](README.md), [architecture](README.md#architecture),
@@ -14,10 +14,11 @@ Keep the issue's Dependencies list and GitHub blockers consistent when reshaping
 
 Use the [Postcard mockup](DesignSpike/README.md) as the target for navigation,
 visual hierarchy, typography, color and motion. Open
-[BetterPodcastsDesign.xcodeproj](DesignSpike/BetterPodcastsDesign.xcodeproj)
-and run the `BetterPodcastsDesign` scheme. Start on Discover or pass a launch
-argument such as `-preview mix`. The [design guide](DesignSpike/README.md#postcard-design-system)
-and [screenshots](DesignSpike/Previews/) cover the visual details.
+[RelatedPodcastsDesign.xcodeproj](DesignSpike/RelatedPodcastsDesign.xcodeproj)
+and run the `RelatedPodcastsDesign` scheme. Start on Home or pass a launch
+argument such as `-preview first-run`, `-preview discover` or `-preview mix`. The [design guide](DesignSpike/README.md#postcard-design-system)
+and [screenshots](DesignSpike/Previews/) cover the visual details. Compare the
+[production routes](Docs/Journeys.md) on compact tabs and the wide iPad sidebar.
 
 Before implementing an issue, read its **Design reference** and the matching
 [listener stories](DesignSpike/UserStories.md). The issue's work ID (e.g. 4E)
@@ -25,15 +26,15 @@ and the listener's story ID (e.g. L3) serve different purposes. Keep both.
 
 | Story | Journey to review | Starting point |
 |---|---|---|
-| [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) | Browse cached shows, follow and distinguish local audio | Discover → show |
-| [D2](DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) | Trace recommendations to posts and replies | `-preview show` or `-preview thread` |
+| [D1](DesignSpike/UserStories.md#d1-browse-the-local-catalog) | Browse cached shows, follow and distinguish local audio | `-preview first-run` → show |
+| [D2](DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) | Trace recommendations to posts and replies | `-preview discover` → Recommended together |
 | [D3](DesignSpike/UserStories.md#d3-search-by-phrase-or-idea) | Search across sources and filter playable results | `-preview search` |
-| [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) | Save, reorder, queue and resume | `-preview library` or `-preview player` |
-| [L2](DesignSpike/UserStories.md#l2-prepare-and-play-offline) | Check readiness, prepare a trip and handle missing files | `-preview offline` |
+| [L1](DesignSpike/UserStories.md#l1-save-queue-and-resume) | Save, reorder, queue and resume | Home → mini player or `-preview library` |
+| [L2](DesignSpike/UserStories.md#l2-prepare-and-play-offline) | Check readiness, prepare a trip and handle missing files | Home or Library → Offline |
 | [L3](DesignSpike/UserStories.md#l3-build-a-time-limited-mix) | Preview a time-limited mix before changing the queue | `-preview mix` |
 | [R1](DesignSpike/UserStories.md#r1-read-and-seek-in-transcripts) | Read a transcript and seek to a verified passage | `-preview transcript` |
 | [R2](DesignSpike/UserStories.md#r2-verify-shared-guest-credits) | Inspect guest credits across shows | Library → Guests |
-| [R3](DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) | Check answer sources and the fallback with answers off | Discover → Settings, then Search |
+| [R3](DesignSpike/UserStories.md#r3-check-local-answers-and-control-actions) | Check answer sources and the fallback with answers off | Home or Discover → Settings, then Search |
 
 - On new or revised issues, link to the Postcard guide, Xcode project, relevant
   screenshots and individual story headings on GitHub. Include the screen route
@@ -46,8 +47,8 @@ and the listener's story ID (e.g. L3) serve different purposes. Keep both.
   [walkthroughs](DesignSpike/Walkthrough/Walkthrough.swift) exercise interaction
   design. Use the production scheme for persistence, media, search, inference,
   performance and offline tests.
-  A fresh install has no audio or sample playback. The [reviewed catalog](Data/Discussion/2026-12-14/Review.md)
-  uses generated episode labels and withholds HN comment text. Guest matches need
+  A fresh install has no audio or sample playback. The [reviewed catalog](Data/Discussion/2026-12-15/Review.md)
+  uses reviewed and generated episode labels and withholds HN comment text. Guest matches need
   explicit credits. Timed jumps need evidence tied to the exact local recording.
 
 Keep the [architecture](Docs/Diagrams/Architecture.svg) and [graph](Docs/Diagrams/RelateGraph.svg)
@@ -119,14 +120,17 @@ relate --load Docs --mode table \
 
 ## Build and verify
 
-Use Xcode 26+ and the shared `BetterPodcasts` scheme. For file membership, target
+Open [RelatedPodcasts.xcodeproj](RelatedPodcasts.xcodeproj) in Xcode 26+ and
+use the shared `RelatedPodcasts` scheme. The test targets are `RelatedPodcastsTests`
+and `RelatedPodcastsUITests`. Keep the existing `BetterPodcasts*/` source directories,
+bundle identifiers and `BetterPodcasts.rl` path. For file membership, target
 settings, Info.plist or package changes, edit [project.yml](project.yml) and run
 `xcodegen generate`. Review generated project, scheme, plist and SwiftPM lockfile
 changes. Keep Relate pinned to 1.6.0 unless deliberately upgrading it. See
 [CI](Docs/CI.md#run-locally) for Xcode 26.6, iOS 26.5 and XcodeGen 2.46.0.
 
 ```sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test
 ```
@@ -139,7 +143,7 @@ xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
   [live publisher tests](Docs/CI.md#live-publishers) should skip. They require
   `TEST_RUNNER_BP_LIVE_TESTS=1`.
 - To run the isolated CI checks on the pinned simulator, use
-  `bash scripts/ci/test.sh BetterPodcasts "$(mktemp -d)"`. For a new request path
+  `bash scripts/ci/test.sh RelatedPodcasts "$(mktemp -d)"`. For a new request path
   extend [isolation tests](BetterPodcastsTests/FixtureIsolationTests.swift) and
   repeat the [strict flight test](Docs/FlightTest.md#pull-request-smoke-test).
   Record actual device traffic, transfers, interruptions, lock-screen playback and

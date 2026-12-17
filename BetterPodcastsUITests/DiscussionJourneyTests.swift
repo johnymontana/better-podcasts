@@ -7,7 +7,8 @@ final class ThreadNavigationTests: XCTestCase {
         tap(app.buttons["Episodes mentioned on HN"], in: app)
         XCTAssertTrue(app.staticTexts["Confirmed mentions"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Possible episodes"].exists)
-        let lights = app.buttons[atlasLights]
+        let collection = app.scrollViews.containing(.staticText, identifier: "Confirmed mentions").firstMatch
+        let lights = collection.buttons[atlasLights]
         XCTAssertTrue(lights.label.contains("Atlas"))
         XCTAssertTrue(lights.label.contains("This episode"))
         XCTAssertTrue(lights.label.contains("Listing only"))
@@ -24,11 +25,12 @@ final class ThreadNavigationTests: XCTestCase {
         capture("Two sources with different certainty")
         tap(possible, in: app)
         XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.label.contains("Possible match"))
-        XCTAssertFalse(app.buttons["Play First trip of the day"].exists)
-        let night = app.buttons[atlasNight]
+        let reply = app.scrollViews.containing(.button, identifier: "parent.2").firstMatch
+        XCTAssertTrue(reply.buttons[atlasLights].label.contains("Possible match"))
+        XCTAssertFalse(reply.buttons["Play First trip of the day"].exists)
+        let night = reply.buttons[atlasNight]
         capture("Nested reply and its possible matches")
-        tap(night, in: app)
+        tap(night, in: reply)
         XCTAssertTrue(app.staticTexts["Night crossing"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Read discussion"].waitForExistence(timeout: 5))
         let single = app.buttons["Read discussion"]
@@ -45,9 +47,10 @@ final class ThreadNavigationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Item 4"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Play A vanished film"].exists)
         // Item 4 also names one eligible Port episode. Only that episode has controls.
-        XCTAssertEqual(app.buttons.matching(identifier: "Episode options").count, 1)
-        XCTAssertEqual(app.buttons.matching(identifier: "Download episode").count, 1)
-        XCTAssertTrue(app.buttons["Play Lights at the harbor"].exists)
+        let thread = app.scrollViews.containing(.staticText, identifier: "Item 4").firstMatch
+        XCTAssertEqual(thread.buttons.matching(identifier: "Episode options").count, 1)
+        XCTAssertEqual(thread.buttons.matching(identifier: "Download episode").count, 1)
+        XCTAssertTrue(thread.buttons["Play Lights at the harbor"].exists)
         XCTAssertFalse(app.buttons["Save Episode"].exists)
         XCTAssertFalse(app.buttons["Play Next"].exists)
         XCTAssertFalse(app.buttons["Play Last"].exists)

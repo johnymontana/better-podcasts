@@ -1,4 +1,4 @@
-# Implementing Better Podcasts
+# Implementing Related Podcasts
 
 [PR #43](https://github.com/johnymontana/better-podcasts/pull/43) covers 37 implementation
 issues. The phase map below identifies which issue covers each
@@ -9,6 +9,12 @@ Start with [#18](https://github.com/johnymontana/better-podcasts/issues/18) for 
 See the [player guide](PlayerGuide.md), [architecture](../README.md#architecture), [engineering rules](../AGENTS.md) and
 [accepted decisions](adr-vault.md). The [original discovery plan](OfflineDiscovery.md)
 preserves the proposal and early experiments.
+
+The [production comparison](Journeys.md) follows the current `RelatedPodcasts`
+scheme from Home on iPhone and iPad. Compare its screenshots with
+[Postcard](../DesignSpike/Walkthrough.md) in `RelatedPodcastsDesign`. These
+simulator observations supplement the phase history and leave the release
+decisions below open.
 
 ## Pick up an issue
 
@@ -35,7 +41,7 @@ preserves the proposal and early experiments.
 - [#3](https://github.com/johnymontana/better-podcasts/issues/3) covers [migration and field ownership](adr/0004-library-migration.md).
   [#4](https://github.com/johnymontana/better-podcasts/issues/4) supplies the [dated starter catalog](../StarterCatalog/README.md).
   [#5](https://github.com/johnymontana/better-podcasts/issues/5) serves local pages and [#6](https://github.com/johnymontana/better-podcasts/issues/6) refreshes them without losing listener edits.
-- [#35](https://github.com/johnymontana/better-podcasts/issues/35) covers the four-tab shell. [#36](https://github.com/johnymontana/better-podcasts/issues/36) covers Discover and details, [#37](https://github.com/johnymontana/better-podcasts/issues/37) Library
+- [#35](https://github.com/johnymontana/better-podcasts/issues/35) covers navigation. The current app uses Home, Discover, Library and Search with a sidebar on wide iPad. [#36](https://github.com/johnymontana/better-podcasts/issues/36) covers Discover and details, [#37](https://github.com/johnymontana/better-podcasts/issues/37) Library
   and playlists. [#7](https://github.com/johnymontana/better-podcasts/issues/7) measures [launch, upgrades and playback](Baselines.md).
 
 ## Phase 2
@@ -117,7 +123,7 @@ Keep these issues open for independent hardware evidence and maintainer review.
 | [#24](https://github.com/johnymontana/better-podcasts/issues/24) · Ranking | [Device comparison](RankingEvaluation.md#independent-device-gate) using frozen requests. Record relevance, memory, energy, playback stalls and the supported index size. Retaining deterministic search is a valid decision. |
 | [#29](https://github.com/johnymontana/better-podcasts/issues/29) · Transcripts and guests | [Physical procedure](TranscriptEvaluation.md#physical-procedure) for reading, guest credits, interruption, changed audio and energy per hour. Decide individual and bulk speech separately. |
 | [#34](https://github.com/johnymontana/better-podcasts/issues/34) · Local answers | [Device comparison](AnswerEvaluation.md#physical-release-comparison) for source accuracy, cancellation, network activity and the fallback without models. |
-| [#42](https://github.com/johnymontana/better-podcasts/issues/42) · Supported release | [All nine journeys](../DesignSpike/UserStories.md) on iPhone and iPad. Attach the production test matrix, differences from Postcard, accessibility results, updated screenshots and supported configurations. |
+| [#42](https://github.com/johnymontana/better-podcasts/issues/42) · Supported release | [All nine journeys](../DesignSpike/UserStories.md) on iPhone and iPad. Attach the [production test matrix](Journeys.md), differences from Postcard, accessibility results, updated screenshots and supported configurations. |
 
 Include two cases flagged for verification in [PR #43](https://github.com/johnymontana/better-podcasts/pull/43).
 

@@ -14,12 +14,12 @@ player suite. Use an installed simulator and a fresh result directory.
 
 ```sh
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile -collect-test-diagnostics never \
   -resultBundlePath "$out/answers.xcresult" \
-  -only-testing:BetterPodcastsTests/AnswerSafetyTests \
-  -only-testing:BetterPodcastsUITests/AnswerFallbackTests test
+  -only-testing:RelatedPodcastsTests/AnswerSafetyTests \
+  -only-testing:RelatedPodcastsUITests/AnswerFallbackTests test
 xcrun xcresulttool get test-results tests --path "$out/answers.xcresult" |
   jq -r '.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier,.result] | @tsv'
 ```

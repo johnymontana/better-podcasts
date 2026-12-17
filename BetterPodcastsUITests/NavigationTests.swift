@@ -295,6 +295,7 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertEqual(app.buttons["offline.open"].value as? String, "No audio downloaded")
         XCTAssertFalse(app.buttons["Open player"].exists)
         XCTAssertTrue(app.buttons["See all shows"].isHittable)
+        XCTAssertGreaterThanOrEqual(app.buttons["See all shows"].frame.height, 44)
         XCTAssertEqual(app.staticTexts.matching(identifier: "Related Podcasts").count, 1)
         capture("First launch · Home")
         app.buttons["Settings"].tap()
@@ -402,6 +403,10 @@ final class PostcardShellTests: XCTestCase {
         let toggle = app.buttons["Mini player play or pause"]
         XCTAssertEqual(toggle.label, "Play")
         XCTAssertEqual(mini.value as? String, "0:23")
+        for button in [toggle, app.buttons["Forward 30 seconds"]] {
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
+        }
         XCTAssertTrue(app.staticTexts["Continue listening"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "Play First").count, 1)
         XCTAssertEqual(app.buttons["Play First"].label, "Resume First")
@@ -438,6 +443,13 @@ final class PostcardShellTests: XCTestCase {
         app.buttons["Play First"].tap()
         XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Pause", timeout: 5))
         toggle.tap()
+        mini.tap()
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
+        let player = app.scrollViews.containing(.button, identifier: "Player play or pause").firstMatch
+        for title in ["Back 15 seconds", "Forward 30 seconds", "Next episode"] {
+            let frame = player.buttons[title].frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
+        }
     }
 
     private func rotate(_ app: XCUIApplication, checking control: XCUIElement) {

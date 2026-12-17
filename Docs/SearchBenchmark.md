@@ -91,9 +91,9 @@ services participate.
 
 ```sh
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -parallel-testing-enabled NO -only-testing:BetterPodcastsTests/SearchBenchmarkTests \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile -only-testing:RelatedPodcastsTests/SearchBenchmarkTests \
   -resultBundlePath "$out/search.xcresult" test
 bash scripts/ci/export-search.sh "$out/search.xcresult" "$out/search-baseline.json"
 jq '.modes | map_values(del(.results))' "$out/search-baseline.json"
@@ -189,7 +189,7 @@ audio before returning results and fill gaps from the same snapshot.
   A semantic match alone cannot supply a supporter count.
 
 Repeat the baseline command above with an additional
-`-only-testing:BetterPodcastsTests/HybridSearchTests` selector. Require
+`-only-testing:RelatedPodcastsTests/HybridSearchTests` selector. Require
 six hybrid and four baseline passes, with no failures or skips. Export
 the second JSON report from the same result bundle.
 

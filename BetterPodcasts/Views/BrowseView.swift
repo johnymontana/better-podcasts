@@ -186,7 +186,7 @@ struct ShowShelf: View {
                     Text("See all")
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("See all shows")
         }.padding(.horizontal, inset)
