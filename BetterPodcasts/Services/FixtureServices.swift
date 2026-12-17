@@ -86,6 +86,7 @@ final class FixtureServices: Sendable {
     private let failSecondTransfer: Bool
     private let forbidRequests: Bool
     @MainActor var transfers: [FixtureTransfer] = []
+    @MainActor var beforePublishingDownloadCount: (@MainActor () async -> Void)?
     private let starts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     var dispatched: [Service: Int] { starts.withLock { $0 } }
     private let attempts = OSAllocatedUnfairLock(initialState: [Service: Int]())

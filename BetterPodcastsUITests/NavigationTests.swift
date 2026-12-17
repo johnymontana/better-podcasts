@@ -416,8 +416,9 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Continue listening"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "Play First").count, 1)
         XCTAssertEqual(app.buttons["Play First"].label, "Resume First")
-        let shortcut = app.buttons["offline.open"]
-        XCTAssertEqual(shortcut.value as? String, "1 downloaded")
+        let shortcut = app.buttons.matching(identifier: "offline.open")
+            .matching(NSPredicate(format: "value == %@", "1 downloaded")).firstMatch
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
         let queue = app.scrollViews["home.scroll"].buttons["Up Next"]
         XCTAssertEqual(queue.value as? String, "2")
         capture("Paused legacy listener · Home")

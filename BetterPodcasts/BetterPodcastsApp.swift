@@ -23,7 +23,10 @@ struct RelatedPodcastsApp: App {
                 .environment(\.openURL, app.authorizedLinks(using: openURL))
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { app.answers.refresh() }
+                    if phase == .active {
+                        app.answers.refresh()
+                        app.downloads.refreshVerifiedCount()
+                    }
                     if phase == .background {
                         app.answers.cancel()
                         app.cancelSpeech()

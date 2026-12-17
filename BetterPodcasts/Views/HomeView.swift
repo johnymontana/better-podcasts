@@ -70,7 +70,7 @@ struct OfflineShortcut: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let count = app.verifiedEpisodes.count
+        let count = app.downloads.verifiedCount
         let status = count == 0 ? "No audio downloaded" : "\(count) downloaded"
         DestinationLink(value: LibraryRoute.offline) {
             HStack(spacing: 14) {
