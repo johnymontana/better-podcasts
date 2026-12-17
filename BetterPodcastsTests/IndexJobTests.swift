@@ -1,7 +1,7 @@
 import AVFoundation
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class IndexJobTests: EpisodeFixtureTests {
     private func note(_ id: String, _ text: String = "Snowy harbor with ships") -> Episode {

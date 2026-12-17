@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class DiscoveryRegressionTests: EpisodeFixtureTests {
     private func fixture<T: Decodable>(_ name: String, as type: T.Type) throws -> T {

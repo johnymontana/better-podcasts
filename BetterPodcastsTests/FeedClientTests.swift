@@ -1,5 +1,5 @@
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class FeedClientTests: XCTestCase {
     private func parse(_ xml: String, showID: String = "show") throws -> [Episode] {

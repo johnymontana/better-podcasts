@@ -3,7 +3,7 @@ import AVFoundation
 import CryptoKit
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 func openDownloads(_ services: AppServices, catalog: Data) async throws -> (LibraryStore, Downloads) {

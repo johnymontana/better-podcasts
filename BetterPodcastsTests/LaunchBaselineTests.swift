@@ -2,7 +2,7 @@
 import AVFoundation
 import os
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 final class LaunchBaselineTests: XCTestCase {

@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class TopicGraphTests: EpisodeFixtureTests {
     func testInterruptedRebuildReplacesEdgesAcrossCatalogBatches() async throws {

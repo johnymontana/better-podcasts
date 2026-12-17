@@ -24,17 +24,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scheme: BetterPodcasts
+          - scheme: RelatedPodcasts
             lane: core
-            check: BetterPodcasts (core)
+            check: RelatedPodcasts (core)
             job_minutes: 150
             test_minutes: 140
-          - scheme: BetterPodcasts
+          - scheme: RelatedPodcasts
             lane: library
-            check: BetterPodcasts (library UI)
+            check: RelatedPodcasts (library UI)
             job_minutes: 150
             test_minutes: 140
-          - scheme: BetterPodcastsDesign
+          - scheme: RelatedPodcastsDesign
             lane: isolated
             check: BetterPodcastsDesign walkthroughs
             job_minutes: 30
@@ -51,11 +51,11 @@ jobs:
           xcrun swift --version
           xcodebuild -version | awk '/^Build version/ {print "build=" $3}' >> "$GITHUB_OUTPUT"
       - name: Cache pinned Swift packages
-        if: matrix.scheme == 'BetterPodcasts'
+        if: matrix.scheme == 'RelatedPodcasts'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tests/SourcePackages
-          key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('BetterPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: swiftpm-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('RelatedPodcasts.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Run ${{ matrix.scheme }}
         id: suite
         timeout-minutes: ${{ matrix.test_minutes }}
@@ -69,10 +69,10 @@ jobs:
           exit "$status"
       - name: Require discovery regressions and report keyword timings
         if: matrix.lane == 'core'
-        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --discovery
+        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/RelatedPodcasts.xcresult" --discovery
       - name: Require the offline search benchmark
         if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
-        run: bash scripts/ci/export-search.sh "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" "$RUNNER_TEMP/search-baseline.json"
+        run: bash scripts/ci/export-search.sh "$RUNNER_TEMP/tests/RelatedPodcasts.xcresult" "$RUNNER_TEMP/search-baseline.json"
       - name: Save judged search results
         if: ${{ !cancelled() && matrix.lane == 'core' && steps.suite.outputs.export == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

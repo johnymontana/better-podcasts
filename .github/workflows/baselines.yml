@@ -26,9 +26,9 @@ jobs:
       - name: Run launch, migration, playback, transcript and offline ranking fixtures
         env:
           TEST_RUNNER_BP_RANKING_MATRIX: '1'
-        run: bash scripts/ci/test.sh BetterPodcasts "$RUNNER_TEMP/tests" baseline "$SIMULATOR"
+        run: bash scripts/ci/test.sh RelatedPodcasts "$RUNNER_TEMP/tests" baseline "$SIMULATOR"
       - name: Summarize timings without listener data
-        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/BetterPodcasts.xcresult" --ranking > "$RUNNER_TEMP/baselines.json"
+        run: python3 scripts/ci/baselines.py "$RUNNER_TEMP/tests/RelatedPodcasts.xcresult" --ranking > "$RUNNER_TEMP/baselines.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baselines-${{ github.sha }}-${{ matrix.simulator }}

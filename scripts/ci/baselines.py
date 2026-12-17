@@ -26,7 +26,7 @@ summary = results("summary")
 device = summary["devicesAndConfigurations"][0]["device"]
 metadata = {
     "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-    "build": "BetterPodcasts Debug",
+    "build": "RelatedPodcasts Debug",
     "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).splitlines(),
     "device": {k: device[k] for k in ("platform", "modelName", "osVersion", "osBuildNumber")},
 }

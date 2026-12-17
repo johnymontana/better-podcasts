@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct BetterPodcastsApp: App {
+struct RelatedPodcastsApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var app = DownloadAppDelegate.model

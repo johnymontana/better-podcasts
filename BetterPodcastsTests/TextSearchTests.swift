@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class TextSearchTests: EpisodeFixtureTests {
     private func note(_ id: String, _ summary: String, tags: [String]? = nil) -> Episode {
