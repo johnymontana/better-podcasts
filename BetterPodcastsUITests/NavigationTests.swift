@@ -761,6 +761,8 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertEqual(toggle.label, "Pause")
         selectTab("Search", in: app, expecting: app.buttons["Play Crossing the bay"])
         toggle.tap()
+        rotate(app, checking: app.buttons["Play Crossing the bay"])
+        XCTAssertEqual(app.buttons.matching(identifier: "Open player").count, 1)
         capture("Search with player")
         app.buttons["Forward 30 seconds"].tap()
         mini.tap()

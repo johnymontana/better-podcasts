@@ -294,9 +294,13 @@ final class Walkthrough: XCTestCase {
         XCTAssertFalse(field.isHittable)
         XCTAssertEqual(field.value as? String, "a")
         if pad {
-            app.buttons["Offline"].firstMatch.tap()
+            let offline = app.buttons["sidebar.offline"]
+            let queue = app.buttons["sidebar.queue"]
+            target(offline)
+            target(queue)
+            offline.tap()
             XCTAssertTrue(app.navigationBars["Offline"].exists)
-            app.buttons["Up Next"].firstMatch.tap()
+            queue.tap()
             XCTAssertTrue(app.navigationBars["Up Next"].exists)
             app.navigationBars["Up Next"].buttons.firstMatch.tap()
             XCTAssertTrue(app.navigationBars["Offline"].exists)
