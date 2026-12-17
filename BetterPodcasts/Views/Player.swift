@@ -30,9 +30,9 @@ struct MiniPlayer: View {
                     Cover(show: show, radius: 8).frame(width: 37)
                         .scaleEffect(reduceMotion || player.isPlaying ? 1 : 0.88)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(episode.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(episode.title).font(.beach(.subheadline)).lineLimit(1)
                         if !typeSize.isAccessibilitySize {
-                            Text(player.isBuffering ? "Buffering…" : show.title).font(.caption)
+                            Text(player.isBuffering ? "Buffering…" : show.title).font(.reading(.caption))
                                 .foregroundStyle(Color.mutedInk).lineLimit(1)
                         }
                     }
@@ -90,14 +90,14 @@ struct PlayerView: View {
                                 footer(episode)
                                 NavigationLink(value: TranscriptRoute(episode: episode)) {
                                     Label("Transcript", systemImage: "text.alignleft")
-                                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
+                                        .font(.beach(.subheadline)).frame(maxWidth: .infinity, minHeight: 46)
                                         .background(Color.seaGlass, in: Capsule())
                                 }.padding(.top, 8)
                                 if let until = player.sleepUntil {
                                     Label {
                                         Text("Pauses at \(until, style: .time)")
                                     } icon: { Image(systemName: "moon.fill") }
-                                    .font(.caption.bold()).foregroundStyle(Color.lagoon).padding(.top, 12)
+                                    .font(.beach(.caption)).foregroundStyle(Color.lagoon).padding(.top, 12)
                                 }
                                 if !episode.summary.isEmpty {
                                     Divider().padding(.vertical, 24)
@@ -134,7 +134,7 @@ struct PlayerView: View {
                     .accessibilityAddTraits(.isHeader)
                 NavigationLink(value: DetailRoute(show)) {
                     HStack(spacing: 5) {
-                        Text(show.title).font(.body.weight(.medium))
+                        Text(show.title).font(.reading())
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }.frame(minHeight: 44)
                 }.accessibilityLabel("View \(show.title)")
@@ -168,8 +168,8 @@ struct PlayerView: View {
             Spacer(minLength: 5)
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
-                    .font(.system(size: 27, weight: .bold)).foregroundStyle(Color.sand)
-                    .frame(width: 72, height: 72).background(Color.ink, in: Circle())
+                    .font(.system(size: 27, weight: .bold)).foregroundStyle(Color.actionInk)
+                    .frame(width: 72, height: 72).background(Color.action, in: Circle())
             }.accessibilityLabel(player.controlLabel)
             .accessibilityIdentifier("Player play or pause")
             Spacer(minLength: 5)
@@ -186,7 +186,7 @@ struct PlayerView: View {
                 ForEach(Playback.rates, id: \.self) { speed in Text(speed.formatted() + "×").tag(speed) }
             }
         } label: {
-            Text(player.rate.formatted() + "×").font(.subheadline.bold().monospacedDigit())
+            Text(player.rate.formatted() + "×").font(.code(.subheadline))
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Playback speed").accessibilityValue(player.rate.formatted() + " times")
@@ -226,7 +226,7 @@ struct PlayerView: View {
                 .accessibilityLabel("Next episode")
                 AudioRoutePicker().frame(width: 46, height: 46).accessibilityLabel("Audio output")
             }
-        }.font(.subheadline.weight(.semibold))
+        }.font(.beach(.subheadline))
     }
 }
 
@@ -260,8 +260,8 @@ private struct PlayerTimeline: View {
                 Spacer()
                 Text(duration > 0 ? "−" + (duration - time).clock : "Duration unknown")
                     .accessibilityIdentifier("Remaining time")
-            }.font(.caption.monospacedDigit().weight(.medium))
-        }.font(.subheadline).foregroundStyle(Color.mutedInk)
+            }.font(.code())
+        }.font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
     }
 }
 

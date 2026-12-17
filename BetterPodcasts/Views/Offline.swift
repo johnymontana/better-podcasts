@@ -3,7 +3,6 @@ import SwiftUI
 struct DownloadsView: View {
     var isTabRoot = true
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var width
     @State private var choice: DownloadManifest.Pin?
     @State private var choosingShow = false
 
@@ -16,26 +15,24 @@ struct DownloadsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PostcardTitle(title: "Offline")
-                VStack(spacing: 0) {
-                    CoastArt().frame(height: width == .regular ? 208 : 107).clipped().accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 7) {
-                        readiness(totals)
-                        if totals.ready.isEmpty {
-                            NavigationLink {
-                                PlaylistView(id: app.library.queue.id)
-                                    .environment(\.cachedArtworkOnly, true)
-                            } label: {
-                                Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                                    .font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-                            }
+                Horizon()
+                VStack(alignment: .leading, spacing: 7) {
+                    readiness(totals)
+                    if totals.ready.isEmpty {
+                        NavigationLink {
+                            PlaylistView(id: app.library.queue.id)
+                                .environment(\.cachedArtworkOnly, true)
+                        } label: {
+                            Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                .font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                         }
-                        Divider().padding(.vertical, 4)
-                        OfflineModeSection()
                     }
-                    .font(.subheadline)
-                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.foam)
-                }.clipShape(RoundedRectangle(cornerRadius: 24))
+                    Divider().padding(.vertical, 4)
+                    OfflineModeSection()
+                }
+                .font(.reading(.subheadline))
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.foam, in: RoundedRectangle(cornerRadius: 24))
                 VStack(alignment: .leading, spacing: 8) {
                     let title = heading("Prepare for a trip")
                     let selector = Menu {
@@ -48,7 +45,7 @@ struct DownloadsView: View {
                         Button("Shows") { choosingShow = true }
                     } label: {
                         HStack {
-                            Label(app.pinName(pin), systemImage: "music.note.list").font(.headline)
+                            Label(app.pinName(pin), systemImage: "music.note.list").font(.beach(.headline))
                             Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
                         }.frame(minHeight: 44)
                     }.accessibilityLabel("Prepare \(app.pinName(pin))")
@@ -66,7 +63,7 @@ struct DownloadsView: View {
                             if let progress = app.downloads.progress(for: episode) {
                                 ProgressView(value: progress).accessibilityLabel("Download \(episode.title)")
                             } else if let reason = app.downloads.manifest[episode.id]?.retry {
-                                Text(reason).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                Text(reason).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             }
                         }
                     }
@@ -74,7 +71,7 @@ struct DownloadsView: View {
                 heading("On this device")
                 if totals.ready.isEmpty {
                     Text("No downloads").foregroundStyle(Color.mutedInk)
-                    Text("Tap the download button on an episode to listen offline.").font(.subheadline)
+                    Text("Tap the download button on an episode to listen offline.").font(.reading(.subheadline))
                 }
                 LazyVStack(spacing: 16) {
                     ForEach(totals.ready) { EpisodeRow(episode: $0) }
@@ -106,7 +103,7 @@ struct DownloadsView: View {
             } else {
                 Label(totals.allPlayed ? "All downloads played" : "Ready to play",
                       systemImage: totals.allPlayed ? "arrow.counterclockwise" : "checkmark.circle.fill")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                    .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                 if totals.seconds > 0 {
                     Text(totals.seconds.listeningTime).font(.beach(.largeTitle)).monospacedDigit()
                 }
@@ -160,7 +157,7 @@ private struct NotesPreparation: View {
         let running = app.indexWork != nil && !app.transcribing
         VStack(alignment: .leading, spacing: 6) {
             Label("Notes for search", systemImage: "text.magnifyingglass")
-                .font(.headline).accessibilityAddTraits(.isHeader)
+                .font(.beach(.headline)).accessibilityAddTraits(.isHeader)
             if let progress, !progress.complete {
                 let count = "\(progress.cursor) of \(progress.total) notes"
                 ProgressView(value: Double(progress.cursor), total: Double(max(1, progress.total)))
@@ -254,7 +251,7 @@ private struct TripPanel: View {
                 Text(app.policy.allowsNetwork ? "Wi-Fi or cellular as allowed by iOS." : "Offline mode is on. Transfers are paused.")
                 if summary.needsSpace(free) {
                     Label("Not enough space. Free storage and retry.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color.coral)
+                        .foregroundStyle(Color.ink)
                 }
                 if let plan {
                     Text("Last sync · \(plan.lastSync.formatted(date: .abbreviated, time: .shortened))")
@@ -266,7 +263,7 @@ private struct TripPanel: View {
                 }
                 let shows = Set(episodes.map(\.showID))
                 Text("\(covers ?? 0) of \(shows.count) covers cached. Audio plays without transcripts or speech models.")
-                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                     .task(id: shows) {
                         var count = 0
                         for id in shows {
@@ -286,7 +283,7 @@ private struct TripPanel: View {
             NotesPreparation(episodes: episodes)
             if app.speech != nil { SpeechPreparation() }
         }
-        .font(.subheadline)
+        .font(.reading(.subheadline))
         .fixedSize(horizontal: false, vertical: true)
         .task(id: phase) { if phase == .active { free = await app.capacity() } }
         .task(id: reload) { await loadWindow() }
@@ -346,9 +343,9 @@ private struct TripPanel: View {
                 else { prepare(episodes) }
             } label: {
                 Label(title, systemImage: "arrow.down.circle")
-                    .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+            .primaryAction()
             .disabled(preparing)
             .confirmationDialog("Prepare \(app.pinName(pin))?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Prepare now") { prepare(episodes) }
@@ -398,7 +395,7 @@ private struct MissingAudio: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                            Text(episode.title).font(.beach(.headline)).foregroundStyle(Color.ink)
                             Text(show).foregroundStyle(Color.mutedInk)
                         }
                         .multilineTextAlignment(.leading)
@@ -411,7 +408,7 @@ private struct MissingAudio: View {
                 .accessibilityLabel("\(episode.title), \(show)")
             }
         } label: {
-            Text("Missing audio · \(episodes.count)").font(.headline)
+            Text("Missing audio · \(episodes.count)").font(.beach(.headline))
                 .foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
         .tint(.lagoon)

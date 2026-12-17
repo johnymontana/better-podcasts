@@ -99,7 +99,7 @@ struct SearchView: View {
         controls {
             Button { editing = true } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
-                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                    .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
             }
             if seed == nil { AnswerPreference(searchTerm: term) }
         }
@@ -146,9 +146,9 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var activeFilters: some View {
-        Text(summary).font(.subheadline).foregroundStyle(Color.mutedInk)
+        Text(summary).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
         Button("Clear filters") { query = .init(term: query.term, seedEpisodeID: seed?.id) }
-            .font(.subheadline.bold()).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+            .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
     }
 }
 
@@ -158,7 +158,7 @@ struct AvailabilityPicker: View {
 
     var body: some View {
         if typeSize.isAccessibilitySize {
-            Toggle("On this device", isOn: $localOnly).tint(Color.lagoon)
+            Toggle("On this device", isOn: $localOnly).tint(nil)
         } else {
             Picker("Availability", selection: $localOnly) {
                 Text("All results").tag(false)
@@ -226,8 +226,8 @@ private struct EpisodeFilters: View {
                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                 Text(label)
             }
-            .font(.subheadline.bold()).padding(.horizontal, 15).frame(minHeight: 44)
-            .foregroundStyle(selected ? .white : Color.ink)
+            .font(.beach(.subheadline)).padding(.horizontal, 15).frame(minHeight: 44)
+            .foregroundStyle(selected ? Color.actionInk : Color.ink)
             .background(selected ? Color.action : Color.seaGlass, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -267,7 +267,8 @@ private struct EpisodeFilters: View {
                 }
                 #endif
             }
-            .tint(Color.lagoon)
+            .font(.reading()).foregroundStyle(Color.ink)
+            .scrollContentBackground(.hidden).background(Color.sand)
             .navigationTitle("Episode filters").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
@@ -306,7 +307,7 @@ private struct SearchResults: View {
     private var wholeLibrary: some View {
         NavigationLink(value: LibrarySearchRoute(phrase: term)) {
             Label("Search whole library", systemImage: "magnifyingglass")
-                .font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                .font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
         .accessibilityHint("Opens Search with this phrase and no filters.")
     }
@@ -383,8 +384,8 @@ private struct SearchResults: View {
                     NavigationLink(value: DiscussionRoute(id: hit.post)) {
                         VStack(alignment: .leading, spacing: 8) {
                             Label(app.shows[hit.showID]?.title ?? "Hacker News", systemImage: "text.bubble")
-                                .font(.headline).foregroundStyle(Color.lagoon)
-                            Text(hit.snippet).font(.subheadline)
+                                .font(.beach(.headline)).foregroundStyle(Color.lagoon)
+                            Text(hit.snippet).font(.reading(.subheadline))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 17))
@@ -514,23 +515,23 @@ private struct SearchResults: View {
             Label("Shared topic · \(match.origin.topic.label)", systemImage: "tag")
                 .fontWeight(.semibold).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
-        .font(.subheadline)
+        .font(.reading(.subheadline))
     }
 
     private func passage(_ hit: SearchRepository.PassageHit, local: Bool) -> some View {
         NavigationLink(value: TranscriptRoute(episode: hit.episode, match: hit.match)) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(hit.episode.title, systemImage: "text.alignleft")
-                    .font(.headline).foregroundStyle(Color.lagoon)
-                Text(verbatim: hit.snippet).font(.body).lineSpacing(3)
+                    .font(.beach(.headline)).foregroundStyle(Color.lagoon)
+                Text(verbatim: hit.snippet).font(.reading()).lineSpacing(3)
                 if let reason = hit.parent.recommendationReason {
-                    Text(reason).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                    Text(reason).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                 }
                 if hit.transcribedOnDevice {
-                    Text("Transcribed on this device").font(.footnote).foregroundStyle(Color.mutedInk)
+                    Text("Transcribed on this device").font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 Text(local ? "Audio on this device" : "Text only")
-                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 17))
@@ -544,15 +545,15 @@ private struct SearchResults: View {
         return NavigationLink(value: DetailRoute(item)) {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title).font(.headline)
-                    if let show = app.shows[item.showID] { Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk) }
-                    EpisodeFacts(episode: item).font(.caption)
+                    Text(item.title).font(.beach(.headline))
+                    if let show = app.shows[item.showID] { Text(show.title).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk) }
+                    EpisodeFacts(episode: item).font(.reading(.caption))
                     if let reason = hit.recommendationReason {
-                        Text(reason).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                        Text(reason).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                     }
-                    if let snippet = hit.snippet { Text(snippet).font(.subheadline) }
+                    if let snippet = hit.snippet { Text(snippet).font(.reading(.subheadline)) }
                     Label(local ? "Audio on this device" : "Listing only", systemImage: local ? "checkmark.circle" : "doc.text")
-                        .font(.footnote.weight(.medium)).foregroundStyle(local ? Color.lagoon : Color.mutedInk)
+                        .font(.reading(.footnote)).foregroundStyle(local ? Color.verified : Color.mutedInk)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)

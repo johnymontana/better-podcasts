@@ -74,10 +74,10 @@ struct GuestLink: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if spotlight {
                         Text("Guest spotlight").textCase(.uppercase)
-                            .font(.caption2.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                            .font(.beach(.caption2)).tracking(1.2).foregroundStyle(Color.lagoon)
                     }
                     Text(guest.name).font(.beach(.title3))
-                    Text("\(guest.shows.count) followed shows").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text("\(guest.shows.count) followed shows").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
@@ -152,7 +152,7 @@ struct GuestsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Guest · \(item.credit.name)", systemImage: "person.crop.circle")
                         if let profile = item.credit.profile { Text(verbatim: profile) }
-                    }.font(.footnote).foregroundStyle(Color.mutedInk)
+                    }.font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
             }
         }

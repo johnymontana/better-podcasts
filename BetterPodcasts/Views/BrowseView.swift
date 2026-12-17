@@ -7,7 +7,6 @@ struct BrowseView: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var accessibleTileWidth: CGFloat = 150
-    @State private var atTop = true
     @State private var topicID: String?
     @State private var settings = false
     @State private var localOnly = false
@@ -16,14 +15,14 @@ struct BrowseView: View {
         GeometryReader { proxy in
             let wide = widthClass == .regular && proxy.size.width > 630
             let inset = max(20, (proxy.size.width - 870) / 2)
-            let height: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
             let tile = typeSize.isAccessibilitySize
                 ? min(accessibleTileWidth, max(0, proxy.size.width - 2 * inset))
                 : wide ? 148 : min(140, max(110, proxy.size.width * 0.323))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    CoastHeader(settings: $settings, height: height, inset: inset, wide: wide)
-                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY >= 0 } action: { atTop = $0 }
+                    HomeHeader(settings: $settings, inset: inset)
+                        .background(Color.navy.ignoresSafeArea(edges: .top))
+                        .padding(.bottom, 12)
                     section("From Hacker News") {
                         NavigationLink(value: Route.catalog) {
                             HStack(spacing: 4) {
@@ -49,7 +48,7 @@ struct BrowseView: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
                         }
-                        .font(.subheadline.bold()).foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
+                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
                         .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 48)
                         .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 14))
                     }
@@ -62,12 +61,12 @@ struct BrowseView: View {
                         }
                         AvailabilityPicker(localOnly: $localOnly)
                         if let message = app.snapshotError {
-                            Text(message).font(.subheadline)
+                            Text(message).font(.reading(.subheadline))
                             Button("Try again") { Task { await app.prepareSnapshot() } }
                         }
                         if let snapshot = app.snapshot {
                             Text("Episode snapshot · \(snapshot.captured)")
-                                .font(.caption).foregroundStyle(Color.mutedInk)
+                                .font(.reading(.caption)).foregroundStyle(Color.mutedInk)
                         } else if app.preparingSnapshot {
                             ProgressView("Preparing episode listings…")
                         }
@@ -80,8 +79,6 @@ struct BrowseView: View {
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
             }
-            .clipShape(Rectangle().offset(y: atTop ? 0 : proxy.safeAreaInsets.top))
-            .ignoresSafeArea(edges: .top)
         }
         .navigationDestination(for: Route.self) { route in
             switch route {
@@ -102,7 +99,7 @@ struct BrowseView: View {
         return layout {
             Text(title).font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            action().font(.subheadline.weight(.semibold)).frame(minHeight: 44).foregroundStyle(Color.lagoon)
+            action().font(.beach(.subheadline)).frame(minHeight: 44).foregroundStyle(Color.lagoon)
         }.padding(.bottom, 6)
     }
 
@@ -192,7 +189,7 @@ private struct TopicMenu: View {
             HStack(spacing: 5) {
                 Text(selection)
                 Image(systemName: "chevron.down").font(.caption.bold())
-            }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+            }.font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }.accessibilityLabel("Filter \(subject), \(selection)")
     }
 }
@@ -257,8 +254,8 @@ struct ShowPicker: View {
         return Button { selectedID = show?.id } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline).foregroundStyle(Color.ink)
-                    if let show { Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                    Text(title).font(.beach(.headline)).foregroundStyle(Color.ink)
+                    if let show { Text(show.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer()
@@ -348,12 +345,12 @@ struct ShowTile: View {
         NavigationLink(value: DetailRoute(show)) {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(show: show).padding(.bottom, 7)
-                Text(show.title).font(.subheadline.weight(.semibold))
+                Text(show.title).font(.beach(.subheadline))
                 if let topic = app.topic(for: show) {
-                    Text(topic.label).font(.caption).foregroundStyle(Color.mutedInk)
+                    Text(topic.label).font(.reading(.caption)).foregroundStyle(Color.mutedInk)
                 }
                 if app.library.following.contains(show.id) {
-                    Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
+                    Label("Following", systemImage: "checkmark").font(.beach(.caption)).foregroundStyle(Color.lagoon)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,7 +369,7 @@ struct ShowTile: View {
     }
 }
 
-private struct SettingsView: View {
+struct SettingsView: View {
     @State private var summaryMessage: String?
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -380,6 +377,7 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section { AppearancePicker() }
                 OfflineModeSection()
                 Section {
                     AnswerPreference().padding(.vertical, 6)
@@ -391,14 +389,21 @@ private struct SettingsView: View {
                             AccessibilityNotification.Announcement(message).post()
                         }
                     }
+                    .foregroundStyle(Color.lagoon)
                     if let summaryMessage {
-                        Text(summaryMessage).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(summaryMessage).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     }
                 }.listRowBackground(Color.foam)
                 Section("About") {
-                    Text("Better Podcasts").font(.beach(.title2))
-                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                        LabeledContent("Version", value: version)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Related Podcasts").font(.beach(.title2))
+                        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                            Text("Version \(version)").foregroundStyle(Color.mutedInk)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Powered by Relate").font(.beach(.headline))
+                        Text("Relate connects shows, episodes and recommendations on this device.")
                     }
                 }
                 Section("Catalog") {
@@ -407,6 +412,7 @@ private struct SettingsView: View {
                         .foregroundStyle(Color.mutedInk)
                 }
             }
+            .font(.reading()).foregroundStyle(Color.ink)
             .scrollContentBackground(.hidden).background(Color.sand)
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -423,10 +429,10 @@ struct ShowLink: View {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 10).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(show.title).font(.headline)
-                    Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk).lineLimit(2)
+                    Text(show.title).font(.beach(.headline))
+                    Text(show.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).lineLimit(2)
                     if app.library.following.contains(show.id) {
-                        Label("Following", systemImage: "checkmark").font(.caption.bold()).foregroundStyle(Color.lagoon)
+                        Label("Following", systemImage: "checkmark").font(.beach(.caption)).foregroundStyle(Color.lagoon)
                     }
                 }
                 Spacer()

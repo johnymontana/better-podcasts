@@ -40,7 +40,7 @@ struct LibraryView: View {
                                     NavigationLink(value: DetailRoute(show)) {
                                         VStack(alignment: .leading, spacing: 8) {
                                             Cover(show: show)
-                                            Text(show.title).font(.subheadline.weight(.medium)).lineLimit(2)
+                                            Text(show.title).font(.reading(.subheadline)).lineLimit(2)
                                         }.frame(width: tileWidth, alignment: .leading)
                                     }.buttonStyle(.plain).accessibilityIdentifier("show." + show.id)
                                     .contextMenu { FollowButton(show: show) }
@@ -73,7 +73,7 @@ struct LibraryView: View {
                         if !typeSize.isAccessibilitySize { Spacer() }
                         Button { buildingMix = true } label: {
                             Label("Build a mix", systemImage: "slider.horizontal.3")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                                .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                         }
                     }
                     ForEach(library.playlists) { PlaylistLink(list: $0) }
@@ -156,11 +156,11 @@ struct OfflineModeSection: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle(isOn: Binding(get: { !app.policy.allowsNetwork }, set: { app.setOffline($0) })) {
-                    Label("Offline mode", systemImage: "airplane").font(.headline)
+                    Label("Offline mode", systemImage: "airplane").font(.beach(.headline))
                 }
                 .disabled(app.policy.state == .stopping)
-                .tint(Color.lagoon)
-                Text(status).font(.subheadline).foregroundStyle(Color.mutedInk)
+                .tint(nil)
+                Text(status).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 6)
@@ -196,9 +196,9 @@ private struct PlaylistLink: View {
                     }
                 }.frame(width: 60, height: 60).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(list.name).font(.headline)
+                    Text(list.name).font(.beach(.headline))
                     Text(list.episodeIDs.count == 1 ? "1 episode" : "\(list.episodeIDs.count) episodes")
-                        .foregroundStyle(Color.mutedInk).font(.subheadline)
+                        .foregroundStyle(Color.mutedInk).font(.reading(.subheadline))
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
@@ -243,8 +243,8 @@ struct PlaylistPlaybackControls: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
         layout {
             Button { request(.play) } label: {
-                Label("Play", systemImage: "play.fill").foregroundStyle(.white).frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).tint(.action)
+                Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity)
+            }.primaryAction()
             Button { request(.shuffle) } label: {
                 Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
@@ -296,9 +296,9 @@ struct PlaylistView: View {
                                 Cover(show: show, radius: 9).frame(width: 54)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(current.title).font(.headline).foregroundStyle(Color.ink)
+                                Text(current.title).font(.beach(.headline)).foregroundStyle(Color.ink)
                                 if let show = app.shows[current.showID] {
-                                    Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                    Text(show.title).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: app.player.isPlaying ? "waveform" : "pause.fill")
@@ -322,13 +322,13 @@ struct PlaylistView: View {
                         PlaylistPlaybackControls(list: list).listRowBackground(Color.clear)
                     }
                     if isQueue {
-                        Text("\(episodes.count) queued").font(.subheadline.bold()).foregroundStyle(Color.mutedInk)
+                        Text("\(episodes.count) queued").font(.beach(.subheadline)).foregroundStyle(Color.mutedInk)
                             .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
                     }
                     ForEach(episodes) { episode in
                         if mode.isEditing, let index = list.episodeIDs.firstIndex(of: episode.id) {
                             VStack(alignment: .leading) {
-                                Text(episode.title).font(.headline)
+                                Text(episode.title).font(.beach(.headline))
                                 HStack {
                                     Button { move(list, from: [index], to: index - 1) } label: {
                                         Image(systemName: "arrow.up").frame(width: 44, height: 44)
@@ -437,7 +437,7 @@ private struct EpisodePicker: View {
                         HStack(spacing: 12) {
                             if let show { Cover(show: show, radius: 8).frame(width: 48) }
                             VStack(alignment: .leading, spacing: 4) {
-                                if let show { Text(show.title).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                                if let show { Text(show.title).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk) }
                                 Text(episode.title).foregroundStyle(Color.ink)
                             }
                             Spacer()

@@ -116,7 +116,7 @@ final class OfflineSwitchTests: XCTestCase {
         app.buttons["See all shows"].tap()
         app.buttons["Sort and layout"].tap()
         app.buttons["View Ask HN discussion"].tap()
-        XCTAssertTrue(app.alerts["Better Podcasts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Related Podcasts"].waitForExistence(timeout: 5))
         app.buttons["OK"].tap()
         app.buttons["Offline"].firstMatch.tap()
         app.buttons["Cancel download"].tap()

@@ -92,14 +92,14 @@ struct MentionCertainty: View {
     var body: some View {
         switch source.certainty {
         case .confirmed:
-            Text("This episode").font(.footnote.bold()).foregroundStyle(Color.lagoon)
+            Text("This episode").font(.beach(.footnote)).foregroundStyle(Color.lagoon)
         case .possible:
-            Text("Possible match").font(.footnote.bold()).foregroundStyle(Color.coral)
+            Label("Possible match", systemImage: "questionmark.circle").font(.beach(.footnote)).foregroundStyle(Color.ink)
             if let explanation = source.explanation {
-                Text(explanation).font(.footnote).foregroundStyle(Color.ink)
+                Text(explanation).font(.reading(.footnote)).foregroundStyle(Color.ink)
             }
         case nil:
-            Text("Show only").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
+            Text("Show only").font(.beach(.footnote)).foregroundStyle(Color.mutedInk)
         }
     }
 }
@@ -134,14 +134,14 @@ private struct MentionedEpisodeRow: View {
     private var unavailable: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let show = app.shows[item.id.show] {
-                Text(show.title).font(.caption.bold()).foregroundStyle(Color.lagoon)
+                Text(show.title).font(.beach(.caption)).foregroundStyle(Color.lagoon)
             }
-            Text(item.title).font(.headline)
+            Text(item.title).font(.beach(.headline))
             if let date = item.published {
-                Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption)
+                Text(date.formatted(date: .abbreviated, time: .omitted)).font(.reading(.caption))
             }
             MentionCertainty(source: item.primary)
-            Text("Listing unavailable").font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+            Text("Listing unavailable").font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
         }.multilineTextAlignment(.leading)
     }
 }
@@ -217,7 +217,7 @@ private struct SourceLinks: View {
                         Text("The local discussion includes recommendation links and contributor counts. There’s no comment text to quote.")
                             .foregroundStyle(Color.ink).lineSpacing(2)
                     }
-                    Text(action).font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+                    Text(action).font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
@@ -230,7 +230,7 @@ private struct SourceLinks: View {
 
     private var heading: some View {
         Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill")
-            .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+            .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
     }
 }
 
@@ -279,13 +279,13 @@ struct DiscussionView: View {
                         NavigationLink(value: DiscussionRoute(id: parent)) {
                             Label(parent == DiscussionRepository.story ? "Parent · Original post" : "Parent comment",
                                   systemImage: "arrow.turn.up.left")
-                                .font(.subheadline.bold()).frame(minHeight: 44)
+                                .font(.beach(.subheadline)).frame(minHeight: 44)
                         }.accessibilityIdentifier("parent.\(parent)")
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(post.heading).font(.headline).foregroundStyle(Color.lagoon)
+                        Text(post.heading).font(.beach(.headline)).foregroundStyle(Color.lagoon)
                             .accessibilityAddTraits(.isHeader)
-                        Text(itemMetadata(post.id, post.created)).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(itemMetadata(post.id, post.created)).font(.code(.subheadline)).foregroundStyle(Color.mutedInk)
                         Text(post.bodyText).lineSpacing(3).textSelection(.enabled)
                     }
                     ForEach(thread.associations) { item in
@@ -298,7 +298,7 @@ struct DiscussionView: View {
                                 NavigationLink(value: DiscussionRoute(id: reply.id)) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 6) {
-                                            Text(reply.heading).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                                            Text(reply.heading).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                                             Text(reply.bodyText).lineSpacing(3)
                                         }
                                         Spacer()
@@ -337,7 +337,7 @@ struct DiscussionView: View {
                 if app.policy.allowsNetwork {
                     Link(destination: Podcast.discussionURL(id)) {
                         Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
-                            .font(.subheadline).frame(minHeight: 44)
+                            .font(.reading(.subheadline)).frame(minHeight: 44)
                     }.accessibilityHint("Opens a website. Requires a connection.")
                 }
             }
@@ -382,8 +382,8 @@ private struct DiscussionShowLink: View {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 9).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(show.title).font(.headline).foregroundStyle(Color.ink)
-                    Text(detail).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text(show.title).font(.beach(.headline)).foregroundStyle(Color.ink)
+                    Text(detail).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
@@ -406,7 +406,7 @@ struct RecommendedShows: View {
                     .accessibilityAddTraits(.isHeader)
                 if results.isEmpty {
                     Text("No shared recommendations in this discussion yet.")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 ForEach(results) { result in
                     if let other = app.shows[result.id] {
@@ -445,7 +445,7 @@ struct SupporterEvidence: View {
             }
         } label: {
             Label("See who recommended both", systemImage: "person.2")
-                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .font(.beach(.subheadline)).frame(minHeight: 44)
                 .foregroundStyle(Color.lagoon)
                 .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
         }
@@ -458,7 +458,7 @@ struct SupporterEvidence: View {
     private func evidence(for supporter: DiscussionRepository.Supporter) -> some View {
         let posts = Set(supporter.seedPosts).union(supporter.candidatePosts).sorted()
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Contributor \(supporter.id)").font(.headline).foregroundStyle(Color.ink)
+            Text("Contributor \(supporter.id)").font(.beach(.headline)).foregroundStyle(Color.ink)
                 .accessibilityAddTraits(.isHeader)
             ForEach(posts, id: \.self) { id in
                 let seed = supporter.seedPosts.contains(id)
@@ -466,7 +466,7 @@ struct SupporterEvidence: View {
                 let title = seed && candidate ? "Both shows" : seed ? show.title : other.title
                 NavigationLink(value: DiscussionRoute(id: id)) {
                     Label("\(title) · Item \(String(id))", systemImage: "bubble.left")
-                        .font(.subheadline).multilineTextAlignment(.leading).frame(minHeight: 44)
+                        .font(.reading(.subheadline)).multilineTextAlignment(.leading).frame(minHeight: 44)
                 }.accessibilityIdentifier("evidence.\(id)")
             }
         }

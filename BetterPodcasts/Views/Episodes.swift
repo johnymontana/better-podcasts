@@ -57,14 +57,13 @@ struct ShowView: View {
                     Cover(show: show, radius: 17).frame(width: 122)
                     VStack(alignment: .leading, spacing: 7) {
                         if let topic = app.topic(for: show) {
-                            Text(topic.label.uppercased()).font(.caption.bold()).tracking(1.1).foregroundStyle(Color.lagoon)
+                            Text(topic.label.uppercased()).font(.beach(.caption)).tracking(1.1).foregroundStyle(Color.lagoon)
                         }
                         Text(show.title).font(.beach(.title)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                        Text(show.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(show.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     }
                 }
-                FollowButton(show: show).font(.headline)
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                FollowButton(show: show).primaryAction()
                 TripButton(pin: .show(show.id))
                 DiscussionSource(show: show)
                 let controls = typeSize.isAccessibilitySize
@@ -82,12 +81,12 @@ struct ShowView: View {
                         Toggle("Unplayed only", isOn: $unplayed)
                     } label: {
                         Label(oldestFirst ? "Oldest first" : "Newest first", systemImage: "arrow.up.arrow.down")
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            .font(.reading(.subheadline)).frame(minHeight: 44)
                     }
                     .accessibilityHint("Choose the episode order or show unplayed episodes only")
                 }
                 if let page, let source = source(for: page) {
-                    Text(source).font(.subheadline).foregroundStyle(.secondary)
+                    Text(source).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 if preparing {
                     ProgressView("Preparing episode listings…")
@@ -97,13 +96,13 @@ struct ShowView: View {
                 }
                 if !app.policy.allowsNetwork {
                     Text("Turn off Offline mode to check for new episodes.")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 } else if let failure {
                     VStack(alignment: .leading, spacing: 8) {
                         if page?.episodes.isEmpty == false {
-                            Text("Episodes may be out of date.").font(.subheadline.bold())
+                            Text("Episodes may be out of date.").font(.beach(.subheadline))
                         }
-                        Text(failure).font(.subheadline).foregroundStyle(.secondary)
+                        Text(failure).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                         Button("Try again") { _ = startManualRefresh() }
                     }
                 }
@@ -236,12 +235,12 @@ struct EpisodeRow: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         if let show {
-                            Text(show.title).font(.caption.weight(.semibold)).foregroundStyle(Color.lagoon)
+                            Text(show.title).font(.beach(.caption)).foregroundStyle(Color.lagoon)
                                 .accessibilityLabel("Episode from \(show.title)")
                         }
-                        Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                        Text(episode.title).font(.beach(.headline)).foregroundStyle(Color.ink)
                             .lineLimit(typeSize.isAccessibilitySize || mention != nil ? nil : 3)
-                        EpisodeFacts(episode: episode).font(.caption)
+                        EpisodeFacts(episode: episode).font(.reading(.caption))
                         if let mention { MentionCertainty(source: mention) }
                         HStack(spacing: 5) {
                             if record?.finished == true {
@@ -251,11 +250,11 @@ struct EpisodeRow: View {
                                 Image(systemName: "bookmark.fill").accessibilityLabel("Saved")
                             }
                             if app.downloads.localURL(for: episode) != nil {
-                                Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                                Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundStyle(Color.verified)
                             } else if mention != nil {
                                 Label("Listing only", systemImage: "doc.text").foregroundStyle(Color.mutedInk)
                             }
-                        }.font(.caption).foregroundStyle(Color.lagoon)
+                        }.font(.reading(.caption)).foregroundStyle(Color.lagoon)
                     }.multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
@@ -289,9 +288,9 @@ struct PlayButton: View {
                 } else {
                     Image(systemName: playing ? "pause.fill" : "play.fill").font(.subheadline.bold())
                 }
-                if prominent { Text(action).font(.headline) }
+                if prominent { Text(action).font(.beach(.headline)) }
             }
-            .foregroundStyle(prominent ? Color.white : Color.lagoon)
+            .foregroundStyle(prominent ? Color.actionInk : Color.lagoon)
             .frame(minWidth: 36, maxWidth: prominent ? .infinity : 36, minHeight: prominent ? 50 : 36)
             .background(prominent ? Color.action : Color.seaGlass, in: Capsule())
             .frame(minWidth: 44, minHeight: 44)
@@ -314,7 +313,7 @@ struct DownloadButton: View {
         Group {
             if app.downloads.localURL(for: episode) != nil {
                 Button { confirm = true } label: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.verified)
                 }
                 .accessibilityLabel("Remove download")
             } else if let progress = pending {
@@ -455,7 +454,7 @@ struct EpisodeView: View {
                         HStack {
                             Text(show.title)
                             Image(systemName: "chevron.right").font(.caption.bold())
-                        }.font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                        }.font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                     }.padding(.vertical, -12)
                 }
                 VStack(spacing: 4) {
@@ -468,7 +467,7 @@ struct EpisodeView: View {
                         Text("Not downloaded")
                     }
                     if !playable { Text("Offline mode · Audio unavailable") }
-                }.font(.subheadline).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
+                }.font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
                     if playable || app.player.episode?.id == episode.id && app.player.isPlaying {
@@ -479,9 +478,9 @@ struct EpisodeView: View {
                             app.download(episode)
                         } label: {
                             Label("Download options", systemImage: "arrow.down.circle")
-                                .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 36)
+                                .frame(maxWidth: .infinity, minHeight: 36)
                         }
-                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                        .primaryAction()
                         .disabled(app.policy.state == .stopping)
                     }
                     HStack(spacing: 10) {
@@ -490,7 +489,7 @@ struct EpisodeView: View {
                         }.accessibilityLabel(saved ? "Remove from Saved" : "Save Episode")
                         if playable && app.downloads.manifest[episode.id]?.state == .failed {
                             Button("Retry download") { app.download(episode) }
-                                .font(.headline).frame(minHeight: 44)
+                                .font(.beach(.headline)).frame(minHeight: 44)
                         } else if playable || progress != nil {
                             DownloadButton(episode: episode).background(Color.seaGlass, in: Circle())
                         }
