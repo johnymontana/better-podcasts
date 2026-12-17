@@ -226,7 +226,10 @@ final class DownloadManifestTests: XCTestCase {
         do {
             let (store, downloads) = try await openDownloads(services, catalog: catalog)
             try await downloads.reconcile(tasks: [task, duplicate])
-            downloads.progress(episode, taskID: task.taskIdentifier, written: 400, expected: 1000)
+            for byte in 1...400 {
+                downloads.progress(episode.id, taskID: task.taskIdentifier, written: Int64(byte), expected: 1000)
+            }
+            downloads.progress(episode.id, taskID: task.taskIdentifier, written: 30, expected: 1000)
             await downloads.waitForIdle()
             XCTAssertEqual(task.state, .suspended)
             XCTAssertNotEqual(duplicate.state, .suspended)
@@ -239,6 +242,7 @@ final class DownloadManifestTests: XCTestCase {
         let files = AudioFiles(directory: services.downloadsDirectory)
         let stage = try await files.stageFixture(clip, episode: episode, taskID: task.taskIdentifier)
         downloads.cancel(episode)
+        downloads.progress(episode.id, taskID: task.taskIdentifier, written: 700, expected: 1000)
         downloads.received(episode, taskID: task.taskIdentifier, result: .success(stage))
         downloads.received(episode, taskID: task.taskIdentifier, result: .failure(URLError(.cancelled)))
         await downloads.waitForIdle()
@@ -311,6 +315,11 @@ final class DownloadManifestTests: XCTestCase {
         await downloads.waitForIdle()
         XCTAssertEqual(downloads.manifest[episode.id]?.state, .failed)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let dispatched = services.fixtures?.dispatched
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(services.fixtures?.dispatched, dispatched)
+        XCTAssertEqual(downloads.manifest[episode.id]?.state, .failed)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         try await downloads.reconcile(tasks: [])
         XCTAssertEqual(downloads.localURL(for: episode), file)

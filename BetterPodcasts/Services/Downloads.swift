@@ -53,6 +53,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored private var deferred = DeferredTransfers()
     @ObservationIgnored private let deliveries = BackgroundDeliveries()
     @ObservationIgnored private var active: [String: any DownloadTask] = [:]
+    @ObservationIgnored private var progressBatch: TransferProgress?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var enabled = false
     private var allowed: Bool { enabled && services.policy.allowsNetwork }
@@ -82,6 +83,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     // Preserve callback order across awaits. A finish-events barrier includes validation,
     // filesystem work and the Relate commit, even when the system delivered all at once.
     private func enqueue(_ action: @escaping @MainActor () async throws -> Void) {
+        progressBatch = nil
         let previous = work
         work = Task {
             await previous?.value
@@ -250,38 +252,43 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if flagChanged { onChange?(stored.episode, ready, stored.retiredShow) }
     }
 
+    // Only an absent or definitively invalid recording permits a new request.
+    private func retryLocal(_ episode: Episode) async throws -> Verification? {
+        guard let item = owner(for: episode.id) else {
+            let snapshot = try await files.files(for: episode.id)
+            return try await recover(episode.id, from: snapshot)
+        }
+        guard item.state == .failed || item.state == .ready else { return nil }
+        if let file = try await ownedFile(for: episode, item: item) {
+            return try await verify([file], for: episode, item: item)
+        }
+        guard let audio = item.audio else { return nil }
+        return try await verify([files.final(episode, ext: audio.ext)], for: episode, item: item)
+    }
+
     func start(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
         enqueue { [self] in
-            // Retry local verification first, particularly after the device was locked.
-            if owner(for: episode.id) == nil {
-                let snapshot = try await files.files(for: episode.id)
-                let result = try await recover(episode.id, from: snapshot)
-                if manifest[episode.id] == nil, result == .handled || snapshot.defersAdoption() {
-                    onError?("Can’t access this file. Unlock the device and try again.")
-                    return
-                }
-            } else if let previous = manifest[episode.id], previous.state == .failed || previous.state == .ready {
-                if let file = try await ownedFile(for: episode, item: previous) {
-                    try await verify([file], for: episode, item: previous)
-                    if let failed = manifest[episode.id], failed.state == .failed, failed.taskID != nil {
-                        if let retry = failed.retry { onError?(retry) }
-                        return
-                    }
-                } else if let audio = previous.audio {
-                    try await verify([files.final(episode, ext: audio.ext)], for: episode, item: previous)
-                }
+            if var pending = owner(for: episode.id), pending.state == .pending {
+                pending.pins.insert(pin)
+                return try await commit(pending, for: episode)
             }
-            var item = manifest[episode.id] ?? DownloadManifest(state: .missing, pins: [])
-            item.pins.insert(pin)
-            if item.state == .pending || item.state == .ready {
-                try await commit(item, for: episode)
+            switch try await retryLocal(episode) {
+            case .blocked:
+                onError?(manifest[episode.id]?.retry ?? DownloadFailure.locked.message)
                 return
+            case .ready:
+                guard var ready = manifest[episode.id] else { throw CocoaError(.fileReadUnknown) }
+                ready.pins.insert(pin)
+                return try await commit(ready, for: episode)
+            case .rejected, nil:
+                break
             }
             guard allowed else {
                 onError?("Downloads are paused. Allow transfers and try again.")
                 return
             }
-            item = DownloadManifest(state: .pending, pins: item.pins)
+            var item = DownloadManifest(state: .pending, pins: manifest[episode.id]?.pins ?? [])
+            item.pins.insert(pin)
             #if DEBUG
             if let fixtures = services.fixtures {
                 if fixtures.holdTransfers {
@@ -409,12 +416,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
             // A retry can change container. Only retire the old file after verifying the new one.
             do {
-                let finals = stage == nil && item?.audio == audio ? candidates : try await files.contents().filter {
-                    $0.deletingPathExtension().lastPathComponent == episode.id
-                }
-                for other in finals where other.pathExtension != audio.ext {
-                    try await files.remove(other)
-                }
+                try await files.retireAlternates(for: episode.id, keeping: audio,
+                                                 known: stage == nil && item?.audio == audio ? candidates : nil)
             } catch {
                 onError?("Couldn’t remove an older copy. Unlock the device and check storage, then try again.")
             }
@@ -463,7 +466,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             inventory = try await files.inventory(committed: manifest.compactMapValues(\.audio))
         } catch {
             // An inaccessible downloads folder must not prevent opening the library.
-            for (id, record) in records where record.downloaded || manifest[id]?.state == .ready {
+            for (id, task) in active { try await reconnect(task, id: id) }
+            for (id, record) in records where active[id] == nil && (record.downloaded || manifest[id]?.state == .ready) {
                 try await fail(record.episode, item: manifest[id] ?? DownloadManifest(state: .failed),
                                reason: DownloadFailure(error), alert: false)
             }
@@ -484,17 +488,26 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         try await replayCompletions(inventory)
         for id in Set(records.keys).union(inventory.keys) {
             let snapshot = inventory[id] ?? AudioFiles.EpisodeFiles()
-            if try await recover(id, from: snapshot) == .fallback {
+            if try await recover(id, from: snapshot) == nil {
                 try await reconcileRecord(id, snapshot: snapshot)
             }
         }
+    }
+
+    private func reconnect(_ task: any DownloadTask, id: String) async throws {
+        guard let episode = records[id]?.episode, var item = owner(for: id) else { return }
+        item.state = .pending
+        item.retry = nil
+        item.receivedBytes = max(item.receivedBytes, task.countOfBytesReceived)
+        if task.countOfBytesExpectedToReceive > 0 { item.expectedBytes = task.countOfBytesExpectedToReceive }
+        try await commit(item, for: episode)
+        resumeIfEligible(task, id: id)
     }
 
     private func reconcileRecord(_ id: String, snapshot: AudioFiles.EpisodeFiles) async throws {
         guard let record = records[id] else { return }
         let episode = record.episode
         let task = active[id]
-        if owner(for: id) == nil, snapshot.defersAdoption() { return }
         let finals = snapshot.finals
         guard manifest[id] != nil || record.downloaded || task != nil || !finals.isEmpty else { return }
         var item = manifest[id] ?? DownloadManifest(state: .pending, taskID: task?.taskIdentifier)
@@ -506,12 +519,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             active.removeValue(forKey: id)?.cancel()
             try await verify([stage], for: episode, item: item)
         } else if let task {
-            item.state = .pending
-            item.retry = nil
-            item.receivedBytes = max(item.receivedBytes, task.countOfBytesReceived)
-            if task.countOfBytesExpectedToReceive > 0 { item.expectedBytes = task.countOfBytesExpectedToReceive }
-            try await commit(item, for: episode)
-            resumeIfEligible(task, id: id)
+            try await reconnect(task, id: id)
         } else if let blocked = snapshot.blockedFile(taskID: item.taskID, audio: item.audio) {
             try await fail(episode, item: item, reason: .locked, file: blocked, alert: false)
         } else if !finals.isEmpty {
@@ -553,36 +561,40 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if let firstFailure { throw firstFailure }
     }
 
-    private enum Recovery { case handled, fallback }
-
-    // Only a definitively rejected, unowned transfer permits fallback.
-    private func recover(_ id: String, from snapshot: AudioFiles.EpisodeFiles) async throws -> Recovery {
-        var result = Recovery.fallback
+    // A nil disposition lets reconciliation consider untagged legacy files.
+    private func recover(_ id: String, from snapshot: AudioFiles.EpisodeFiles) async throws -> Verification? {
+        var result: Verification?
         for candidate in snapshot.transfers.sorted(by: { $0.taskID > $1.taskID }) {
             let item = owner(for: id)
-            if item == nil, snapshot.defersAdoption(before: candidate.taskID) { return .handled }
+            if item == nil, let barrier = snapshot.adoptionBarrier(before: candidate.taskID) {
+                return barrier == .locked ? .blocked : .rejected
+            }
             if let item, item.taskID != candidate.taskID || item.pins.isEmpty {
                 do { try await files.discard(candidate) }
                 catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
                 continue
             }
-            guard result == .fallback else { continue }
-            active.removeValue(forKey: id)?.cancel()
+            guard result == nil else { continue }
             let episode: Episode
             do {
                 let stored = try await files.episode(for: candidate)
                 episode = records[id]?.episode ?? stored
+            } catch is DecodingError {
+                // The identity was readable, but the listing was malformed.
+                continue
             } catch {
                 if let episode = records[id]?.episode {
                     try await fail(episode, item: item, reason: .locked, file: candidate.url)
                 }
-                return .handled
+                return .blocked
             }
-            switch try await verify([candidate.url], for: episode, item: item) {
-            case .blocked: return .handled
-            case .ready: result = .handled
-            case .rejected: if item != nil { result = .handled }
-            }
+            active.removeValue(forKey: id)?.cancel()
+            let disposition = try await verify([candidate.url], for: episode, item: item)
+            if disposition == .blocked { return .blocked }
+            if item != nil || disposition == .ready { result = disposition }
+        }
+        if owner(for: id) == nil, let barrier = snapshot.adoptionBarrier() {
+            return barrier == .locked ? .blocked : .rejected
         }
         return result
     }
@@ -616,7 +628,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 switch outcome {
                 case .staged:
                     await discardObsoleteStage(for: key, in: snapshot)
-                    if try await recover(key.id, from: snapshot) == .handled { return }
+                    if try await recover(key.id, from: snapshot) != nil { return }
                     if let item = owner(for: key.id), item.taskID == key.taskID,
                        let episode = records[key.id]?.episode,
                        let file = snapshot.blockedFile(taskID: key.taskID, audio: item.audio) {
@@ -663,26 +675,48 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    func progress(_ episode: Episode, taskID: Int, written: Int64, expected: Int64) {
-        enqueueDelegateEvent { [self] in
-            guard var item = manifest[episode.id], item.taskID == taskID, item.state == .pending,
-                  written > item.receivedBytes else { return }
-            let stride = expected > 0 ? max(1, expected / 100) : 1_048_576
-            guard item.receivedBytes == 0 || written - item.receivedBytes >= stride || written == expected else { return }
-            item.receivedBytes = written
-            if expected > 0 { item.expectedBytes = expected }
-            try await commit(item, for: episode)
+    func progress(_ id: String, taskID: Int, written: Int64, expected: Int64) {
+        guard store != nil else { return }
+        let key = DeferredTransfers.Key(id: id, taskID: taskID)
+        if let progressBatch {
+            return progressBatch.record(key, written: written, expected: expected)
         }
+        let batch = TransferProgress()
+        batch.record(key, written: written, expected: expected)
+        enqueue { [self] in
+            if progressBatch === batch { progressBatch = nil }
+            guard let store else { return }
+            for (key, counters) in batch.updates {
+                do { try await saveProgress(counters, for: key, in: store) }
+                catch { onError?("Couldn’t save download progress. Check storage and try again.") }
+            }
+        }
+        progressBatch = batch
+    }
+
+    private func saveProgress(_ counters: (written: Int64, expected: Int64),
+                              for key: DeferredTransfers.Key, in store: LibraryStore) async throws {
+        guard var item = manifest[key.id], item.taskID == key.taskID, item.state == .pending,
+              counters.written > item.receivedBytes else { return }
+        let stride = counters.expected > 0 ? max(1, counters.expected / 100) : 1_048_576
+        guard item.receivedBytes == 0 || counters.written - item.receivedBytes >= stride
+                || counters.written == counters.expected else { return }
+        item.receivedBytes = counters.written
+        if counters.expected > 0 { item.expectedBytes = counters.expected }
+        try await store.saveDownloadProgress(item, id: key.id)
+        manifest[key.id] = item
     }
 
     nonisolated func urlSession(
         _ session: URLSession, downloadTask task: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
-        guard let episode = Self.metadata(for: task.taskDescription) else { return }
+        guard let json = task.taskDescription,
+              let reference = try? JSONDecoder().decode(AudioFiles.Transfer.Identity.Reference.self,
+                                                        from: Data(json.utf8)) else { return }
+        let taskID = task.taskIdentifier
         DispatchQueue.main.async {
-            self.progress(episode, taskID: task.taskIdentifier, written: totalBytesWritten,
-                          expected: totalBytesExpectedToWrite)
+            self.progress(reference.id, taskID: taskID, written: totalBytesWritten, expected: totalBytesExpectedToWrite)
         }
     }
 

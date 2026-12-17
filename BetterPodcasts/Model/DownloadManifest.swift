@@ -28,6 +28,22 @@ extension LibraryStore {
         return result
     }
 
+    // Progress only advances an already persisted pending transfer. No
+    // episode or podcast metadata needs to cross the writer boundary.
+    func saveDownloadProgress(_ item: DownloadManifest, id: String) async throws {
+        guard item.state == .pending else { throw CocoaError(.fileWriteUnknown) }
+        let json = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
+        try await db.write { tx in
+            let rows = try tx.run("""
+                MATCH (e:Episode {id: \(id), interacted: true, downloaded: false})
+                WHERE e.media IS NOT NULL
+                SET e.media = \(json)
+                RETURN e.id AS id
+                """)
+            guard rows.first != nil else { throw CocoaError(.fileWriteUnknown) }
+        }
+    }
+
     // The transfer may be the first interaction, or a late callback for a revised listing.
     @discardableResult
     func saveDownload(_ item: DownloadManifest, for episode: Episode) async throws

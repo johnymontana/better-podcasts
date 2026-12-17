@@ -87,6 +87,18 @@ enum DownloadFailure: Equatable {
     }
 }
 
+/// Consecutive progress events share a single queue position. A completion,
+/// cancellation or any other queued action closes this batch to new updates.
+@MainActor
+final class TransferProgress {
+    private(set) var updates: [DeferredTransfers.Key: (written: Int64, expected: Int64)] = [:]
+
+    func record(_ key: DeferredTransfers.Key, written: Int64, expected: Int64) {
+        guard written > (updates[key]?.written ?? 0) else { return }
+        updates[key] = (written, expected)
+    }
+}
+
 /// Keep one outcome per system task while the store is unavailable. Successful
 /// audio carries its own episode metadata and always outranks a duplicate error.
 struct DeferredTransfers {

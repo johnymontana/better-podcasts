@@ -620,6 +620,28 @@ extension DownloadManifestTests {
         }
     }
 
+    func testInaccessibleFolderStillReattachesSuspendedLegacyTransfer() async throws {
+        let services = try sandbox()
+        let task = FixtureTransfer(id: 8)
+        task.taskDescription = String(decoding: try JSONEncoder().encode(episode), as: UTF8.self)
+        services.fixtures?.transfers = [task]
+        let folder = services.downloadsDirectory.path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
+        let (store, downloads) = try await openDownloads(services, catalog: catalog)
+        let manifest = try await store.downloadManifest()
+        XCTAssertEqual(manifest[episode.id]?.taskID, 8)
+        XCTAssertEqual(manifest[episode.id]?.state, .pending)
+        XCTAssertEqual(task.resumes, 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(task.resumes, 1)
+        XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
     func testInaccessibleFolderDefersDuplicateCancellationUntilUnlock() async throws {
         let services = try sandbox()
         let store = try await LibraryStore.open(at: XCTUnwrap(services.databaseURL))
@@ -766,12 +788,45 @@ extension DownloadManifestTests {
         }
     }
 
-    func testUnreadableNewerStageDefersOlderCandidateUntilUnlock() async throws {
+    func testMalformedNewerTagCannotBlockOlderValidRecording() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let older = try await files.stageFixture(clip, episode: episode, taskID: 7)
+        let expected = try VerifiedAudio.Stamp(older)
+        let newer = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        let malformed = Data("{".utf8)
+        let result = malformed.withUnsafeBytes {
+            setxattr(newer.path, "com.johnymontana.BetterPodcasts.transfer.v1",
+                     $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+        }
+        XCTAssertEqual(result, 0)
+        let (_, downloads) = try await openDownloads(services, catalog: catalog)
+        XCTAssertEqual(downloads.manifest[episode.id]?.audio?.stamp, expected)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newer.path))
+    }
+
+    func testConflictingTagPreservesStageButAllowsExplicitReplacement() async throws {
+        let services = try sandbox()
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        let stage = try await files.stageFixture(clip, episode: episode, taskID: 8)
+        try AudioFiles.Transfer(episode: episode, taskID: 9).attach(to: stage)
+        let original = try VerifiedAudio.Stamp(stage)
+        let (_, downloads) = try await openDownloads(services, catalog: catalog)
+        XCTAssertNil(downloads.manifest[episode.id])
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
+        XCTAssertEqual(downloads.manifest[episode.id]?.state, .ready)
+        XCTAssertEqual(try VerifiedAudio.Stamp(stage), original)
+    }
+
+    func testConflictingNewerStageDefersAutomaticAdoptionUntilCorrected() async throws {
         let services = try sandbox()
         let files = AudioFiles(directory: services.downloadsDirectory)
         let older = try await files.stageFixture(clip, episode: episode, taskID: 7)
         let newer = try await files.stageFixture(clip, episode: episode, taskID: 8)
-        // An unreadable identity cannot grant a pin or authorize fallback.
+        // A conflicting identity cannot grant a pin or authorize automatic fallback.
         try AudioFiles.Transfer(episode: episode, taskID: 9).attach(to: newer)
         do {
             let (_, downloads) = try await openDownloads(services, catalog: catalog)
@@ -805,10 +860,10 @@ extension DownloadManifestTests {
         _ = try await files.verify(stage, for: episode, expected: nil)
         try await downloads.reconcile(tasks: [])
         XCTAssertEqual(downloads.manifest[episode.id]?.state, .ready)
-        try makePlayableCAF(at: alternate)
-        try AudioFiles.Transfer(episode: other, taskID: 7).attach(to: alternate)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: alternate.path))
         try await downloads.reconcile(tasks: [])
         XCTAssertEqual(downloads.localURL(for: episode), files.final(episode, ext: "m4a"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: alternate.path))
     }
 }
 #endif

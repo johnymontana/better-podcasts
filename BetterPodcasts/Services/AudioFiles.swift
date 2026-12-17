@@ -58,7 +58,7 @@ actor AudioFiles {
         }
     }
 
-    func contents() throws -> [URL] {
+    private func contents() throws -> [URL] {
         try AppServices.prepareBackupExcludedDirectory(directory)
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     }
@@ -135,23 +135,28 @@ actor AudioFiles {
         fileprivate(set) var finals: [URL] = []
         fileprivate(set) var transfers: [Candidate] = []
         fileprivate var stages: [Int: URL] = [:]
-        fileprivate var blocked: [(url: URL, taskID: Int?)] = []
+        private var obstacles: [(url: URL, taskID: Int?, reason: DownloadFailure)] = []
 
-        var hasErrors: Bool { !blocked.isEmpty }
+        var hasErrors: Bool { obstacles.contains { $0.reason == .locked } }
 
         func stage(_ taskID: Int?) -> URL? { taskID.flatMap { stages[$0] } }
 
         func blockedFile(taskID: Int?, audio: VerifiedAudio?) -> URL? {
+            let blocked = obstacles.lazy.filter { $0.reason == .locked }
             if let taskID, let stage = blocked.first(where: { $0.taskID == taskID }) { return stage.url }
             return blocked.first { $0.taskID == nil && (audio == nil || audio?.ext == $0.url.pathExtension) }?.url
         }
 
-        // A name alone can defer an older transfer but never establish ownership.
-        func defersAdoption(before taskID: Int? = nil) -> Bool {
-            blocked.contains {
-                guard let taskID, let blockedTask = $0.taskID else { return true }
-                return blockedTask >= taskID
+        // Conflicting identities preclude automatic adoption. Only temporary
+        // access failures should prevent the listener requesting a replacement.
+        func adoptionBarrier(before taskID: Int? = nil) -> DownloadFailure? {
+            var conflict = false
+            for obstacle in obstacles {
+                if let taskID, let other = obstacle.taskID, other < taskID { continue }
+                if obstacle.reason == .locked { return .locked }
+                conflict = true
             }
+            return conflict ? .invalid : nil
         }
 
         func ownedFile(taskID: Int) -> URL? {
@@ -166,7 +171,8 @@ actor AudioFiles {
                     finals.append(url)
                 } else if let tag: Transfer.Identity = try Transfer.decodeAttribute(url) {
                     guard tag.episode.id == id, stage == nil || tag.taskID == stage else {
-                        throw CocoaError(.fileReadCorruptFile)
+                        obstacles.append((url, stage, .invalid))
+                        return
                     }
                     transfers.append(Candidate(url: url, id: id, taskID: tag.taskID))
                 } else if let stage {
@@ -174,8 +180,11 @@ actor AudioFiles {
                 } else {
                     finals.append(url)
                 }
+            } catch is DecodingError {
+                // Reject an undecodable tag without adopting or deleting the file.
+                return
             } catch {
-                blocked.append((url, stage))
+                obstacles.append((url, stage, .locked))
             }
         }
     }
@@ -197,6 +206,16 @@ actor AudioFiles {
 
     func files(for id: String, committed: VerifiedAudio? = nil) throws -> EpisodeFiles {
         try inventory(committed: committed.map { [id: $0] } ?? [:], for: id)[id] ?? EpisodeFiles()
+    }
+
+    func retireAlternates(for id: String, keeping audio: VerifiedAudio, known: [URL]?) throws {
+        let finals = try known ?? files(for: id).finals
+        for url in finals where url.pathExtension != audio.ext {
+            // A transfer may have arrived since the inventory was taken.
+            guard url.deletingPathExtension().lastPathComponent == id,
+                  try Transfer.read(from: url) == nil else { continue }
+            try remove(url)
+        }
     }
 
     func ownedFile(for episode: Episode, taskID: Int) throws -> URL? {

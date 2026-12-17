@@ -104,7 +104,7 @@ final class OfflinePolicyTests: XCTestCase {
         // A delayed finish-events reconciliation cannot grant itself permission.
         app.downloads.setTransfersAllowed(true)
         try await app.downloads.reconcile(tasks: [task])
-        app.downloads.progress(episode, taskID: 7, written: 10, expected: 100)
+        app.downloads.progress(episode.id, taskID: 7, written: 10, expected: 100)
         await app.checkpoint()
         XCTAssertEqual(app.downloads.progress(for: episode), 0.1)
         XCTAssertEqual(task.resumes, 0)
