@@ -389,7 +389,7 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertTrue(app.buttons["Open player"].isHittable)
     }
 
-    func testReturningHomeAndSharedOffline() {
+    private func startReturningListener(arguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -397,8 +397,14 @@ final class PostcardShellTests: XCTestCase {
             "BP_TEST_FEED": "offline", "BP_TEST_FORBID_REQUESTS": "1",
             "BP_TEST_RETURNING_LISTENER": "legacy"
         ]
+        app.launchArguments = arguments
         app.launch()
         if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        return app
+    }
+
+    func testReturningHomeAndSharedOffline() {
+        let app = startReturningListener()
         let mini = waitForMiniPlayer(app, timeout: 15)
         let toggle = app.buttons["Mini player play or pause"]
         XCTAssertEqual(toggle.label, "Play")
@@ -460,6 +466,59 @@ final class PostcardShellTests: XCTestCase {
                 XCTAssertEqual(app.frame.width > app.frame.height, orientation == .landscapeLeft)
             }
         }
+    }
+
+    func testPlayerSearchFiltersAcrossWidth() {
+        let app = startReturningListener(arguments: [
+            "-appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ])
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let mini = waitForMiniPlayer(app, timeout: 15)
+        let root = app.textFields["Shows, episodes, comments"]
+        selectTab("Search", in: app, expecting: root)
+        root.tap()
+        root.typeText("Acquired\n")
+        mini.tap()
+        let player = app.navigationBars["Now Playing"]
+        XCTAssertTrue(player.waitForExistence(timeout: 5))
+        let playback = app.buttons["Player play or pause"]
+        XCTAssertEqual(playback.label, "Play")
+        XCTAssertEqual(app.staticTexts["Elapsed time"].label, "0:23")
+        player.buttons["Episode options"].tap()
+        app.buttons["More like this"].tap()
+        let related = app.textFields["Filter similar episodes"]
+        XCTAssertTrue(related.waitForExistence(timeout: 5))
+        related.tap()
+        related.typeText("Second\n")
+        app.scrollViews.containing(.staticText, identifier: "First").buttons["Filters"].tap()
+        let filters = app.navigationBars["Episode filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 5))
+        changeSwitch("Require shared recommendation", in: app, on: true)
+        rotate(app, checking: filters)
+        XCTAssertEqual(app.buttons["seed.show"].value as? String, "Legacy")
+        XCTAssertEqual(app.switches["Require shared recommendation"].firstMatch.value as? String, "1")
+        capture("Now Playing · related episode filters · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        filters.buttons["Done"].tap()
+        XCTAssertTrue(related.waitForExistence(timeout: 5))
+        XCTAssertEqual(related.value as? String, "Second")
+        XCTAssertTrue(app.staticTexts["Also recommended with Legacy"].exists)
+        app.navigationBars["More like this"].buttons["BackButton"].tap()
+        XCTAssertTrue(player.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Player play or pause").count, 1)
+        XCTAssertEqual(playback.label, "Play")
+        XCTAssertEqual(app.staticTexts["Elapsed time"].label, "0:23")
+        tap(app.buttons["player.queue"], in: app)
+        XCTAssertTrue(app.staticTexts["2 queued"].waitForExistence(timeout: 5))
+        let third = app.buttons["Play Third"]
+        XCTAssertLessThan(third.frame.minY, app.buttons["Play Second"].frame.minY)
+        app.navigationBars["Up Next"].buttons["BackButton"].tap()
+        player.buttons["Close player"].tap()
+        XCTAssertTrue(root.waitForExistence(timeout: 5))
+        XCTAssertEqual(root.value as? String, "Acquired")
+        XCTAssertFalse(app.buttons["Clear filters"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Open player").count, 1)
+        XCTAssertTrue(mini.label.contains("First, Legacy"))
+        XCTAssertEqual(mini.value as? String, "0:23")
     }
 
     func testSearchAndMixAcrossWidth() {

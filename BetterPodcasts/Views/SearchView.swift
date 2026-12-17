@@ -29,6 +29,7 @@ final class SearchSession: Identifiable {
 struct SearchView: View {
     @Environment(AppModel.self) private var app
     @Environment(ListeningNavigation.self) private var navigation
+    @Environment(LibraryPresentation.self) private var presentation
     @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var session: SearchSession
     @State private var availableHeight = CGFloat.infinity
@@ -131,7 +132,7 @@ struct SearchView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 18))
         controls {
-            Button { navigation.filters = session } label: {
+            Button { presentation.filters = session } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
             }

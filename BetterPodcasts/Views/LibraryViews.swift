@@ -12,6 +12,12 @@ enum LibraryRoute: Hashable {
 // sheet. SwiftUI keeps the native text fields and staged picker selections alive.
 @MainActor @Observable
 final class LibraryPresentation {
+    struct MixDraft: Identifiable {
+        let id = UUID()
+        var minutes = 90
+        var query = SearchRepository.Query(unfinished: true)
+    }
+
     struct Review {
         let title: String
         let message: String
@@ -35,9 +41,13 @@ final class LibraryPresentation {
     var adding: Playlist?
     var choosingShow = false
     var trip: DownloadManifest.Pin?
+    var mix: MixDraft?
+    var filters: SearchSession?
     var preparing = Set<DownloadManifest.Pin>()
 
-    var active: Bool { name != nil || review != nil || adding != nil || choosingShow || trip != nil }
+    var active: Bool {
+        name != nil || review != nil || adding != nil || choosingShow || trip != nil || mix != nil || filters != nil
+    }
 }
 
 struct LibraryPresenter: ViewModifier {
@@ -71,6 +81,13 @@ struct LibraryPresenter: ViewModifier {
             .sheet(isPresented: presented($presentation.trip)) {
                 if let pin = presentation.trip { TripSheet(pin: pin).modifier(LibraryPresenter()) }
             }
+            .sheet(item: $presentation.mix) { draft in
+                MixView(minutes: draft.minutes, query: draft.query).modifier(LibraryPresenter())
+            }
+            .sheet(item: $presentation.filters) { session in
+                @Bindable var session = session
+                EpisodeFilters(query: $session.query)
+            }
     }
 
     private func presented<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
@@ -81,7 +98,6 @@ struct LibraryPresenter: ViewModifier {
 struct LibraryView: View {
     @Environment(LibraryPresentation.self) private var presentation
     @Environment(AppModel.self) private var app
-    @Environment(ListeningNavigation.self) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 98
 
@@ -99,7 +115,7 @@ struct LibraryView: View {
                     Button { presentation.name = .create(nil) } label: { CircleIcon(name: "plus") }
                         .accessibilityLabel("New Playlist")
                 }
-                Button { navigation.mix = .init() } label: {
+                Button { presentation.mix = .init() } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Build a mix").font(.beach(.title3))
