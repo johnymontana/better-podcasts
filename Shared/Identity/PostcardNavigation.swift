@@ -26,13 +26,16 @@ struct PostcardNavigation<Tabs: View, Content: View, Detail: View, Inset: View>:
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var columnOverride: NavigationSplitViewVisibility?
 
     var body: some View {
         GeometryReader { proxy in
             if sizeClass == .regular && proxy.size.width >= 760 {
                 let wide = proxy.size.width >= 1050 && !typeSize.isAccessibilitySize
-                NavigationSplitView(columnVisibility: $columns) {
+                let preferred: NavigationSplitViewVisibility = wide ? .all : .doubleColumn
+                NavigationSplitView(columnVisibility: Binding(
+                    get: { columnOverride ?? preferred }, set: { columnOverride = $0 }
+                )) {
                     sidebar
                         .navigationSplitViewColumnWidth(min: 210, ideal: typeSize.isAccessibilitySize ? 360 : 235, max: 380)
                 } content: {
@@ -43,8 +46,11 @@ struct PostcardNavigation<Tabs: View, Content: View, Detail: View, Inset: View>:
                     detail(selection).id(selection)
                 }
                 .navigationSplitViewStyle(.balanced)
-                .onChange(of: wide, initial: true) { _, wide in
-                    columns = wide ? .all : .doubleColumn
+                .task(id: preferred) {
+                    // SwiftUI can write its default visibility as the library first appears.
+                    // Apply our preference after that write, then honor the sidebar toggle.
+                    await Task.yield()
+                    if !Task.isCancelled { columnOverride = nil }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0, content: inset)
             } else {

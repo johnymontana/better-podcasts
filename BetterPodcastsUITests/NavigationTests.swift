@@ -403,6 +403,20 @@ final class PostcardShellTests: XCTestCase {
         return app
     }
 
+    func testLargeTextNavigation() {
+        let app = startReturningListener(arguments: [
+            "-appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        _ = waitForMiniPlayer(app, timeout: 15)
+        capture("Home at maximum size · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let showSidebar = app.buttons["Show Sidebar"]
+            XCTAssertTrue(showSidebar.waitForExistence(timeout: 5))
+            showSidebar.tap()
+        }
+        XCTAssertTrue(app.buttons["Home"].firstMatch.isSelected)
+    }
+
     func testReturningHomeAndSharedOffline() {
         let app = startReturningListener()
         let mini = waitForMiniPlayer(app, timeout: 15)
