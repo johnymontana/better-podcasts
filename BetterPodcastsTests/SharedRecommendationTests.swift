@@ -107,11 +107,17 @@ final class SharedRecommendationTests: EpisodeFixtureTests {
                 .init(id: 2, seedPosts: [50876509], candidatePosts: [50876509]),
                 .init(id: 3, seedPosts: [11], candidatePosts: [12])
             ])
+            let version = await store.publication.current
+            let originalVersion = try XCTUnwrap(version)
             let staged = try await repo.importBatch(withdrawal, limit: 6)
             XCTAssertFalse(staged)
-            let duringImport = try await repo.recommendations(for: show)
+            let duringImport = try await repo.recommendations(for: show, at: originalVersion)
             XCTAssertEqual(duringImport, ranked)
             try await repo.importSeed(withdrawal)
+            do {
+                _ = try await repo.recommendations(for: show, at: originalVersion)
+                XCTFail("The new publication must invalidate an open pair")
+            } catch is EpisodeRepository.ExpiredCursor {}
             try await store.checkpoint()
         }
         let store = try await LibraryStore.open(at: url)
