@@ -94,9 +94,14 @@ struct DownloadsView: View {
                       systemImage: totals.allPlayed ? "arrow.counterclockwise" : "checkmark.circle.fill")
                     .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                 if totals.seconds > 0 {
-                    Text(totals.seconds.listeningTime).font(.beach(.largeTitle)).monospacedDigit()
+                    Text(totals.seconds.rounded(.up).clock).font(.code(.largeTitle))
+                        .accessibilityLabel("\(totals.seconds.spokenDuration) remaining")
                 }
-                Text("\(totals.ready.count) downloaded · \(totals.bytes.fileSize) · \(app.library.rate.formatted())×")
+                let info = "\(totals.ready.count) downloaded · \(totals.bytes.fileSize)"
+                let rate = app.library.rate.formatted()
+                Text("\(info) · \(rate)×")
+                    .foregroundStyle(Color.mutedInk)
+                    .accessibilityLabel("\(info) · \(rate) times speed")
                 if totals.unknownDurations > 0 { Text("Unknown duration · \(totals.unknownDurations)") }
             }
         }
@@ -194,7 +199,8 @@ private struct NotesPreparation: View {
 private struct TripPanel: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryPresentation.self) private var presentation
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.activeDestination) private var activeDestination
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     let pin: DownloadManifest.Pin
     @Binding var window: Int?
@@ -205,6 +211,7 @@ private struct TripPanel: View {
     @State private var loading = false
     @State private var reload = UUID()
     @State private var requestedRefresh = false
+    @State private var statusVisible = false
 
     private var preparing: Bool { presentation.preparing.contains(pin) }
     private var plan: Trip? { app.library.trip(pin) }
@@ -240,7 +247,7 @@ private struct TripPanel: View {
                     Text("Add an episode or choose another playlist.").foregroundStyle(Color.mutedInk)
                 }
             } else {
-                progress(summary)
+                progress(summary, selection: episodes.map(\.id))
                 Text(space(summary)).foregroundStyle(Color.mutedInk)
                 if !summary.missing.isEmpty {
                     MissingAudio(episodes: summary.missing).id(limit)
@@ -296,20 +303,45 @@ private struct TripPanel: View {
         .onChange(of: plan?.window) { if plan == nil { reload = UUID() } }
     }
 
-    private func progress(_ summary: TripSummary) -> some View {
+    private func progress(_ summary: TripSummary, selection: [String]) -> some View {
         let ready = "\(summary.ready.count) of \(summary.count) ready"
-        let time = summary.allPlayed ? "All downloads played" :
-            (summary.seconds > 0 ? "\(summary.seconds.listeningTime) at \(app.library.rate.formatted())×" : "")
+        let prepared = summary.isPrepared(for: plan, previewing: window != nil)
+        let rate = app.library.rate.formatted()
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits {
-                HStack { Text(ready).bold().fixedSize(); Spacer(); Text(time).fixedSize() }
-                VStack(alignment: .leading) { Text(ready).bold(); Text(time) }
+            layout {
+                Text(ready).font(.beach(.subheadline)).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                if summary.allPlayed {
+                    Text("All downloads played")
+                } else if summary.seconds > 0 {
+                    Text("\(summary.seconds.rounded(.up).clock) at \(rate)×")
+                        .font(.code(.subheadline)).foregroundStyle(Color.mutedInk)
+                        .accessibilityLabel("\(summary.seconds.spokenDuration) remaining at \(rate) times speed")
+                }
             }
             ProgressView(value: Double(summary.ready.count), total: Double(summary.count))
-                .accessibilityLabel("Available offline").accessibilityValue(ready)
-                .animation(reduceMotion ? nil : .easeInOut, value: summary.ready.count)
+                .tint(.lagoon)
+                .accessibilityIdentifier("Available offline")
+                .accessibilityLabel("Trip readiness").accessibilityValue(ready)
+            layout {
+                if prepared {
+                    Label("Available offline", systemImage: "checkmark.circle.fill")
+                        .font(.beach(.headline)).foregroundStyle(Color.verified)
+                        .accessibilityIdentifier("trip.ready")
+                }
+                Spacer(minLength: 0)
+                // Keep the row's height stable when it scrolls out of view.
+                TripFlair(selection: selection, ready: prepared)
+                    .transaction { transaction in
+                        if !statusVisible || !activeDestination { transaction.disablesAnimations = true }
+                    }
+            }
             if summary.unknownDurations > 0 { Text("Unknown duration · \(summary.unknownDurations)") }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: proxy.size)) == true
+        } action: { statusVisible = $0 }
     }
 
     private func space(_ summary: TripSummary) -> String {
@@ -351,8 +383,6 @@ private struct TripPanel: View {
             }
             .primaryAction()
             .disabled(preparing)
-        } else if summary.missing.isEmpty {
-            Label("Available offline", systemImage: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
         }
     }
 
@@ -444,4 +474,10 @@ private struct MissingAudio: View {
 
 private extension Int64 {
     var fileSize: String { self == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: self, countStyle: .file) }
+}
+
+extension Double {
+    var spokenDuration: String {
+        Duration.seconds(rounded(.up)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
 }

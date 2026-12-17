@@ -68,6 +68,12 @@ struct TripSummary {
 
     var allPlayed: Bool { !ready.isEmpty && seconds == 0 && unknownDurations == 0 }
 
+    // A verified copy can belong to a different trip or a manual download.
+    func isPrepared(for plan: Trip?, previewing: Bool) -> Bool {
+        guard let plan, !previewing, !ready.isEmpty, missing.isEmpty, plan.skipped.isEmpty else { return false }
+        return plan.episodeIDs == ready.map(\.id)
+    }
+
     func needsSpace(_ free: Int64?) -> Bool {
         guard let free, !missing.isEmpty else { return false }
         return free <= 0 || remainingBytes > free

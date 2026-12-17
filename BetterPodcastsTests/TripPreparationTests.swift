@@ -117,6 +117,35 @@ final class TripPreparationTests: XCTestCase {
         await app.prepareTrip(queue, episodes: [first, second])
     }
 
+    func testTripReadinessRequiresTheConfirmedSelectionAndEveryFile() async throws {
+        let app = await open(offlineServices())
+        let items = [first, second]
+        func ready(_ selection: [Episode]) -> Bool {
+            app.tripSummary(selection).isPrepared(for: app.library.trip(queue), previewing: false)
+        }
+        XCTAssertFalse(ready([]))
+        app.download(first)
+        await app.downloads.waitForIdle()
+        XCTAssertFalse(ready([first])) // A manual download isn't a confirmed trip.
+        XCTAssertFalse(ready(items))
+
+        await prepareTwoEpisodeQueue(app)
+        XCTAssertTrue(ready(items))
+        XCTAssertFalse(ready([second, first]))
+        XCTAssertFalse(ready([first]))
+        let show = DownloadManifest.Pin.show(first.showID)
+        await app.prepareTrip(show, episodes: items, window: 2)
+        let summary = app.tripSummary(items)
+        XCTAssertTrue(summary.isPrepared(for: app.library.trip(show), previewing: false))
+        XCTAssertFalse(summary.isPrepared(for: app.library.trip(show), previewing: true))
+        app.release(queue, for: first)
+        XCTAssertFalse(ready(items)) // Still available through other pins.
+        XCTAssertEqual(app.tripSummary(items).ready, items)
+        try FileManager.default.removeItem(at: XCTUnwrap(app.downloads.localURL(for: second)))
+        XCTAssertFalse(app.tripSummary(items).isPrepared(for: app.library.trip(show), previewing: false))
+        await app.checkpoint()
+    }
+
     func testOnlyVerifiedUnfinishedAudioContributesRemainingTime() async throws {
         let services = offlineServices()
         let file: URL

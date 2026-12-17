@@ -217,7 +217,7 @@ final class LibraryReopenTests: XCTestCase {
             checkOfflineMode(app, on: true)
             let audio = app.descendants(matching: .any)["Offline audio"]
             XCTAssertTrue(audio.label.contains("1 downloaded ·"))
-            XCTAssertTrue(audio.label.contains("1.25×"))
+            XCTAssertTrue(audio.label.contains("1.25 times speed"))
         }
     }
 }

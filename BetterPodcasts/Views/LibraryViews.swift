@@ -84,7 +84,6 @@ struct LibraryView: View {
     @Environment(ListeningNavigation.self) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 98
-    @ScaledMetric private var symbolWidth = 26
 
     var body: some View {
         let library = app.library
@@ -101,31 +100,23 @@ struct LibraryView: View {
                         .accessibilityLabel("New Playlist")
                 }
                 Button { navigation.mix = .init() } label: {
-                    Label("Build a mix", systemImage: "slider.horizontal.3")
-                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-                }
-                OfflineShortcut()
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Following").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                    if followed.isEmpty {
-                        Text("Follow a show in Discover to find it here.").foregroundStyle(Color.mutedInk)
-                    } else {
-                        ScrollView(.horizontal) {
-                            LazyHStack(alignment: .top, spacing: 16) {
-                                ForEach(followed) { show in
-                                    DestinationLink(value: DetailRoute(ShowSession(show))) {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            Cover(show: show)
-                                            Text(show.title).font(.reading(.subheadline)).lineLimit(2)
-                                        }.frame(width: tileWidth, alignment: .leading)
-                                    }.buttonStyle(.plain).accessibilityIdentifier("show." + show.id)
-                                    .contextMenu { FollowButton(show: show) }
-                                    .accessibilityAction(named: "Unfollow") { app.follow(show) }
-                                }
-                            }
-                        }.scrollIndicators(.hidden)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Build a mix").font(.beach(.title3))
+                            Text("Use your downloads").font(.reading(.subheadline)).foregroundStyle(Color.lagoon)
+                        }
+                        Spacer()
+                        if !typeSize.isAccessibilitySize { Archie(width: 56) }
+                        Image(systemName: "chevron.right").font(.footnote.bold())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Color.lagoon)
                     }
+                    .multilineTextAlignment(.leading)
+                    .padding(18).background(Color.foam, in: RoundedRectangle(cornerRadius: 22))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Build a mix")
+                .accessibilityHint("Use your downloads")
+                OfflineShortcut()
                 VStack(spacing: 0) {
                     collection("Up Next", "text.line.first.and.arrowtriangle.forward", library.queue.episodeIDs.count,
                                .playlist(library.queue.id))
@@ -148,6 +139,28 @@ struct LibraryView: View {
                         Label("New playlist", systemImage: "plus.circle").frame(minHeight: 44)
                     }
                 }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Following").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                    if followed.isEmpty {
+                        Text("Follow a show in Discover to find it here.").foregroundStyle(Color.mutedInk)
+                    } else {
+                        ScrollView(.horizontal) {
+                            LazyHStack(alignment: .top, spacing: 16) {
+                                ForEach(followed) { show in
+                                    DestinationLink(value: DetailRoute(ShowSession(show))) {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Cover(show: show)
+                                            Text(show.title).font(.reading(.subheadline))
+                                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                        }.frame(width: tileWidth, alignment: .leading)
+                                    }.buttonStyle(.plain).accessibilityIdentifier("show." + show.id)
+                                    .contextMenu { FollowButton(show: show) }
+                                    .accessibilityAction(named: "Unfollow") { app.follow(show) }
+                                }
+                            }
+                        }.scrollIndicators(.hidden)
+                    }
+                }
                 if !unfinished.isEmpty {
                     Text("Continue listening").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     ForEach(unfinished.prefix(3)) { EpisodeRow(episode: $0) }
@@ -162,17 +175,19 @@ struct LibraryView: View {
     private func collection(_ title: String, _ symbol: String, _ count: Int?, _ route: LibraryRoute) -> some View {
         DestinationLink(value: route) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).fixedSize().frame(minWidth: symbolWidth).foregroundStyle(Color.lagoon)
+                Image(systemName: symbol).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .fixedSize().frame(minWidth: 26).foregroundStyle(Color.lagoon)
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                     : AnyLayout(HStackLayout(spacing: 12))
                 layout {
-                    Text(title).fontWeight(.medium)
+                    Text(title).font(.beach(.headline))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let count { Text(count.formatted()).foregroundStyle(Color.mutedInk) }
                 }
                 .multilineTextAlignment(.leading)
-                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
+                Image(systemName: "chevron.right").font(.footnote.bold())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Color.mutedInk)
             }
             .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0)
             .frame(minHeight: 48).contentShape(Rectangle())
