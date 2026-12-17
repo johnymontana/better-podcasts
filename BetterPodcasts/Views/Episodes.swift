@@ -46,17 +46,19 @@ struct ShowView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private func source(for page: ShowListing.Page) -> String? {
-        guard !page.empty else { return nil }
+    @ViewBuilder
+    private func source(for page: ShowListing.Page) -> some View {
         switch page.source {
-        case .library: return "From your library"
-        case .downloads: return "On this device"
+        case .library: Text("From your library")
+        case .downloads: Text("On this device")
         case .listings:
             if let checked = page.revision?.checked {
                 let date = max(checked, session.lastCheck ?? checked)
-                return "Publisher · \(date.formatted(date: .abbreviated, time: .shortened))"
+                Text("Publisher · \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .accessibilityIdentifier("show.publisher.\(date.timeIntervalSince1970)")
+            } else if let revision = page.revision {
+                Text("Snapshot · \(revision.captured)")
             }
-            return page.revision.map { "Snapshot · \($0.captured)" }
         }
     }
 
@@ -103,8 +105,8 @@ struct ShowView: View {
                     }
                     .accessibilityHint("Choose the episode order or show unplayed episodes only")
                 }
-                if let page, let source = source(for: page) {
-                    Text(source).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                if let page, !page.empty {
+                    source(for: page).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 if preparing {
                     ProgressView("Preparing episode listings…")
@@ -142,8 +144,11 @@ struct ShowView: View {
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(page.episodes) { episode in
-                            EpisodeRow(episode: episode).id(episode.id)
-                            Divider().padding(.vertical, 16)
+                            // Keep each scroll target a single lazy child as the refresh control retracts.
+                            VStack(spacing: 0) {
+                                EpisodeRow(episode: episode)
+                                Divider().padding(.vertical, 16)
+                            }.id(episode.id)
                         }
                     }.scrollTargetLayout()
                     if page.next != nil {

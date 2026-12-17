@@ -217,7 +217,9 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         let app = openDiscover(feed: "normal", discussion: "episodes")
         let lights = app.buttons[atlasLights]
         let collection = app.buttons["Episodes mentioned on HN"]
-        let publisher = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
+        let show = app.scrollViews["show.scroll"]
+        let publishers = show.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'"))
+        let publisher = publishers.firstMatch
         tap(collection, in: app)
         tap(lights, in: app)
         XCTAssertTrue(app.staticTexts["Lights at the harbor"].waitForExistence(timeout: 5))
@@ -260,8 +262,13 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertTrue(fallback.label.contains("Show only"))
         XCTAssertFalse(app.buttons["discussion.source.3"].exists)
         tap(app.buttons["Atlas"], in: app)
-        app.pullToRefreshShow()
+        XCTAssertTrue(show.staticTexts["Atlas"].waitForExistence(timeout: 5))
         XCTAssertTrue(publisher.waitForExistence(timeout: 5))
+        // The cached label can show the same minute as the new check.
+        let previous = publisher.identifier
+        app.pullToRefreshShow()
+        let updated = publishers.matching(NSPredicate(format: "identifier != %@", previous)).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(fallback.waitForExistence(timeout: 5))
         XCTAssertTrue(fallback.label.contains("Show only"))
