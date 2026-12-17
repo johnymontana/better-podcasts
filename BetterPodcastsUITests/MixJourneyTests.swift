@@ -235,6 +235,54 @@ final class MixJourneyTests: XCTestCase {
 
 @MainActor
 final class IntentPreviewTests: XCTestCase {
+    func testNestedPreviewKeepsOriginalMixAfterOfflineRecovery() {
+        let app = start()
+        app.buttons["show.1050462261"].tap()
+        tapShowControl(app.scrollViews["show.scroll"].buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Play Last"].tap()
+        let build = app.buttons["Build a mix"]
+        selectTab("Library", in: app, expecting: build)
+        build.tap()
+        let mix = app.navigationBars["Build a mix"]
+        XCTAssertTrue(mix.waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS '90 minutes'")).firstMatch.tap()
+        app.buttons["60 minutes"].tap()
+        changeSwitch("Unfinished only", in: app, on: false)
+        tap(app.buttons["Open Offline"], in: app)
+        let offline = app.scrollViews["offline.scroll"]
+        tap(offline.buttons["Morning ferry, Acquired"], in: offline)
+        tap(app.buttons["More like this"], in: app)
+        let related = app.textFields["Filter similar episodes"]
+        XCTAssertTrue(related.waitForExistence(timeout: 5))
+        related.tap()
+        related.typeText("45 minutes\n")
+        tap(app.buttons["Search whole library"], in: app)
+        let field = app.textFields["Shows, episodes, comments"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" on ferry\n")
+        let preview = app.buttons["Preview mix"]
+        tap(preview, in: app)
+        XCTAssertTrue(mix.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["ferry"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '45 minutes'")).firstMatch.exists)
+        capture("Search from Offline · second mix")
+        mix.buttons["Cancel"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "45 minutes on ferry")
+        app.navigationBars.buttons["BackButton"].tap()
+        app.navigationBars["More like this"].buttons["BackButton"].tap()
+        app.navigationBars["Episode"].buttons["BackButton"].tap()
+        XCTAssertTrue(offline.waitForExistence(timeout: 5))
+        app.navigationBars.buttons["BackButton"].tap()
+        XCTAssertTrue(mix.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["Unfinished only"].firstMatch.value as? String, "0")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '60 minutes'")).firstMatch.exists)
+        capture("Back from Offline · original mix")
+        mix.buttons["Cancel"].tap()
+        XCTAssertTrue(build.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
     func testEditCancelAndExplicitSaveThenReopenOffline() {
         let app = localQueue(downloadAll: true)
         app.buttons["Search"].firstMatch.tap()

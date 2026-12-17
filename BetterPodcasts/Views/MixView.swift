@@ -10,7 +10,7 @@ struct MixView: View {
     @State var query = SearchRepository.Query(unfinished: true)
     @State private var preview: MixPreview?
     @State private var excluded: [Episode] = []
-    @State private var showingOffline = false
+    @State private var path = NavigationPath()
     @State private var pending: MixPreview?
     @State private var saving = false
     @State private var replacing = false
@@ -39,7 +39,7 @@ struct MixView: View {
 
     var body: some View {
         let request = currentRequest
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("How long have you got?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
@@ -75,9 +75,8 @@ struct MixView: View {
                 }
             }
             .navigationTitle("Build a mix").navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showingOffline) {
-                DownloadsView().catalogDestinations(app).errorAlert(app)
-            }
+            .catalogDestinations(app)
+            .errorAlert(app)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .playlistNameAlert(isPresented: $saving) { confirm(.playlist($0)) }
             .alert("Replace Up Next?", isPresented: $replacing) {
@@ -151,7 +150,7 @@ struct MixView: View {
                 Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let preview, preview.request == request, !preview.mix.items.isEmpty,
-                   !failed, !saving, !replacing, issue == nil, !showingOffline {
+                   !failed, !saving, !replacing, issue == nil, path.isEmpty {
                     Archie(width: 44)
                 }
             }
@@ -230,7 +229,7 @@ struct MixView: View {
         case .noDownloads:
             Text("No playable downloads").font(.beach(.headline))
             Text("Mixes need downloaded audio. While connected, prepare Up Next, a playlist or a show.")
-            Button { showingOffline = true } label: {
+            NavigationLink(value: LibraryRoute.offline) {
                 Label("Open Offline", systemImage: "arrow.down.circle")
             }
             .primaryAction().controlSize(.large)

@@ -65,18 +65,10 @@ final class ListeningNavigation {
     var selection = Destination.home
     private var paths: [Destination: NavigationPath] = [:]
     var settings = false
-    var mix: MixDraft?
-    var filters: SearchSession?
     let search = SearchSession()
     let catalog = CatalogSession()
     let discover = DiscoverSession()
     var shelves: [Destination: String] = [:]
-
-    struct MixDraft: Identifiable {
-        let id = UUID()
-        var minutes = 90
-        var query = SearchRepository.Query(unfinished: true)
-    }
 
     subscript(path tab: Destination) -> NavigationPath {
         get { paths[tab] ?? NavigationPath() }
@@ -129,7 +121,7 @@ struct RootView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var foreground: Bool {
-        !app.showingPlayer && !navigation.settings && navigation.mix == nil && navigation.filters == nil &&
+        !app.showingPlayer && !navigation.settings &&
             app.error == nil && app.missingDownload == nil && app.playbackError == nil && !app.saveFailed
     }
 
@@ -174,13 +166,6 @@ struct RootView: View {
             .environment(\.showsArchie, foreground)
             .sheet(isPresented: $app.showingPlayer) { PlayerView().modifier(LibraryPresenter()).errorAlert(app) }
             .sheet(isPresented: $navigation.settings) { SettingsView() }
-            .sheet(item: $navigation.mix) {
-                MixView(minutes: $0.minutes, query: $0.query).modifier(LibraryPresenter())
-            }
-            .sheet(item: $navigation.filters) { session in
-                @Bindable var session = session
-                EpisodeFilters(query: $session.query)
-            }
             .errorAlert(app)
             .environment(navigation)
         }

@@ -35,11 +35,11 @@ struct IntentReview: View {
 
 private struct ReviewControls: View {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryPresentation.self) private var presentation
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var intent: SearchIntent
     let request: String
     let apply: (SearchRepository.Query) -> Void
-    @Environment(ListeningNavigation.self) private var navigation
 
     var body: some View {
         let mix = intent.minutes != nil
@@ -84,7 +84,7 @@ private struct ReviewControls: View {
         Button {
             app.answers.cancel()
             if let minutes = intent.minutes {
-                navigation.mix = .init(minutes: minutes, query: intent.query)
+                presentation.mix = .init(minutes: minutes, query: intent.query)
             } else {
                 apply(intent.query)
             }
