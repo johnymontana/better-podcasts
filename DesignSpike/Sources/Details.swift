@@ -19,9 +19,9 @@ struct ShowScreen: View {
                 layout {
                     Cover(episode: first, size: 116).shadow(color: .black.opacity(0.1), radius: 9, y: 5)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(first.category.uppercased()).font(.caption.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                        Text(first.category.uppercased()).font(.beach(.caption)).tracking(1.2).foregroundStyle(Color.lagoon)
                         Text(name).font(.beach(.title)).accessibilityAddTraits(.isHeader)
-                        Text(first.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(first.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     }.fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
@@ -49,7 +49,7 @@ struct ShowScreen: View {
                     RelatedShow(episode: other)
                     NavigationLink { DiscussionScreen(name: name) } label: {
                         Label("See who recommended both", systemImage: "person.2")
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                            .font(.beach(.subheadline)).frame(minHeight: 44)
                     }.foregroundStyle(Color.lagoon)
                 }
             }
@@ -87,9 +87,9 @@ struct EpisodeScreen: View {
                         Text(episode.show)
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }
-                }.font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44).padding(.vertical, -8)
+                }.font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44).padding(.vertical, -8)
                 Text("\(episode.date)  ·  \(episode.minutes) min  ·  \(local ? "Downloaded" : "\(episode.mb) MB")")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }.frame(maxWidth: .infinity)
             HStack(spacing: 10) {
                 Button {
@@ -105,15 +105,15 @@ struct EpisodeScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(episode.summary).lineSpacing(3)
                 NavigationLink { TranscriptScreen(episode: episode) } label: {
-                    Label("Transcript", systemImage: "text.alignleft").font(.headline).frame(minHeight: 44)
+                    Label("Transcript", systemImage: "text.alignleft").font(.beach(.headline)).frame(minHeight: 44)
                 }.foregroundStyle(Color.lagoon)
             }
             if let source = Sources.forShow(episode.show) { SourceLink(source: source) }
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("More like this").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                    Text(reason).font(.subheadline).foregroundStyle(Color.mutedInk)
-                    Toggle("On this device", isOn: $localOnly)
+                    Text(reason).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                    Toggle("On this device", isOn: $localOnly).tint(nil)
                     let matches = suggestions.filter { !localOnly || demo.isLocal($0) }
                     ForEach(matches) { EpisodeRow(episode: $0) }
                     if matches.isEmpty { Text("No matching downloads.").foregroundStyle(Color.mutedInk) }
@@ -147,12 +147,12 @@ private struct SourceLink: View {
         NavigationLink { DiscussionScreen(name: source.name) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.subheadline.bold())
+                    Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.beach(.subheadline))
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }.foregroundStyle(Color.lagoon)
                 Text(source.excerpt).foregroundStyle(Color.ink).lineSpacing(2)
-                Text("@\(source.handle)  ·  Read discussion").font(.footnote.weight(.medium))
+                Text("@\(source.handle)  ·  Read discussion").font(.reading(.footnote))
                     .foregroundStyle(Color.mutedInk)
             }.padding(17).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain)
@@ -167,7 +167,7 @@ struct DiscussionScreen: View {
         DetailPage(title: "Hacker News") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Ask HN: Best podcasts of 2026?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
-                Text("Discussion highlights · Paraphrased").font(.subheadline).foregroundStyle(Color.mutedInk)
+                Text("Discussion highlights · Paraphrased").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }
             if let source = Sources.forShow(name) {
                 comment(source.handle, source.post, source.excerpt)
@@ -196,7 +196,7 @@ struct DiscussionScreen: View {
     private func comment(_ author: String, _ id: Int, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("@\(author)").font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                Text("@\(author)").font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                 Spacer()
                 if let url = URL(string: "https://news.ycombinator.com/item?id=\(id)") {
                     ShareLink(item: url) {
@@ -216,8 +216,8 @@ private struct RelatedShow: View {
             HStack(spacing: 14) {
                 Cover(episode: episode, size: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.show).font(.headline)
-                    Text(episode.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text(episode.show).font(.beach(.headline))
+                    Text(episode.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.mutedInk)

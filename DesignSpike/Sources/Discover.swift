@@ -17,10 +17,9 @@ struct DiscoverScreen: View {
         GeometryReader { proxy in
             let wide = widthClass == .regular && proxy.size.width > 630
             let inset = max(20, (proxy.size.width - 870) / 2)
-            let artHeight: CGFloat = wide ? 338 : min(306, max(238, proxy.size.width * 0.68))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    CoastHeader(settings: $settings, height: artHeight, inset: inset, wide: wide)
+                    HomeHeader(settings: $settings, inset: inset).padding(.bottom, 12)
                     HStack {
                         Text("From Hacker News").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                         Spacer()
@@ -31,7 +30,7 @@ struct DiscoverScreen: View {
                                 Text("See all")
                                 Image(systemName: "chevron.right").font(.caption.bold())
                             }
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                            .font(.beach(.subheadline)).frame(minHeight: 44)
                         }.accessibilityLabel("See all shows")
                     }.padding(.horizontal, inset).padding(.bottom, 6)
                     ScrollView(.horizontal) {
@@ -56,7 +55,7 @@ struct DiscoverScreen: View {
                                 Toggle("On this device", isOn: $downloadsOnly)
                             } label: {
                                 HStack(spacing: 5) {
-                                    Text(topic).font(.subheadline.weight(.semibold))
+                                    Text(topic).font(.beach(.subheadline))
                                     Image(systemName: downloadsOnly ? "arrow.down.circle.fill" : "chevron.down")
                                         .font(.caption.bold())
                                 }.frame(minHeight: 44)
@@ -79,7 +78,6 @@ struct DiscoverScreen: View {
                     }.padding(.horizontal, inset)
                 }.padding(.bottom, 32)
             }
-            .ignoresSafeArea(edges: .top)
             .foregroundStyle(Color.ink)
             .background(Color.sand.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -89,15 +87,17 @@ struct DiscoverScreen: View {
 }
 
 private struct ShowTile: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let episode: Episode
     let size: CGFloat
     var body: some View {
         NavigationLink(value: ShowLink(name: episode.show)) {
             VStack(alignment: .leading, spacing: 0) {
                 Cover(episode: episode, size: size)
-                Text(episode.show).font(.subheadline.weight(.semibold)).lineLimit(2).padding(.top, 9)
-                Text(episode.category).font(.caption).foregroundStyle(Color.mutedInk).padding(.top, 2)
-            }.frame(width: size, alignment: .leading)
+                Text(episode.show).font(.beach(.subheadline))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2).padding(.top, 9)
+                Text(episode.category).font(.reading(.caption)).foregroundStyle(Color.mutedInk).padding(.top, 2)
+            }.frame(width: typeSize.isAccessibilitySize ? max(size, 220) : size, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }.buttonStyle(.plain).accessibilityIdentifier("show." + episode.id)
@@ -140,16 +140,16 @@ struct EpisodeRow: View {
                 HStack(spacing: 13) {
                     if !typeSize.isAccessibilitySize { Cover(episode: episode, size: 70) }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(episode.show).font(.caption.weight(.semibold)).foregroundStyle(Color.lagoon)
-                        Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                        Text(episode.show).font(.beach(.caption)).foregroundStyle(Color.lagoon)
+                        Text(episode.title).font(.beach(.headline)).foregroundStyle(Color.ink)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         HStack(spacing: 4) {
                             if demo.isLocal(episode) {
-                                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.lagoon)
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.verified)
                                     .accessibilityLabel("Downloaded")
                             }
                             Text("\(episode.date) · \(remaining)")
-                        }.font(.caption).foregroundStyle(Color.mutedInk)
+                        }.font(.reading(.caption)).foregroundStyle(Color.mutedInk)
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())

@@ -3,11 +3,14 @@ import SwiftUI
 @main
 struct RelatedPodcastsDesignApp: App {
     @State private var demo = Demo()
+    private let preferences = ProcessInfo.processInfo.environment["BP_TEST_LIBRARY"]
+        .flatMap(UserDefaults.init(suiteName:)) ?? .standard
     var body: some Scene {
         WindowGroup {
             Shell()
-                .tint(.lagoon)
+                .modifier(PostcardStyle())
                 .environment(demo)
+                .defaultAppStorage(preferences)
         }
     }
 }
@@ -34,6 +37,7 @@ private struct Shell: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(3)
         }
         .modifier(PlayerAccessory())
+        .environment(\.showsArchie, !settings && !demo.showPlayer && !demo.showMix)
         .sheet(isPresented: $demo.showPlayer) { PlayerScreen() }
         .sheet(isPresented: $demo.showMix) { MixBuilder() }
         .sheet(isPresented: $settings) { SettingsScreen() }
@@ -56,6 +60,7 @@ private struct Shell: View {
         .onAppear {
             // Stable entry points for design review and screenshots.
             switch UserDefaults.standard.string(forKey: "preview") {
+            case "settings": settings = true
             case "library": tab = 1
             case "offline": tab = 2
             case "search": tab = 3
@@ -109,9 +114,9 @@ private struct MiniPlayer: View {
                 HStack(spacing: 11) {
                     Cover(episode: demo.current, size: 37)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(demo.current.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(demo.current.title).font(.beach(.subheadline)).lineLimit(1)
                         if !typeSize.isAccessibilitySize {
-                            Text(demo.current.show).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(demo.current.show).font(.reading(.caption)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -141,21 +146,35 @@ private struct MiniPlayer: View {
 struct SettingsScreen: View {
     @Environment(Demo.self) private var demo
     @Environment(\.dismiss) private var dismiss
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
     var body: some View {
         @Bindable var demo = demo
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Offline mode", systemImage: "airplane", isOn: $demo.offline)
-                    Toggle("On-device answers", systemImage: "sparkles", isOn: $demo.intelligence)
-                } footer: {
-                    Text("Turn off answers to try search without Apple Intelligence. Offline mode limits playback to downloaded episodes.")
-                }
-                Section("About this preview") {
-                    Text("Better Podcasts").font(.beach(.title2))
-                    Text("A design study with 12 shows from Ask HN. Listings, playback, downloads, transcripts and local answers use sample data. Changes reset on relaunch.")
+                    AppearancePicker()
                     NavigationLink("Colors and typography") { ThemeGuide() }
                 }
+                Section {
+                    Toggle("Offline mode", systemImage: "airplane", isOn: $demo.offline).tint(nil)
+                    Toggle("On-device answers", systemImage: "sparkles", isOn: $demo.intelligence).tint(nil)
+                } footer: {
+                    Text("Turn off answers to try search without Apple Intelligence. Offline mode limits playback to downloaded episodes.")
+                        .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
+                }
+                Section("About") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Related Podcasts • Design").font(.beach(.title2))
+                        Text("Version \(version)").foregroundStyle(Color.mutedInk)
+                    }
+                    Text("Postcard previews 12 shows from Ask HN. Listings, playback, downloads, transcripts and answers use sample data. Relaunching resets this sample library and keeps your appearance.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Powered by Relate").font(.beach(.headline))
+                        Text("Relate connects shows, episodes and recommendations on this device.")
+                    }
+                }
+                .font(.reading()).foregroundStyle(Color.ink)
             }.scrollContentBackground(.hidden).background(Color.sand)
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -164,28 +183,44 @@ struct SettingsScreen: View {
 }
 
 struct ThemeGuide: View {
-    private let colors: [(String, Color)] = [
-        ("Deep sea",.ink),("Lagoon",.lagoon),("Sea glass",.seaGlass),("Coral",.coral),
-        ("Sunset",.sun),("Sand",.sand),("Foam",.foam),("Driftwood",.mutedInk)
-    ]
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                CoastArt().frame(height: 148).clipShape(RoundedRectangle(cornerRadius: 20))
-                Text("Postcard").font(.beach(.largeTitle))
-                Text("New York · Titles and section headings").font(.headline)
-                Text("San Francisco · Descriptions, controls and captions use the system text styles.").font(.body)
-                Text("01:25  /  02:58").font(.caption.monospacedDigit())
-                LazyVGrid(columns: [.init(.adaptive(minimum: 120))], spacing: 14) {
-                    ForEach(colors, id: \.0) { name, color in
-                        VStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 14).fill(color).frame(height: 66)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.ink.opacity(0.15)))
-                            Text(name).font(.subheadline.bold())
-                        }
-                    }
+                Text("Postcard").font(.beach(.largeTitle)).accessibilityAddTraits(.isHeader)
+                Text("Public Sans Bold").font(.beach(.title2))
+                Text("Public Sans Regular scales with your text size. Café 東京 مرحبا 🎧")
+                    .font(.reading())
+                Text("Fira Code Regular").font(.code(.subheadline))
+                ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
+                    sample(scheme == .light ? "Light" : "Dark")
+                        .environment(\.colorScheme, scheme)
                 }
-            }.foregroundStyle(Color.ink).frame(maxWidth: 670).padding(20)
-        }.frame(maxWidth: .infinity).background(Color.sand).navigationTitle("Design theme")
+            }
+            .foregroundStyle(Color.ink).frame(maxWidth: 670, alignment: .leading).padding(20)
+        }
+        .frame(maxWidth: .infinity).background(Color.sand)
+        .navigationTitle("Colors and typography").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sample(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(name).font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+            Horizon()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("HN 50877348").font(.code()).foregroundStyle(Color.lagoon)
+                Text("12:40").font(.code(.subheadline)).foregroundStyle(Color.mutedInk)
+                    .accessibilityLabel("12 minutes and 40 seconds")
+                Label("Downloaded", systemImage: "checkmark.circle.fill")
+                    .font(.reading()).foregroundStyle(Color.verified)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.foam, in: RoundedRectangle(cornerRadius: 16))
+            PrimaryLabel("Play", icon: "play.fill")
+                .accessibilityLabel("Primary action example, Play")
+        }
+        .foregroundStyle(Color.ink)
+        .padding(16)
+        .background(Color.sand, in: RoundedRectangle(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).stroke(Color.mutedInk).allowsHitTesting(false) }
     }
 }
