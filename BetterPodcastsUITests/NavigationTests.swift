@@ -440,21 +440,21 @@ final class PostcardShellTests: XCTestCase {
         toggle.tap()
     }
 
+    private func rotate(_ app: XCUIApplication, checking control: XCUIElement) {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+                XCUIDevice.shared.orientation = orientation
+                XCTAssertTrue(control.waitForExistence(timeout: 5))
+                XCTAssertEqual(app.frame.width > app.frame.height, orientation == .landscapeLeft)
+            }
+        }
+    }
+
     func testSearchAndMixAcrossWidth() {
         let app = start()
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         if pad { XCUIDevice.shared.orientation = .landscapeLeft }
         defer { XCUIDevice.shared.orientation = .portrait }
-        func rotate(checking control: XCUIElement) {
-            if pad {
-                for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
-                    XCUIDevice.shared.orientation = orientation
-                    XCTAssertTrue(control.waitForExistence(timeout: 5))
-                    XCTAssertEqual(app.frame.width > app.frame.height, orientation == .landscapeLeft)
-                }
-            }
-        }
-
         app.buttons["show.1050462261"].tap()
         let download = app.scrollViews["show.scroll"].buttons["Download episode"]
         tapShowControl(download, in: app)
@@ -464,7 +464,7 @@ final class PostcardShellTests: XCTestCase {
         mini.tap()
         let playback = app.buttons["Player play or pause"]
         XCTAssertTrue(playback.wait(for: \.label, toEqual: "Pause", timeout: 5))
-        rotate(checking: playback)
+        rotate(app, checking: playback)
         XCTAssertEqual(playback.label, "Pause")
         playback.tap()
         app.buttons["Close player"].tap()
@@ -482,14 +482,14 @@ final class PostcardShellTests: XCTestCase {
         let seed = app.textFields["Title or creator"]
         seed.tap()
         seed.typeText("acqu\n")
-        rotate(checking: seed)
+        rotate(app, checking: seed)
         XCTAssertEqual(seed.value as? String, "acqu")
         app.navigationBars["Seed show"].buttons["Cancel"].tap()
         app.navigationBars["Episode filters"].buttons["Done"].tap()
         tap(app.buttons[ferry], in: app)
         let episode = app.navigationBars["Episode"]
         XCTAssertTrue(episode.waitForExistence(timeout: 5))
-        rotate(checking: episode)
+        rotate(app, checking: episode)
         capture("Filtered Search and selection with one paused player")
         selectTab("Library", in: app, expecting: app.buttons["Build a mix"])
         app.buttons["Build a mix"].tap()
@@ -497,7 +497,7 @@ final class PostcardShellTests: XCTestCase {
         tap(app.buttons["Replace Up Next"], in: app)
         let review = app.alerts["Replace Up Next?"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))
-        rotate(checking: review)
+        rotate(app, checking: review)
         review.buttons["Cancel"].tap()
         checkMixDuration(app, minutes: 90)
         app.navigationBars["Build a mix"].buttons["Cancel"].tap()
@@ -512,7 +512,94 @@ final class PostcardShellTests: XCTestCase {
         XCTAssertEqual(app.buttons["Mini player play or pause"].label, "Play")
     }
 
+    func testPlaylistDraftsAcrossWidth() {
+        let app = start()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        selectTab("Library", in: app, expecting: app.buttons["New Playlist"])
+        app.buttons["New Playlist"].tap()
+        let name = app.alerts.firstMatch.textFields.firstMatch
+        name.typeText("Road")
+        app.alerts.firstMatch.buttons["Create"].tap()
+        let road = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Road'")).firstMatch
+        tap(road, in: app)
+        app.buttons["Playlist options"].tap()
+        app.buttons["Rename"].tap()
+        name.typeText(" trip")
+        let draft = name.value as? String
+        XCTAssertTrue(draft?.contains("trip") == true)
+        rotate(app, checking: name)
+        XCTAssertEqual(name.value as? String, draft)
+        app.alerts.firstMatch.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Road"].exists)
+        app.buttons["Add episodes"].tap()
+        let field = app.textFields["Episode or show"]
+        field.tap()
+        field.typeText("ferry\n")
+        let row = app.buttons["Morning ferry"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        rotate(app, checking: field)
+        XCTAssertEqual(field.value as? String, "ferry")
+        XCTAssertTrue((row.value as? String)?.contains("Selected") == true)
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.buttons["Play Morning ferry"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Play Morning ferry").count, 1)
+    }
+
+    func testTripReviewAcrossWidth() {
+        let app = start()
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["show.1050462261"].tap()
+        tapShowControl(app.scrollViews["show.scroll"].buttons["Episode options"].firstMatch, in: app)
+        app.buttons["Play Last"].tap()
+        openOffline(app)
+        app.buttons["Prepare Up Next"].tap()
+        app.buttons["Shows"].tap()
+        let field = app.textFields["Title or creator"]
+        field.tap()
+        field.typeText("acqu\n")
+        let acquired = app.buttons["Acquired"]
+        acquired.tap()
+        rotate(app, checking: field)
+        XCTAssertEqual(field.value as? String, "acqu")
+        XCTAssertTrue(acquired.isSelected)
+        app.navigationBars["Shows"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Prepare Up Next"].exists)
+        let offline = app.scrollViews["offline.scroll"]
+        let prepare = offline.buttons["Make available offline"]
+        if !prepare.isHittable { offline.swipeUp() }
+        prepare.tap()
+        let confirm = app.buttons["Prepare now"]
+        rotate(app, checking: confirm)
+        confirm.tap()
+        waitForOfflineProgress(app, ready: 1, total: 1)
+        let shuffle = offline.buttons["Shuffle"]
+        if !shuffle.isHittable { offline.swipeUp() }
+        shuffle.tap()
+        let replacement = app.alerts["Replace Up Next?"]
+        rotate(app, checking: replacement)
+        replacement.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["Open player"].exists)
+        let remove = offline.buttons["Remove pin"]
+        if !remove.isHittable { offline.swipeUp() }
+        remove.tap()
+        let removing = app.alerts["Remove the Up Next pin?"]
+        rotate(app, checking: removing)
+        removing.buttons["Cancel"].tap()
+        waitForOfflineProgress(app, ready: 1, total: 1)
+    }
+
+    func testPagedDiscoverPositionAcrossWidth() throws {
+        try checkPagedPosition(search: false)
+    }
+
     func testPagedSearchPositionAcrossWidth() throws {
+        try checkPagedPosition(search: true)
+    }
+
+    private func checkPagedPosition(search: Bool) throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -525,12 +612,15 @@ final class PostcardShellTests: XCTestCase {
         if pad { XCUIDevice.shared.orientation = .landscapeLeft }
         defer { XCUIDevice.shared.orientation = .portrait }
         waitForSnapshot(app)
-        let field = app.textFields["Shows, episodes, comments"]
-        selectTab("Search", in: app, expecting: field)
-        field.tap()
-        field.typeText("Local episode\n")
-        let results = app.scrollViews["search.scroll"]
-        let more = results.buttons["More results"]
+        let destination = search ? "Search" : "Discover"
+        let field = search ? app.textFields["Shows, episodes, comments"] : app.buttons["See all shows"]
+        if search {
+            selectTab(destination, in: app, expecting: field)
+            field.tap()
+            field.typeText("Local episode\n")
+        }
+        let results = app.scrollViews[search ? "search.scroll" : "discover.scroll"]
+        let more = results.buttons[search ? "More results" : "More episodes"]
         for _ in 0..<10 where !more.exists || !more.isHittable { results.swipeUp(velocity: .fast) }
         XCTAssertTrue(more.isHittable)
         more.tap()
@@ -549,11 +639,11 @@ final class PostcardShellTests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
         }
         selectTab("Library", in: app, expecting: app.buttons["Build a mix"])
-        selectTab("Search", in: app, expecting: detail)
+        selectTab(destination, in: app, expecting: detail)
         detail.buttons["BackButton"].tap()
         XCTAssertTrue(results.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(field.isHittable)
-        capture("Dark · Return to the second page of Search")
+        capture("Dark · Return to the second page of \(destination)")
     }
 
     func testTabHistoryAndPlayer() {

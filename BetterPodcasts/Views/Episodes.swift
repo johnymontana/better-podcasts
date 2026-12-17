@@ -390,8 +390,8 @@ struct DownloadButton: View {
 
 struct EpisodeMenu: View {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryPresentation.self) private var presentation
     let episode: Episode
-    @State private var creating = false
 
     var body: some View {
         let record = app.library.records[episode.id]
@@ -401,7 +401,9 @@ struct EpisodeMenu: View {
                 else { Label("Save Episode", systemImage: "bookmark") }
             }
             Menu {
-                Button { creating = true } label: { Label("New Playlist", systemImage: "plus") }
+                Button { presentation.name = .create(episode) } label: {
+                    Label("New Playlist", systemImage: "plus")
+                }
                 ForEach(app.library.playlists) { list in
                     let added = list.episodeIDs.contains(episode.id)
                     Button { app.add(episode, to: list) } label: {
@@ -435,7 +437,6 @@ struct EpisodeMenu: View {
         }
         .buttonStyle(.plain).accessibilityLabel("More actions for \(episode.title)")
         .accessibilityIdentifier("Episode options")
-        .playlistNameAlert(isPresented: $creating) { app.createPlaylist($0, episode: episode) }
     }
 }
 

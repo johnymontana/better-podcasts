@@ -67,11 +67,9 @@ final class ListeningNavigation {
     var settings = false
     var mix: MixDraft?
     var filters: SearchSession?
-    var creatingPlaylist = false
     let search = SearchSession()
     let catalog = CatalogSession()
-    var topicID: String?
-    var localOnly = false
+    let discover = DiscoverSession()
     var shelves: [Destination: String] = [:]
 
     struct MixDraft: Identifiable {
@@ -131,8 +129,7 @@ struct RootView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var foreground: Bool {
-        !app.showingPlayer && !navigation.settings && navigation.mix == nil &&
-            navigation.filters == nil && !navigation.creatingPlaylist &&
+        !app.showingPlayer && !navigation.settings && navigation.mix == nil && navigation.filters == nil &&
             app.error == nil && app.missingDownload == nil && app.playbackError == nil && !app.saveFailed
     }
 
@@ -173,15 +170,17 @@ struct RootView: View {
                     .modifier(PlayerAccessory(player: miniPlayer))
                 }
             }
+            .modifier(LibraryPresenter())
             .environment(\.showsArchie, foreground)
-            .sheet(isPresented: $app.showingPlayer) { PlayerView().errorAlert(app) }
+            .sheet(isPresented: $app.showingPlayer) { PlayerView().modifier(LibraryPresenter()).errorAlert(app) }
             .sheet(isPresented: $navigation.settings) { SettingsView() }
-            .sheet(item: $navigation.mix) { MixView(minutes: $0.minutes, query: $0.query) }
+            .sheet(item: $navigation.mix) {
+                MixView(minutes: $0.minutes, query: $0.query).modifier(LibraryPresenter())
+            }
             .sheet(item: $navigation.filters) { session in
                 @Bindable var session = session
                 EpisodeFilters(query: $session.query)
             }
-            .playlistNameAlert(isPresented: $navigation.creatingPlaylist) { app.createPlaylist($0) }
             .errorAlert(app)
             .environment(navigation)
         }
@@ -246,7 +245,7 @@ struct RootView: View {
         }
         .padding(.top, tab == .home ? 0 : 4)
         .background(Color.sand.ignoresSafeArea())
-        .environment(\.showsArchie, foreground && navigation[path: tab].isEmpty)
+        .transformEnvironment(\.showsArchie) { $0 = $0 && navigation[path: tab].isEmpty }
     }
 }
 

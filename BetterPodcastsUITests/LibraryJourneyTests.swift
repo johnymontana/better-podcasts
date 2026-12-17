@@ -75,7 +75,7 @@ final class LibraryJourneyTests: XCTestCase {
         app.launch()
         app.buttons["show.1050462261"].tap()
         app.buttons["Follow"].tap()
-        app.buttons["Download episode"].tap()
+        tapShowControl(app.scrollViews["show.scroll"].buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         let options = app.buttons["Episode options"].firstMatch
         options.tap()
