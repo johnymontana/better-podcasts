@@ -62,8 +62,6 @@ struct MiniPlayer: View {
 }
 
 struct PlayerView: View {
-    private enum Route: Hashable { case queue }
-
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,7 +114,6 @@ struct PlayerView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) { EpisodeMenu(episode: episode) }
                 }
-                .navigationDestination(for: Route.self) { _ in PlaylistView(id: app.library.queue.id) }
                 .catalogDestinations(app)
             }
         }
@@ -217,7 +214,7 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
             }
-            NavigationLink(value: Route.queue) {
+            NavigationLink(value: LibraryRoute.playlist(app.library.queue.id)) {
                 Label("Up Next", systemImage: "list.bullet")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())

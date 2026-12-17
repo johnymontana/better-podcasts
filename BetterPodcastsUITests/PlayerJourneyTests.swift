@@ -54,6 +54,8 @@ final class PlayerJourneyTests: XCTestCase {
         app.alerts.firstMatch.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["2 queued"].waitForExistence(timeout: 5))
         app.navigationBars["Up Next"].buttons["BackButton"].tap()
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Player play or pause"].label, "Play")
         XCTAssertEqual(elapsed.label, time)
         app.buttons["Close player"].tap()
         selectTab("Discover", in: app)
