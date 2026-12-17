@@ -317,17 +317,20 @@ final class DownloadManifestTests: XCTestCase {
         let downloads = app.downloads
         let initial = try XCTUnwrap(downloads.countCheck)
         await initial.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)))
         XCTAssertEqual(downloads.verifiedCount, 2)
         app.tripChoice = .playlist("list")
         app.setOffline(false)
         app.setOffline(true)
         try await waitUntilOffline(app)
         XCTAssertEqual(downloads.countCheck, initial)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)))
         XCTAssertEqual(downloads.verifiedCount, 2)
 
         try FileManager.default.removeItem(at: files.final(played, ext: "m4a"))
         downloads.refreshVerifiedCount()
         await downloads.countCheck?.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)).subtracting([played.id]))
         XCTAssertEqual(downloads.verifiedCount, 1)
         await downloads.waitForIdle()
         XCTAssertEqual(downloads.manifest[played.id]?.state, .missing)
@@ -345,6 +348,7 @@ final class DownloadManifestTests: XCTestCase {
         await downloads.waitForIdle()
         let check = try XCTUnwrap(downloads.countCheck)
         await check.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
         XCTAssertEqual(downloads.verifiedCount, 1)
         downloads.start(episode, pin: .playlist("queue"))
         await downloads.waitForIdle()
@@ -357,11 +361,18 @@ final class DownloadManifestTests: XCTestCase {
         await downloads.waitForIdle()
         XCTAssertEqual(downloads.progress(for: pending), 0.4)
         XCTAssertEqual(downloads.countCheck, check)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
         XCTAssertEqual(downloads.verifiedCount, 1)
         downloads.remove(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(downloads.manifest[episode.id]?.pins, [.playlist("queue")])
+        XCTAssertEqual(downloads.countCheck, check)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
         downloads.remove(episode, pin: .playlist("queue"))
         await downloads.waitForIdle()
         await downloads.countCheck?.value
+        XCTAssertTrue(downloads.verifiedEpisodeIDs.isEmpty)
         XCTAssertEqual(downloads.verifiedCount, 0)
     }
 
@@ -392,10 +403,12 @@ final class DownloadManifestTests: XCTestCase {
             return XCTFail("A new recording under the same ID needs its own check")
         }
         await replacement.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
         XCTAssertEqual(downloads.verifiedCount, 1)
         held?.resume()
         held = nil
         await old.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
         XCTAssertEqual(downloads.verifiedCount, 1)
         XCTAssertEqual(services.fixtures?.dispatched, [.backgroundTransfer: 1])
     }

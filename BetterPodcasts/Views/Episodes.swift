@@ -248,6 +248,7 @@ struct EpisodeRow: View {
     var body: some View {
         let show = app.shows[episode.showID]
         let record = app.library.records[episode.id]
+        let local = app.downloads.verifiedEpisodeIDs.contains(episode.id)
         let layout = typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 4))
@@ -276,7 +277,7 @@ struct EpisodeRow: View {
                             if record?.saved == true {
                                 Image(systemName: "bookmark.fill").accessibilityLabel("Saved")
                             }
-                            if app.downloads.localURL(for: episode) != nil {
+                            if local {
                                 Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundStyle(Color.verified)
                             } else if mention != nil {
                                 Label("Listing only", systemImage: "doc.text").foregroundStyle(Color.mutedInk)
@@ -288,7 +289,6 @@ struct EpisodeRow: View {
             }
             .accessibilityIdentifier("episode." + episode.id)
             if onHome {
-                let local = app.downloads.localURL(for: episode) != nil
                 if local || app.policy.allowsNetwork || app.player.episode?.id == episode.id && app.player.isPlaying {
                     PlayButton(episode: episode, prominent: true, localOnly: local)
                         .fixedSize(horizontal: typeSize < .xxLarge, vertical: true)
@@ -354,7 +354,7 @@ struct DownloadButton: View {
         let pins = app.downloads.manifest[episode.id]?.pins ?? []
         let pending = app.downloads.progress(for: episode)
         Group {
-            if app.downloads.localURL(for: episode) != nil {
+            if app.downloads.verifiedEpisodeIDs.contains(episode.id) {
                 Button { confirm = true } label: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.verified)
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
