@@ -127,8 +127,15 @@ extension DownloadManifestTests {
         await downloads.waitForIdle()
         XCTAssertNil(downloads.manifest[episode.id])
         XCTAssertTrue(FileManager.default.fileExists(atPath: stage.path))
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertNil(downloads.manifest[episode.id])
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
         try FileManager.default.removeItem(at: final)
-        try await downloads.reconcile(tasks: [])
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
         let manifest = try await store.downloadManifest()
         XCTAssertEqual(manifest[episode.id]?.pins, [.manual])
         XCTAssertEqual(downloads.localURL(for: episode), final)
@@ -540,9 +547,48 @@ extension DownloadManifestTests {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
         try await downloads.restore(store: store, library: library)
         XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)
+        XCTAssertEqual(downloads.manifest[episode.id]?.state, .failed)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
-        try await downloads.reconcile(tasks: [])
+        downloads.start(episode)
+        await downloads.waitForIdle()
         XCTAssertEqual(downloads.localURL(for: episode), files.final(episode, ext: "m4a"))
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
+    func testLastPinCleanupResumesAfterLockOrInterruptedRemoval() async throws {
+        for (locked, replaced) in [(true, false), (false, false), (false, true)] {
+            let services = try sandbox()
+            let files = AudioFiles(directory: services.downloadsDirectory)
+            let file = files.final(episode, ext: "m4a")
+            _ = try await files.stageFixture(clip, episode: episode, taskID: 8)
+            do {
+                let (store, downloads) = try await openDownloads(services, catalog: catalog)
+                let audio = try XCTUnwrap(downloads.manifest[episode.id]?.audio)
+                if locked {
+                    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+                    downloads.cancel(episode)
+                    await downloads.waitForIdle()
+                    XCTAssertNil(downloads.localURL(for: episode))
+                    let persisted = try await store.downloadManifest()
+                    XCTAssertEqual(persisted[episode.id]?.pins, [])
+                    XCTAssertEqual(persisted[episode.id]?.audio, audio)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                } else {
+                    try await store.saveDownload(.init(state: .missing, pins: [], audio: audio), for: episode)
+                    if replaced {
+                        try Data(contentsOf: clip).write(to: file, options: .atomic)
+                        XCTAssertNotEqual(try VerifiedAudio.Stamp(file), audio.stamp)
+                    }
+                }
+            }
+            for _ in 0..<2 {
+                let (_, reopened) = try await openDownloads(services, catalog: catalog)
+                XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), replaced)
+                XCTAssertNil(reopened.localURL(for: episode))
+                XCTAssertNil(reopened.manifest[episode.id]?.audio)
+                XCTAssertEqual(reopened.manifest[episode.id]?.pins, [])
+            }
+        }
     }
 
     func testConflictingStageCannotPreventLastPinCancellation() async throws {
@@ -585,6 +631,7 @@ extension DownloadManifestTests {
                 try await downloads.restore(store: store, library: library)
                 if locked {
                     downloads.received(episode, taskID: 8, result: .failure(URLError(.cancelled)))
+                    downloads.received(episode, taskID: 8, result: .failure(URLError(.networkConnectionLost)))
                     await downloads.waitForIdle()
                     XCTAssertNil(downloads.localURL(for: episode))
                     XCTAssertEqual(downloads.manifest[episode.id]?.taskID, 8)

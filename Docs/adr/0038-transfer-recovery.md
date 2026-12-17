@@ -47,6 +47,12 @@ metadata and listener edits under
 [ADR-0006](./0006-media-manifest.md) before adopting legacy audio and the
 pin rules of [ADR-0014](./0014-trip-pins.md) when a manifest exists.
 
+Removing the last pin revokes playback and task ownership immediately.
+Keep the previous audio stamp in the unpinned, missing manifest until
+cleanup confirms that the matching file is gone. Retry cleanup after an
+interruption or device unlock. A replacement with a different stamp must
+survive cleanup.
+
 ## Alternatives considered
 
 An in-memory queue cannot survive termination. A separate metadata file

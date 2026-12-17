@@ -250,8 +250,11 @@ actor AudioFiles {
     }
     #endif
 
-    func remove(_ url: URL) throws {
-        do { _ = try VerifiedAudio.Stamp(url) }
+    func remove(_ url: URL, matching expected: VerifiedAudio.Stamp? = nil) throws {
+        do {
+            let current = try VerifiedAudio.Stamp(url)
+            if let expected, current != expected { return }
+        }
         catch POSIXError.ENOENT { return }
         try FileManager.default.removeItem(at: url)
     }
