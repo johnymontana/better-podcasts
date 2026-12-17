@@ -206,6 +206,48 @@ final class ManualFilterTests: XCTestCase {
     func testFilterAndRemoveWhileDisconnected() { exercise(strict: false) }
     func testFilterAndRemoveWhileConnectedWithOfflineMode() { exercise(strict: true) }
 
+    func testDiscoverRemovesLastDownloadWithLocalFilterActive() {
+        let app = openDiscover()
+        let discover = app.scrollViews["discover.scroll"]
+        tap(discover.buttons["Download episode"], in: discover)
+        XCTAssertTrue(discover.buttons["Remove download"].waitForExistence(timeout: 6))
+        openOffline(app)
+        toggleOfflineMode(app, on: true)
+
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launch()
+        showDiscover(app)
+        selectEpisodeTopic("Business", in: app)
+        let local = discover.buttons["On this device"]
+        let episode = discover.buttons[ferry]
+        tap(local, in: discover)
+        XCTAssertTrue(local.isSelected)
+        XCTAssertTrue(episode.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(episode.label.contains("Downloaded"))
+        capture("Verified download in Discover")
+
+        tap(discover.buttons["Remove download"], in: discover)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(discover.staticTexts["No matching downloads"].waitForExistence(timeout: 8))
+        XCTAssertFalse(episode.exists)
+        XCTAssertTrue(local.isSelected)
+        XCTAssertTrue(discover.buttons["Filter episodes, Business"].exists)
+        capture("Last download removed in Discover")
+
+        tap(discover.buttons["All results"], in: discover)
+        XCTAssertTrue(episode.waitForExistence(timeout: 8))
+        XCTAssertFalse(episode.label.contains("Downloaded"))
+        XCTAssertTrue(discover.buttons["Download episode"].exists)
+        capture("Cached listing in Discover")
+        openOffline(app)
+        checkOfflineMode(app, on: true)
+        selectTab("Search", in: app)
+        tap(app.buttons["Filters"], in: app)
+        XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
+    }
+
     private func exercise(strict: Bool) {
         let app = openDiscover(feed: "normal", discussion: "pair")
         let history = app.buttons["show.173001861"]

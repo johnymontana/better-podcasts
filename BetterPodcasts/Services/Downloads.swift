@@ -187,8 +187,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         refreshVerifiedCount()
     }
 
-    // Connect once after launch reconciliation. Only changes to the ready
-    // recordings or a return to the foreground need a new check.
+    // Recheck after launch reconciliation, changes to ready recordings,
+    // foregrounding or entering Discover’s local filter.
     func refreshVerifiedCount() {
         guard onChange != nil else { return }
         countCheck?.cancel()

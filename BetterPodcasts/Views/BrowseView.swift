@@ -30,7 +30,7 @@ struct BrowseView: View {
     var body: some View {
         @Bindable var session = navigation.discover
         let query = DiscoverSession.Query(topicID: session.topicID,
-                                          verified: session.localOnly ? Set(app.verifiedEpisodes.map(\.id)) : nil,
+                                          verified: session.localOnly ? app.downloads.verifiedEpisodeIDs : nil,
                                           version: app.listingVersion)
         GeometryReader { proxy in
             let inset = max(20, (proxy.size.width - 760) / 2)
@@ -95,6 +95,9 @@ struct BrowseView: View {
         }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
+        .onChange(of: session.localOnly, initial: true) { _, localOnly in
+            if localOnly { app.downloads.refreshVerifiedCount() }
+        }
     }
 }
 
