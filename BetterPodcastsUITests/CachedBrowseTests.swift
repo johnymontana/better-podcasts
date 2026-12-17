@@ -54,6 +54,29 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertTrue(app.buttons["Following"].exists)
     }
 
+    func testColdTapOpensAcquiredFromTheLastSnapshotWhilePreparationWaits() {
+        let app = application(feed: "offline")
+        app.launchEnvironment["BP_TEST_MODE"] = "baseline"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        app.terminate()
+
+        // Only Follow releases the new preparation. The previous publication must already work.
+        app.launchEnvironment["BP_TEST_HOLD_UNTIL_FOLLOW"] = "1"
+        app.launch()
+        let tile = app.buttons["show.1050462261"]
+        XCTAssertTrue(tile.isHittable || tile.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        tile.tap()
+        XCTAssertTrue(app.staticTexts["Acquired"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Snapshot · 2026-12-14"].waitForExistence(timeout: 5))
+        app.buttons["Follow"].tap()
+        XCTAssertTrue(app.buttons["Following"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Acquired"].exists)
+        let play = app.buttons["Play Local episode 1"]
+        revealFirstEpisode(play, in: app)
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
     private func captureShow(_ title: String) {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "\(title) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)"
