@@ -45,11 +45,12 @@ struct MiniPlayer: View {
             .accessibilityIdentifier("Open player")
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
-                    .font(.title3).frame(width: 44, height: 44)
+                    .font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(player.controlLabel)
                 .accessibilityIdentifier("Mini player play or pause")
             Button { player.skip(30) } label: {
                 Image(systemName: "goforward.30").font(.title2).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }.accessibilityLabel("Forward 30 seconds").disabled(player.seekSession == nil)
         }
         .buttonStyle(.plain).foregroundStyle(Color.ink)
@@ -161,7 +162,7 @@ struct PlayerView: View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             Button { player.skip(-15) } label: {
-                Image(systemName: "gobackward.15").frame(width: 48, height: 54)
+                Image(systemName: "gobackward.15").frame(width: 48, height: 54).contentShape(Rectangle())
             }.accessibilityLabel("Back 15 seconds").disabled(player.seekSession == nil)
             Spacer(minLength: 5)
             Button { player.toggle() } label: {
@@ -173,7 +174,7 @@ struct PlayerView: View {
             .accessibilityIdentifier("Player play or pause")
             Spacer(minLength: 5)
             Button { player.skip(30) } label: {
-                Image(systemName: "goforward.30").frame(width: 48, height: 54)
+                Image(systemName: "goforward.30").frame(width: 48, height: 54).contentShape(Rectangle())
             }.accessibilityLabel("Forward 30 seconds").disabled(player.seekSession == nil)
             Spacer(minLength: 0)
         }.buttonStyle(.plain).font(.system(size: 27, weight: .medium)).foregroundStyle(Color.ink)
@@ -226,7 +227,7 @@ struct PlayerView: View {
         HStack(spacing: 20) {
             DownloadButton(episode: episode)
             Button { app.playNext() } label: {
-                Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+                Image(systemName: "forward.end.fill").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .disabled(app.library.queue.episodeIDs.isEmpty || player.startingID != nil)
             .accessibilityLabel("Next episode")

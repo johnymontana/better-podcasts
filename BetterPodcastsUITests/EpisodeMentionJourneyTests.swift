@@ -277,28 +277,31 @@ final class EpisodeMentionJourneyTests: XCTestCase {
     func testLabelsAtAccessibilityLarge() {
         let app = openDiscover(largeText: true, discussion: "episodes", forbidRequests: true)
         tap(app.buttons["Episodes mentioned on HN"], in: app)
-        let lights = app.buttons[atlasLights]
+        // On wide iPad the same listings also appear in Discover beside this collection.
+        let collection = app.scrollViews.containing(.staticText, identifier: "Confirmed mentions").firstMatch
+        let lights = collection.buttons[atlasLights]
         XCTAssertTrue(lights.waitForExistence(timeout: 8))
         XCTAssertTrue(lights.label.contains("Listing only"))
         capture("Stacked episode actions")
-        let possible = app.buttons[atlasNight]
-        for _ in 0..<8 where !possible.isHittable { app.swipeUp() }
+        let possible = collection.buttons[atlasNight]
+        for _ in 0..<8 where !possible.isHittable { collection.swipeUp() }
         XCTAssertTrue(possible.isHittable)
         XCTAssertTrue(possible.label.contains("Possible match"))
         XCTAssertFalse(app.buttons["More episodes"].exists)
-        for _ in 0..<8 where !lights.isHittable { app.swipeDown() }
-        tap(lights, in: app)
+        for _ in 0..<8 where !lights.isHittable { collection.swipeDown() }
+        tap(lights, in: collection)
         let source = app.buttons["discussion.source.3"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertTrue(source.label.contains("Possible match"))
         XCTAssertTrue(source.label.contains("Item 3"))
         XCTAssertTrue(source.label.contains("The guest appeared twice."))
-        app.swipeUp()
+        app.scrollViews["episode.scroll"].swipeUp()
         capture("Sources at Accessibility Large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
-        tap(source, in: app)
-        XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.label.contains("Possible match"))
-        XCTAssertFalse(lights.label.contains("This episode"))
+        tap(source, in: app.scrollViews["episode.scroll"])
+        let reply = app.scrollViews.containing(.button, identifier: "parent.2").firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.buttons[atlasLights].label.contains("Possible match"))
+        XCTAssertFalse(reply.buttons[atlasLights].label.contains("This episode"))
         capture("Reply at Accessibility Large")
     }
 }

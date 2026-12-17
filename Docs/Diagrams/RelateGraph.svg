@@ -1,135 +1,140 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1210" viewBox="0 0 1200 1210" role="img" aria-labelledby="title desc">
-<title id="title">The Relate graph</title>
+<title id="title">Related Podcasts · Relate graph</title>
 <desc id="desc">An HN user writes posts in a discussion. Posts can reply to a parent, mention a show or identify an episode. EPISODE_MENTION points to a listed episode or to its show for unavailable listings. Only confirmed listings add the dashed verification links. Shows publish episodes. Playlists contain episodes in order. Shows and episodes link to topics. Episodes link to credited people and passages. Player, IndexJob and EnglishVector are separate records.</desc>
 <defs>
   <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
-    <path d="M0 0 L12 6 L0 12 Z" fill="#385970"/>
+    <path d="M0 0 L12 6 L0 12 Z" fill="#002B43"/>
   </marker>
   <marker id="optional" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
-    <path d="M0 0 L12 6 L0 12 Z" fill="#b3432d"/>
+    <path d="M0 0 L12 6 L0 12 Z" fill="#145439"/>
   </marker>
 </defs>
-<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#11314a">
-<rect x="1" y="1" width="1198" height="1208" rx="26" fill="#fbfaf5" stroke="#d1dedc" stroke-width="2"/>
-<circle cx="62" cy="49" r="19" fill="#ffaf60"/>
-<path d="M34 54 Q41 49 48 54 T62 54 T76 54 T90 54" fill="none" stroke="#fbfaf5" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M34 54 Q41 49 48 54 T62 54 T76 54 T90 54" fill="none" stroke="#006962" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M34 65 Q41 60 48 65 T62 65 T76 65 T90 65" fill="none" stroke="#006962" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="110" y="62" fill="#11314a" font-size="34" font-weight="700" text-anchor="start" letter-spacing="-0.4">The Relate graph</text>
-<circle cx="609" cy="51" r="7" fill="#1c5682"/>
-<text x="624" y="57" fill="#1c5682" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0">Discussion</text>
-<circle cx="763" cy="51" r="7" fill="#006962"/>
-<text x="778" y="57" fill="#006962" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0">Library</text>
-<circle cx="884" cy="51" r="7" fill="#57439a"/>
-<text x="899" y="57" fill="#57439a" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0">Discovery</text>
-<path d="M1038 51 h31" fill="none" stroke="#b3432d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
-<text x="1082" y="57" fill="#b3432d" font-size="18" font-weight="600" text-anchor="start" letter-spacing="0">Verified¹</text>
+<g font-family="Public Sans, Helvetica Neue, Helvetica, Arial, sans-serif" fill="#002B43">
+<rect x="1" y="1" width="1198" height="1208" rx="26" fill="#FCF9F6" stroke="#F2EAD4" stroke-width="2"/>
+<path d="M0 78 V25 Q0 0 25 0 H1175 Q1200 0 1200 25 V78 Z" fill="#002B43"/>
+<g transform="translate(69 39)" aria-hidden="true">
+  <circle cx="-30" r="7" fill="#8FE3E8"/>
+  <path d="M-22 0 H-16 M-16 -4 V4 M-8 -9 V9 M0 -16 V16 M8 -10 V10 M16 -4 V4 M16 0 H22" stroke="#FCF9F6" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <circle cx="30" r="7" fill="#90CB62"/>
+</g>
+<text x="125" y="50" fill="#FCF9F6" font-size="32" font-weight="700">Related Podcasts</text>
+<text x="435" y="49" fill="#8FE3E8" font-size="24" font-weight="600">Relate graph</text>
+<g fill="#FCF9F6" font-size="17" font-weight="600">
+  <circle cx="655" cy="40" r="7" fill="#8FE3E8"/>
+  <text x="672" y="46">Discussion</text>
+  <circle cx="793" cy="40" r="7" fill="#F2EAD4"/>
+  <text x="810" y="46">Library</text>
+  <circle cx="898" cy="40" r="7" fill="#90CB62"/>
+  <text x="915" y="46">Discovery</text>
+  <path d="M1036 40 h30" stroke="#90CB62" stroke-width="3" stroke-dasharray="7 7"/>
+  <text x="1079" y="46">Verified¹</text>
+</g>
 <!-- The arrows follow the stored relationship directions. -->
-<path d="M143 255 V398" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="93" y="334" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">WROTE</text>
-<path d="M212 398 V315 Q212 295 232 295 H574 Q594 295 594 265" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="404" y="285" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">PART_OF</text>
-<path d="M253 431 V370 Q253 350 273 350 H915 Q935 350 935 370 V413" fill="none" stroke="#b3432d" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7" marker-end="url(#optional)"/>
-<text x="594" y="340" fill="#b3432d" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">REFERS_TO</text>
-<path d="M257 438 L277 393 Q282 383 294 383 H872 Q884 383 889 393 L914 442" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="594" y="376" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">EPISODE_MENTION</text>
-<path d="M1040 251 V402" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="1107" y="320" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">CONTAINS</text>
-<text x="1107" y="345" fill="#415f70" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ordinal</text>
-<path d="M95 457 H60 Q35 457 35 482 V572 Q35 597 60 597 H154 Q180 597 180 571" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="105" y="625" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">REPLY_TO</text>
-<path d="M255 435 H515" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="386" y="424" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">MENTIONS</text>
-<text x="386" y="457" fill="#415f70" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">stance</text>
-<path d="M268 495 H504" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="386" y="486" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">EPISODE_MENTION</text>
-<path d="M251 532 H521" fill="none" stroke="#b3432d" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7" marker-end="url(#optional)"/>
-<text x="386" y="555" fill="#b3432d" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">VERIFIED_FOR</text>
-<path d="M682 480 H904" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="793" y="468" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">PUBLISHED</text>
-<path d="M554 559 V578 Q554 598 534 598 H245 Q225 598 225 618 V705" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="382" y="588" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">ABOUT</text>
-<path d="M937 546 V628 Q937 648 917 648 H330 Q310 648 310 668 V725" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="660" y="638" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">ABOUT</text>
-<path d="M995 568 V678 Q995 698 975 698 H681 Q661 698 661 718 V725" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="832" y="687" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">HAS_PASSAGE</text>
-<path d="M1054 546 V706" fill="none" stroke="#385970" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
-<text x="1117" y="626" fill="#385970" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0.25">FEATURES</text>
-<text x="1117" y="651" fill="#415f70" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">role</text>
+<path d="M143 255 V398" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="93" y="334" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">WROTE</text>
+<path d="M212 398 V315 Q212 295 232 295 H574 Q594 295 594 265" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="404" y="285" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">PART_OF</text>
+<path d="M253 431 V370 Q253 350 273 350 H915 Q935 350 935 370 V413" fill="none" stroke="#145439" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7" marker-end="url(#optional)"/>
+<text x="594" y="340" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">REFERS_TO</text>
+<path d="M257 438 L277 393 Q282 383 294 383 H872 Q884 383 889 393 L914 442" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="594" y="376" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">EPISODE_MENTION</text>
+<path d="M1040 251 V402" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="1107" y="320" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">CONTAINS</text>
+<text x="1107" y="345" fill="#4F4E4D" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ordinal</text>
+<path d="M95 457 H60 Q35 457 35 482 V572 Q35 597 60 597 H154 Q180 597 180 571" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="105" y="625" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">REPLY_TO</text>
+<path d="M255 435 H515" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="386" y="424" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">MENTIONS</text>
+<text x="386" y="457" fill="#4F4E4D" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">stance</text>
+<path d="M268 495 H504" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="386" y="486" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">EPISODE_MENTION</text>
+<path d="M251 532 H521" fill="none" stroke="#145439" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7" marker-end="url(#optional)"/>
+<text x="386" y="555" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">VERIFIED_FOR</text>
+<path d="M682 480 H904" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="793" y="468" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">PUBLISHED</text>
+<path d="M554 559 V578 Q554 598 534 598 H245 Q225 598 225 618 V705" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="382" y="588" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">ABOUT</text>
+<path d="M937 546 V628 Q937 648 917 648 H330 Q310 648 310 668 V725" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="660" y="638" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">ABOUT</text>
+<path d="M995 568 V678 Q995 698 975 698 H681 Q661 698 661 718 V725" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="832" y="687" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">HAS_PASSAGE</text>
+<path d="M1054 546 V706" fill="none" stroke="#002B43" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="1117" y="626" fill="#002B43" font-size="18" font-weight="700" text-anchor="middle" font-family="Fira Code, Menlo, monospace">FEATURES</text>
+<text x="1117" y="651" fill="#4F4E4D" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">role</text>
 <g id="HNUser">
-<circle cx="180" cy="175" r="88" fill="#e0eef8" stroke="#1c5682" stroke-width="2.5"/>
-<text x="180" y="167" fill="#1c5682" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">HNUser</text>
-<path d="M164 181 h32" fill="none" stroke="#1c5682" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="180" y="209" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Contributor</text>
+<circle cx="180" cy="175" r="88" fill="#8FE3E8" stroke="#0A6190" stroke-width="2.5"/>
+<text x="180" y="167" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">HNUser</text>
+<path d="M164 181 h32" fill="none" stroke="#0A6190" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="180" y="209" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Contributor</text>
 </g>
 <g id="Discussion">
-<circle cx="594" cy="175" r="88" fill="#e0eef8" stroke="#1c5682" stroke-width="2.5"/>
-<text x="594" y="167" fill="#1c5682" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0">Discussion</text>
-<path d="M578 181 h32" fill="none" stroke="#1c5682" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="594" y="209" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Story · revision</text>
+<circle cx="594" cy="175" r="88" fill="#8FE3E8" stroke="#0A6190" stroke-width="2.5"/>
+<text x="594" y="167" fill="#002B43" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0">Discussion</text>
+<path d="M578 181 h32" fill="none" stroke="#0A6190" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="594" y="209" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Story · revision</text>
 </g>
 <g id="Playlist">
-<circle cx="995" cy="175" r="88" fill="#dcf1e9" stroke="#006962" stroke-width="2.5"/>
-<text x="995" y="167" fill="#006962" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Playlist</text>
-<path d="M979 181 h32" fill="none" stroke="#006962" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="995" y="209" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ID · name</text>
+<circle cx="995" cy="175" r="88" fill="#F2EAD4" stroke="#002B43" stroke-width="2.5"/>
+<text x="995" y="167" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Playlist</text>
+<path d="M979 181 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="995" y="209" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ID · name</text>
 </g>
 <g id="Post">
-<circle cx="180" cy="480" r="88" fill="#e0eef8" stroke="#1c5682" stroke-width="2.5"/>
-<text x="180" y="472" fill="#1c5682" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Post</text>
-<path d="M164 486 h32" fill="none" stroke="#1c5682" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="180" y="514" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Item ID</text>
+<circle cx="180" cy="480" r="88" fill="#8FE3E8" stroke="#0A6190" stroke-width="2.5"/>
+<text x="180" y="472" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Post</text>
+<path d="M164 486 h32" fill="none" stroke="#0A6190" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="180" y="514" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Item ID</text>
 </g>
 <g id="Podcast">
-<circle cx="594" cy="480" r="88" fill="#dcf1e9" stroke="#006962" stroke-width="2.5"/>
-<text x="594" y="472" fill="#006962" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Podcast</text>
-<path d="M578 486 h32" fill="none" stroke="#006962" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="594" y="514" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Followed</text>
+<circle cx="594" cy="480" r="88" fill="#F2EAD4" stroke="#002B43" stroke-width="2.5"/>
+<text x="594" y="472" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Podcast</text>
+<path d="M578 486 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="594" y="514" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Followed</text>
 </g>
 <g id="Episode">
-<circle cx="995" cy="480" r="88" fill="#dcf1e9" stroke="#006962" stroke-width="2.5"/>
-<text x="995" y="472" fill="#006962" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Episode</text>
-<path d="M979 486 h32" fill="none" stroke="#006962" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="995" y="514" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Elapsed</text>
+<circle cx="995" cy="480" r="88" fill="#F2EAD4" stroke="#002B43" stroke-width="2.5"/>
+<text x="995" y="472" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Episode</text>
+<path d="M979 486 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="995" y="514" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Elapsed</text>
 </g>
 <g id="Topic">
-<circle cx="250" cy="792" r="88" fill="#ebe8f9" stroke="#57439a" stroke-width="2.5"/>
-<text x="250" y="784" fill="#57439a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Topic</text>
-<path d="M234 798 h32" fill="none" stroke="#57439a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="250" y="826" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Category</text>
+<circle cx="250" cy="792" r="88" fill="#90CB62" stroke="#145439" stroke-width="2.5"/>
+<text x="250" y="784" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Topic</text>
+<path d="M234 798 h32" fill="none" stroke="#145439" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="250" y="826" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Category</text>
 </g>
 <g id="Passage">
-<circle cx="600" cy="792" r="88" fill="#ebe8f9" stroke="#57439a" stroke-width="2.5"/>
-<text x="600" y="784" fill="#57439a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Passage</text>
-<path d="M584 798 h32" fill="none" stroke="#57439a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="600" y="826" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Text</text>
+<circle cx="600" cy="792" r="88" fill="#90CB62" stroke="#145439" stroke-width="2.5"/>
+<text x="600" y="784" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Passage</text>
+<path d="M584 798 h32" fill="none" stroke="#145439" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="600" y="826" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Text</text>
 </g>
 <g id="Person">
-<circle cx="1025" cy="792" r="88" fill="#ebe8f9" stroke="#57439a" stroke-width="2.5"/>
-<text x="1025" y="784" fill="#57439a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Person</text>
-<path d="M1009 798 h32" fill="none" stroke="#57439a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1025" y="826" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Credit ID</text>
+<circle cx="1025" cy="792" r="88" fill="#90CB62" stroke="#145439" stroke-width="2.5"/>
+<text x="1025" y="784" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Person</text>
+<path d="M1009 798 h32" fill="none" stroke="#145439" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1025" y="826" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Credit ID</text>
 </g>
-<text x="600" y="920" fill="#b3432d" font-size="19" font-weight="500" text-anchor="middle" letter-spacing="0">¹ Confirmed listings add both dashed links. EPISODE_MENTION points to the show only for unavailable listings.</text>
-<path d="M46 960 H292 M908 960 H1154" fill="none" stroke="#bacbd1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="600" y="966" fill="#415f70" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="1.6">SEPARATE RECORDS  /  LOOKED UP BY PROPERTY</text>
+<text x="600" y="920" fill="#002B43" font-size="19" font-weight="500" text-anchor="middle" letter-spacing="0">¹ Only confirmed listings add both dashed links. EPISODE_MENTION points to the show only for unavailable listings.</text>
+<path d="M46 960 H292 M908 960 H1154" fill="none" stroke="#0A6190" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="600" y="966" fill="#4F4E4D" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="1.6">SEPARATE RECORDS  /  LOOKED UP BY PROPERTY</text>
 <g id="Player">
-<circle cx="250" cy="1087" r="92" fill="#eaf0f2" stroke="#11314a" stroke-width="2.5"/>
-<text x="250" y="1079" fill="#11314a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Player</text>
-<path d="M234 1093 h32" fill="none" stroke="#11314a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="250" y="1121" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ID · revisions</text>
+<circle cx="250" cy="1087" r="92" fill="#FCF9F6" stroke="#002B43" stroke-width="2.5"/>
+<text x="250" y="1079" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">Player</text>
+<path d="M234 1093 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="250" y="1121" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">ID · revisions</text>
 </g>
 <g id="IndexJob">
-<circle cx="600" cy="1087" r="92" fill="#eaf0f2" stroke="#11314a" stroke-width="2.5"/>
-<text x="600" y="1079" fill="#11314a" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">IndexJob</text>
-<path d="M584 1093 h32" fill="none" stroke="#11314a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="600" y="1121" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Stage · cursor</text>
+<circle cx="600" cy="1087" r="92" fill="#FCF9F6" stroke="#002B43" stroke-width="2.5"/>
+<text x="600" y="1079" fill="#002B43" font-size="25" font-weight="700" text-anchor="middle" letter-spacing="0">IndexJob</text>
+<path d="M584 1093 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="600" y="1121" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Stage · cursor</text>
 </g>
 <g id="EnglishVector">
-<circle cx="1025" cy="1087" r="92" fill="#eaf0f2" stroke="#11314a" stroke-width="2.5"/>
-<text x="1025" y="1079" fill="#11314a" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0">EnglishVector</text>
-<path d="M1009 1093 h32" fill="none" stroke="#11314a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1025" y="1121" fill="#11314a" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Passage or topic</text>
+<circle cx="1025" cy="1087" r="92" fill="#FCF9F6" stroke="#002B43" stroke-width="2.5"/>
+<text x="1025" y="1079" fill="#002B43" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="0">EnglishVector</text>
+<path d="M1009 1093 h32" fill="none" stroke="#002B43" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1025" y="1121" fill="#002B43" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Passage or topic</text>
 </g>
 </g>
 </svg>

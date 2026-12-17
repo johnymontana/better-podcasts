@@ -18,11 +18,11 @@ set -e
 python3 -B scripts/discussion/test_snapshot.py -v
 device="iPhone 17 Pro"
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination "platform=iOS Simulator,name=$device,OS=26.5" \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
-  -only-testing:BetterPodcastsTests/DiscoveryRegressionTests \
-  -only-testing:BetterPodcastsUITests/DiscoveryJourneyTests \
+  -only-testing:RelatedPodcastsTests/DiscoveryRegressionTests \
+  -only-testing:RelatedPodcastsUITests/DiscoveryJourneyTests \
   -resultBundlePath "$out/checks.xcresult" test
 python3 scripts/ci/baselines.py "$out/checks.xcresult" --discovery
 ```
@@ -39,12 +39,12 @@ Run from the repository root with the production scheme. Change `device` to
 ```sh
 device="iPhone 17 Pro"
 out=$(mktemp -d)
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination "platform=iOS Simulator,name=$device,OS=26.5" \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
-  -only-testing:BetterPodcastsUITests/EpisodeMentionJourneyTests \
-  -only-testing:BetterPodcastsUITests/ThreadNavigationTests/testReviewedEpisodeLinksAndUnavailableListing \
-  -only-testing:BetterPodcastsTests/FixtureIsolationTests \
+  -only-testing:RelatedPodcastsUITests/EpisodeMentionJourneyTests \
+  -only-testing:RelatedPodcastsUITests/ThreadNavigationTests/testReviewedEpisodeLinksAndUnavailableListing \
+  -only-testing:RelatedPodcastsTests/FixtureIsolationTests \
   -resultBundlePath "$out/mentions.xcresult" test
 ```
 
@@ -103,27 +103,33 @@ listings across a short feed and listener edits across corrections.
 
 ```sh
 device="iPhone 17 Pro"
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination "platform=iOS Simulator,name=$device,OS=26.5" \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
-  -only-testing:BetterPodcastsTests/EpisodeRepositoryTests/testJointUpgradeResumesAfterStarterAndReusesPublishedListings \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testDiscussionOnlyWithdrawalInvalidatesLocalPagesAndPendingSelections \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testReviewedSourcesNeedExactShowAndCurrentParent \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testWrongDigestsAndCrossShowReviewLeaveThePublishedPairAvailable \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testRejectMixedAndUnknownSeedVersions \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testPendingReferenceResolvesOnPublisherChangeThenDisappears \
-  -only-testing:BetterPodcastsTests/DiscussionRepositoryTests/testWithdrawnPendingReferenceCannotReappearOnPublisherChange \
-  -only-testing:BetterPodcastsTests/FeedRefreshTests/testReviewedListingsSurviveShortFeedThenLoseOnlyReviewRetention \
-  -only-testing:BetterPodcastsTests/FeedRefreshTests/testLateDownloadAndProgressRaceCorrectionAndSurviveReopen \
-  -only-testing:BetterPodcastsTests/FeedRefreshTests/testOlderResponseCannotReplaceNewerListing \
+  -only-testing:RelatedPodcastsTests/EpisodeRepositoryTests/testJointUpgradeResumesAfterStarterAndReusesPublishedListings \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testDiscussionOnlyWithdrawalInvalidatesLocalPagesAndPendingSelections \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testReviewedSourcesNeedExactShowAndCurrentParent \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testWrongDigestsAndCrossShowReviewLeaveThePublishedPairAvailable \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testRejectMixedAndUnknownSeedVersions \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testPendingReferenceResolvesOnPublisherChangeThenDisappears \
+  -only-testing:RelatedPodcastsTests/DiscussionRepositoryTests/testWithdrawnPendingReferenceCannotReappearOnPublisherChange \
+  -only-testing:RelatedPodcastsTests/FeedRefreshTests/testReviewedListingsSurviveShortFeedThenLoseOnlyReviewRetention \
+  -only-testing:RelatedPodcastsTests/FeedRefreshTests/testLateDownloadAndProgressRaceCorrectionAndSurviveReopen \
+  -only-testing:RelatedPodcastsTests/FeedRefreshTests/testOlderResponseCannotReplaceNewerListing \
   test
 ```
 
 ### Simulator comparison
 
+Use the [production matrix](Journeys.md#discovery) for the current build.
+The [collection and reply](PlayerGuide.md#episodes-mentioned-on-hn),
+[withdrawn listing](Screenshots/WithdrawnEpisode.png) and [queue](Screenshots/MentionQueue.png)
+use the isolated Atlas and Port fixture. The earlier runs below predate the
+Home and sidebar changes.
+
 December 16, 2026 · Xcode 27.3 (27C47) · iOS Simulator 26.5.
 The production retry tests for D1, D2 and L1 passed on iPhone 17 Pro
-and iPad Pro 11-inch (M5) with requests forbidden. The [unavailable screen](Screenshots/WithdrawnEpisode.png)
+and iPad Pro 11-inch (M5) with requests forbidden. The unavailable screen
 appears after withdrawing the synthetic Atlas episode on iPhone at Accessibility
 Large. Back remains available and the episode menu disappears. With the
 episode queued, **Show only** replaces **Possible match** and **Remove from
@@ -137,23 +143,22 @@ The [strict flight journey and negative control](FlightTest.md#pull-request-smok
 both passed on iPhone 17 Pro Max. All runs used the production scheme with
 local fixtures and had zero skips. No request path was added.
 
-Compare the [Postcard scheme](../DesignSpike/BetterPodcastsDesign.xcodeproj)
-in both device families with [Discover](../DesignSpike/Previews/home.png),
+Compare the [Postcard scheme](../DesignSpike/RelatedPodcastsDesign.xcodeproj)
+in both device families with [Discover](../DesignSpike/Previews/discover.png),
 [Episode](../DesignSpike/Previews/episode.png), [Thread](../DesignSpike/Previews/thread.png)
-and [Library](../DesignSpike/Previews/library.png). Run the design app on
-Discover, then use `-preview episode`, `-preview thread` and `-preview library`.
+and [Library](../DesignSpike/Previews/library.png). Start with
+`-preview discover`, then use `-preview episode`, `-preview thread` and `-preview library`.
 
-- **D1.** Both production layouts keep the coastal header and show shelf.
+- **D1.** The earlier production layouts kept the coastal header and show shelf.
   A single row leads to the collection above New episodes. The fixture uses
   initials for artwork. On iPhone, scroll to see all the possible matches.
   At standard size the iPad fits both groups on one screen.
-- **D2.** The [source card and reply](PlayerGuide.md#episodes-mentioned-on-hn)
-  keep Postcard’s serif headings and teal accents. Production uses contributor
+- **D2.** The earlier source card and reply used serif headings and teal accents. Production uses contributor
   numbers, item IDs and the text-unavailable message in place of the mock’s
   names and paraphrases. At Accessibility Large the controls stack below the
   listings. The explanation wraps on the phone. In dark appearance the iPad
   shows both source labels and their item numbers together.
-- **L1.** The [restored queue](Screenshots/MentionQueue.png) shows the three
+- **L1.** The restored queue showed the three
   synthetic Atlas listings and a single bookmark on an iPhone simulator.
   With no local audio, details show **Offline mode · Audio unavailable**.
   The mock opens with a mini player. Here it stays hidden throughout.

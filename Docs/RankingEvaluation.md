@@ -49,7 +49,7 @@ for the same show within each request's top ten.
 ## Reproduce on a simulator
 
 Run the [production command](../AGENTS.md#build-and-verify) with
-`-only-testing:BetterPodcastsTests/RankingEvaluationTests` for a short
+`-only-testing:RelatedPodcastsTests/RankingEvaluationTests` for a short
 offline 1,000-passage keyword rebuild and vector replacement check. The
 [weekly and manual workflow](../.github/workflows/baselines.yml) opts in to the
 full run on iPhone 17 and iPad Pro 11-inch (M5). Use a clean checkout so the
@@ -57,8 +57,8 @@ reported revision matches the tested code.
 
 ```sh
 out=$(mktemp -d)
-TEST_RUNNER_BP_RANKING_MATRIX=1 bash scripts/ci/test.sh BetterPodcasts "$out" baseline "iPhone 17"
-python3 -B scripts/ci/baselines.py "$out/BetterPodcasts.xcresult" --ranking > "$out/baselines.json"
+TEST_RUNNER_BP_RANKING_MATRIX=1 bash scripts/ci/test.sh RelatedPodcasts "$out" baseline "iPhone 17"
+python3 -B scripts/ci/baselines.py "$out/RelatedPodcasts.xcresult" --ranking > "$out/baselines.json"
 jq '.revision, .device, .cold_discover, .ranking' "$out/baselines.json"
 ```
 
@@ -173,7 +173,7 @@ positions, queue order and missing-file recovery after relaunch.
 1. Use a signed fixture run of the same selectors and a separate production
    install. Record exact model, OS, SHA, memory headroom, power and thermal
    state, corpus sizes, provider fingerprint or fallback, and asset status.
-   Measure three cold Discover launches to a tappable show with App Launch.
+   Measure three cold launches to a tappable show on Home with App Launch.
    Require each within **2,000 ms**. Repeat the searches at each size with
    warm-up excluded. Record visible results separately from repository times.
 2. Profile with Instruments during first preparation, interrupted replacement,
@@ -198,7 +198,7 @@ positions, queue order and missing-file recovery after relaunch.
    player and check that elapsed time and pause work in
    [Now Playing](../DesignSpike/Previews/player.png). Use the
    [Postcard guide](../DesignSpike/README.md#postcard-design-system) and
-   [project](../DesignSpike/BetterPodcastsDesign.xcodeproj) for layout.
+   [project](../DesignSpike/RelatedPodcastsDesign.xcodeproj) for layout.
    Check large text, dark appearance, VoiceOver and Reduce Motion on both
    device families. Use production data for timings.
 5. Publish sanitized results and misses even on rejection. Record named

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-The [Better Podcasts decision log](adr/) is ordinary Markdown. Each file is one
+The [Related Podcasts decision log](adr/) is ordinary Markdown. Each file is one
 decision and one `:adr` node. [The committed ontology](ontology.yaml) gives
 Relate the filename key, indexes and relationship types. Git carries the history.
 The app's [listening library](adr/0003-on-device-library.md) uses a separate
@@ -158,6 +158,6 @@ This process follows Relate's [decision policy](https://github.com/relatedb/rela
 [Markdown vault design](https://github.com/relatedb/relate/blob/v1.6.0/docs/adr/0621-adr-markdown-vault.md),
 [committed ontology](https://github.com/relatedb/relate/blob/v1.6.0/docs/adr/0649-vault-committed-ontology-file.md)
 and [read-only loading](https://github.com/relatedb/relate/blob/v1.6.0/docs/adr/0807-read-only-unbootstrapped-markdown-vault-load.md).
-Better Podcasts uses app-specific areas, local numbering and a local validation
+Related Podcasts uses app-specific areas, local numbering and a local validation
 command. Relate's remote mint branch, claim hashes and engine-specific review
 rules stay upstream. See [our rationale](adr/0001-markdown-decision-log.md).

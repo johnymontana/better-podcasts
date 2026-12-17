@@ -105,4 +105,4 @@ I can leave answers off in Home → Settings and still search for Acquired, insp
 - I can decide whether to play, save, download or replace a queue. A preview never silently performs those actions.
 - Release checks for migration, network isolation, model quality and device performance belong to the [production milestones](https://github.com/johnymontana/better-podcasts/milestones). A successful run through these mock screens is evidence about the interaction design only.
 
-See the [Postcard walkthrough evidence](Walkthrough.md) for simulated examples on both device families.
+Compare the [Postcard walkthroughs](Walkthrough.md) with the [production journeys](../Docs/Journeys.md) on both device families. The study uses simulated data throughout.

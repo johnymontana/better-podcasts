@@ -3,7 +3,7 @@
 [3B · #14](https://github.com/johnymontana/better-podcasts/issues/14) protects
 [L2 · Prepare and play offline](../DesignSpike/UserStories.md#l2-prepare-and-play-offline).
 Compare the [Postcard Offline screen](../DesignSpike/Previews/offline.png) and
-[Discover](../DesignSpike/Previews/home.png) with Offline → On this device
+[Discover](../DesignSpike/Previews/discover.png) with Home → Offline → On this device
 and Discover → show → episode in the current player. The badge and the playable
 list must agree. See [Trip preparation](#trip-preparation) for the dashboard totals.
 
@@ -12,11 +12,11 @@ list must agree. See [Trip preparation](#trip-preparation) for the dashboard tot
 Run the production scheme with the bundled audio and temporary Relate stores.
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17e' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/DownloadManifestTests \
-  -only-testing:BetterPodcastsUITests/NavigationTests/testSaveDownloadPlayAndRelaunch
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/DownloadManifestTests \
+  -only-testing:RelatedPodcastsUITests/NavigationTests/testSaveDownloadPlayAndRelaunch
 ~~~
 
 Require both selectors to execute and pass. The UI test saves, downloads and
@@ -47,14 +47,15 @@ The app cannot identify an older orphan file without any episode metadata.
 player. Compare both switches, their captions and the missing-audio alert with
 [Postcard](../DesignSpike/README.md#postcard-design-system) at
 `-preview offline`. The production screen keeps individual transfers here.
-The totals and trip controls share this policy.
+Open Offline from Home, Library or the wide iPad sidebar. Home and Discover
+both open Settings. The totals and trip controls share this policy.
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17e' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/OfflinePolicyTests \
-  -only-testing:BetterPodcastsUITests/OfflineSwitchTests
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/OfflinePolicyTests \
+  -only-testing:RelatedPodcastsUITests/OfflineSwitchTests
 ~~~
 
 Require both classes to execute with zero failures. Use the same UUID on
@@ -114,11 +115,11 @@ route Offline → Offline mode → Library → Up Next. Use the missing second
 episode in place of the prototype’s “Who Owns the Ocean?”.
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17e' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/PlaybackStartTests \
-  -only-testing:BetterPodcastsUITests/QueueRecoveryTests
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/PlaybackStartTests \
+  -only-testing:RelatedPodcastsUITests/QueueRecoveryTests
 ~~~
 
 Require both test classes to run and pass. The unit tests checkpoint and
@@ -155,11 +156,11 @@ without retaining media details or listening data.
 [ADR-0014](adr/0014-trip-pins.md) for the snapshot and release rules.
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/TripPreparationTests \
-  -only-testing:BetterPodcastsUITests/TripJourneyTests
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/TripPreparationTests \
+  -only-testing:RelatedPodcastsUITests/TripJourneyTests
 ~~~
 
 Repeat on iPad. Require both selectors to run at least one test and pass.
@@ -221,11 +222,11 @@ counts on a phone and tablet. Keep real library details out of evidence.
 [player controls](adr/0018-player-controls.md).
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/PlayerControlTests \
-  -only-testing:BetterPodcastsUITests/PlayerJourneyTests
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/PlayerControlTests \
+  -only-testing:RelatedPodcastsUITests/PlayerJourneyTests
 ~~~
 
 Repeat on iPad. Require a nonzero count for each selector and zero failures.
@@ -298,11 +299,11 @@ An unavailable cover leaves a title initial in the app and a headphones icon
 in the artwork supplied to system controls.
 
 ~~~sh
-xcodebuild -project BetterPodcasts.xcodeproj -scheme BetterPodcasts \
+xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -parallel-testing-enabled NO test \
-  -only-testing:BetterPodcastsTests/OfflineArtworkTests \
-  -only-testing:BetterPodcastsUITests/ArtworkJourneyTests
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
+  -only-testing:RelatedPodcastsTests/OfflineArtworkTests \
+  -only-testing:RelatedPodcastsUITests/ArtworkJourneyTests
 ~~~
 
 Require nonzero counts and zero failures per selector. Repeat on iPad. The
