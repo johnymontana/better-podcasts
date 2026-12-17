@@ -60,7 +60,10 @@ actor AudioFiles {
 
     private func contents() throws -> [URL] {
         try AppServices.prepareBackupExcludedDirectory(directory)
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        // A directory at a destination can block a rename, but it is never
+        // a recording to adopt. Keep the stage available for a later retry.
+        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true }
     }
 
     // ADR-0038. The attribute stays on the same file when verification
@@ -89,9 +92,8 @@ actor AudioFiles {
 
         // Scan just the identity. Large summaries are decoded only for the
         // selected recording, and never retained in the directory inventory.
-        struct Identity: Decodable {
-            struct Reference: Decodable { let id: String }
-            let episode: Reference
+        fileprivate struct Identity: Decodable {
+            let episode: EpisodeReference
             let taskID: Int
         }
 
@@ -147,9 +149,35 @@ actor AudioFiles {
             return blocked.first { $0.taskID == nil && (audio == nil || audio?.ext == $0.url.pathExtension) }?.url
         }
 
+        struct TransferPlan {
+            var obsolete: [Candidate] = []
+            var candidates: [Candidate] = []
+            var barrier: DownloadFailure?
+        }
+
+        // An established owner takes precedence over ordering by task ID.
+        // Without one, only inspect candidates above the first ambiguous file.
+        func transferPlan(for owner: DownloadManifest?) -> TransferPlan {
+            var plan = TransferPlan()
+            for candidate in transfers.sorted(by: { $0.taskID > $1.taskID }) {
+                if let owner {
+                    if owner.pins.isEmpty || owner.taskID != candidate.taskID {
+                        plan.obsolete.append(candidate)
+                        continue
+                    }
+                } else if let barrier = adoptionBarrier(before: candidate.taskID) {
+                    plan.barrier = barrier
+                    return plan
+                }
+                plan.candidates.append(candidate)
+            }
+            if owner == nil { plan.barrier = adoptionBarrier() }
+            return plan
+        }
+
         // Conflicting identities preclude automatic adoption. Only temporary
         // access failures should prevent the listener requesting a replacement.
-        func adoptionBarrier(before taskID: Int? = nil) -> DownloadFailure? {
+        private func adoptionBarrier(before taskID: Int? = nil) -> DownloadFailure? {
             var conflict = false
             for obstacle in obstacles {
                 if let taskID, let other = obstacle.taskID, other < taskID { continue }
@@ -218,13 +246,15 @@ actor AudioFiles {
         }
     }
 
-    func ownedFile(for episode: Episode, taskID: Int) throws -> URL? {
+    func removeOwnedFile(for episode: Episode, taskID: Int) throws {
         let snapshot = try files(for: episode.id)
-        if let url = snapshot.ownedFile(taskID: taskID) { return url }
-        if snapshot.blockedFile(taskID: taskID, audio: nil) != nil {
+        if let candidate = snapshot.transfers.first(where: { $0.taskID == taskID }) {
+            try discard(candidate)
+        } else if let stage = snapshot.stage(taskID) {
+            try removeStage(stage, id: episode.id, taskID: taskID)
+        } else if snapshot.blockedFile(taskID: taskID, audio: nil) != nil {
             throw CocoaError(.fileReadNoPermission)
         }
-        return nil
     }
 
     func episode(for candidate: Candidate) throws -> Episode {
@@ -238,6 +268,13 @@ actor AudioFiles {
         guard let live: Transfer.Identity = try Transfer.decodeAttribute(candidate.url),
               live.taskID == candidate.taskID, live.episode.id == candidate.id else { return }
         try remove(candidate.url)
+    }
+
+    func removeStage(_ url: URL, id: String, taskID: Int, matching stamp: VerifiedAudio.Stamp? = nil) throws {
+        guard url.deletingPathExtension().lastPathComponent == Transfer.stageName(id, taskID) else { return }
+        if let live: Transfer.Identity = try Transfer.decodeAttribute(url),
+           live.taskID != taskID || live.episode.id != id { return }
+        try remove(url, matching: stamp)
     }
 
     func finishTransfer(for episode: Episode, audio: VerifiedAudio) throws {
@@ -311,8 +348,20 @@ actor AudioFiles {
     // Validate in place before the same-volume rename. Reopening after either boundary
     // can repeat this operation with the stage or the final URL.
     func verify(_ url: URL, for episode: Episode, expected: Int64?,
-                previous: VerifiedAudio? = nil) throws -> VerifiedAudio {
+                previous: VerifiedAudio? = nil, taskID: Int? = nil) throws -> VerifiedAudio {
         let stamp = try VerifiedAudio.Stamp(url)
+        do {
+            return try validate(url, stamp: stamp, for: episode, expected: expected, previous: previous)
+        } catch {
+            if let taskID, !DownloadFailure(error).preservesFile {
+                try? removeStage(url, id: episode.id, taskID: taskID, matching: stamp)
+            }
+            throw error
+        }
+    }
+
+    private func validate(_ url: URL, stamp: VerifiedAudio.Stamp, for episode: Episode,
+                          expected: Int64?, previous: VerifiedAudio?) throws -> VerifiedAudio {
         guard stamp.bytes > 0, expected == nil || expected == stamp.bytes else {
             throw URLError(.networkConnectionLost)
         }

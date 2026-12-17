@@ -1,5 +1,10 @@
 import Foundation
 
+/// Both the task description and the transfer attribute contain an Episode.
+struct EpisodeReference: Decodable, Sendable {
+    let id: String
+}
+
 /// A URLSession finish notification closes only the deliveries known at that
 /// instant. Each handler also waits for the result of its own library launch.
 @MainActor

@@ -252,27 +252,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if flagChanged { onChange?(stored.episode, ready, stored.retiredShow) }
     }
 
-    // Only an absent or definitively invalid recording permits a new request.
-    private func retryLocal(_ episode: Episode) async throws -> Verification? {
-        guard let item = owner(for: episode.id) else {
-            let snapshot = try await files.files(for: episode.id)
-            return try await recover(episode.id, from: snapshot)
-        }
-        guard item.state == .failed || item.state == .ready else { return nil }
-        if let file = try await ownedFile(for: episode, item: item) {
-            return try await verify([file], for: episode, item: item)
-        }
-        guard let audio = item.audio else { return nil }
-        return try await verify([files.final(episode, ext: audio.ext)], for: episode, item: item)
-    }
-
     func start(_ episode: Episode, pin: DownloadManifest.Pin = .manual) {
         enqueue { [self] in
             if var pending = owner(for: episode.id), pending.state == .pending {
                 pending.pins.insert(pin)
                 return try await commit(pending, for: episode)
             }
-            switch try await retryLocal(episode) {
+            let snapshot = try await files.files(for: episode.id, committed: manifest[episode.id]?.audio)
+            switch try await reconcileRecord(episode.id, snapshot: snapshot) {
             case .blocked:
                 onError?(manifest[episode.id]?.retry ?? DownloadFailure.locked.message)
                 return
@@ -364,7 +351,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         try await commit(revoked, for: episode)
         active.removeValue(forKey: episode.id)?.cancel()
         do {
-            if let file = try await ownedFile(for: episode, item: item) { try await files.remove(file) }
+            if let taskID = item.taskID { try await files.removeOwnedFile(for: episode, taskID: taskID) }
         } catch {
             onError?("Couldn’t remove the audio file. Unlock the device and check storage.")
         }
@@ -391,7 +378,6 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         if reason == .storage { await onStoragePressure?() }
         // Keep ownership only if a file exists that can be retried.
         let blocked = reason.preservesFile && file != nil
-        if !blocked, let file, file.lastPathComponent.hasPrefix(".") { try? await files.remove(file) }
         if var item = owner {
             item.state = reason == .missing ? .missing : .failed
             item.retry = reason.message
@@ -403,21 +389,23 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     @discardableResult
-    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest?) async throws -> Verification {
+    private func verify(_ candidates: [URL], for episode: Episode, item: DownloadManifest?,
+                        taskID: Int? = nil) async throws -> Verification {
         for url in candidates {
-            let stage = url.lastPathComponent.hasPrefix(".") ? url : nil
             let audio: VerifiedAudio
             do {
-                audio = try await files.verify(url, for: episode, expected: item?.expectedBytes, previous: item?.audio)
+                audio = try await files.verify(url, for: episode, expected: item?.expectedBytes,
+                                               previous: item?.audio, taskID: taskID ?? item?.taskID)
             } catch {
-                guard url == candidates.last else { continue }
-                return try await fail(episode, item: item, reason: DownloadFailure(error), file: url, alert: item?.state == .pending)
+                let failure = DownloadFailure(error)
+                if !failure.preservesFile, url != candidates.last { continue }
+                return try await fail(episode, item: item, reason: failure, file: url, alert: item?.state == .pending)
             }
 
             // A retry can change container. Only retire the old file after verifying the new one.
             do {
                 try await files.retireAlternates(for: episode.id, keeping: audio,
-                                                 known: stage == nil && item?.audio == audio ? candidates : nil)
+                                                 known: item?.audio == audio ? candidates : nil)
             } catch {
                 onError?("Couldn’t remove an older copy. Unlock the device and check storage, then try again.")
             }
@@ -429,11 +417,6 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             return .ready
         }
         return .rejected
-    }
-
-    private func ownedFile(for episode: Episode, item: DownloadManifest) async throws -> URL? {
-        guard let taskID = item.taskID else { return nil }
-        return try await files.ownedFile(for: episode, taskID: taskID)
     }
 
     private func claimTransfers(_ tasks: [any DownloadTask]) {
@@ -488,9 +471,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         try await replayCompletions(inventory)
         for id in Set(records.keys).union(inventory.keys) {
             let snapshot = inventory[id] ?? AudioFiles.EpisodeFiles()
-            if try await recover(id, from: snapshot) == nil {
-                try await reconcileRecord(id, snapshot: snapshot)
-            }
+            try await reconcileRecord(id, snapshot: snapshot)
         }
     }
 
@@ -504,24 +485,27 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         resumeIfEligible(task, id: id)
     }
 
-    private func reconcileRecord(_ id: String, snapshot: AudioFiles.EpisodeFiles) async throws {
-        guard let record = records[id] else { return }
+    // Launch, terminal callbacks and manual retry all inspect the same files.
+    @discardableResult
+    private func reconcileRecord(_ id: String, snapshot: AudioFiles.EpisodeFiles) async throws -> Verification? {
+        if let result = try await recover(id, from: snapshot) { return result }
+        guard let record = records[id] else { return nil }
         let episode = record.episode
         let task = active[id]
         let finals = snapshot.finals
-        guard manifest[id] != nil || record.downloaded || task != nil || !finals.isEmpty else { return }
+        guard manifest[id] != nil || record.downloaded || task != nil || !finals.isEmpty else { return nil }
         var item = manifest[id] ?? DownloadManifest(state: .pending, taskID: task?.taskIdentifier)
         guard !item.pins.isEmpty else {
             await finishRemoval(item, for: episode)
-            return
+            return nil
         }
         if let stage = snapshot.stage(item.taskID) {
             active.removeValue(forKey: id)?.cancel()
-            try await verify([stage], for: episode, item: item)
+            return try await verify([stage], for: episode, item: item)
         } else if let task {
             try await reconnect(task, id: id)
         } else if let blocked = snapshot.blockedFile(taskID: item.taskID, audio: item.audio) {
-            try await fail(episode, item: item, reason: .locked, file: blocked, alert: false)
+            return try await fail(episode, item: item, reason: .locked, file: blocked, alert: false)
         } else if !finals.isEmpty {
             // A crash after rename can leave two extensions and no committed revision.
             let preferred = item.audio?.ext
@@ -530,15 +514,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 if $0.pathExtension == preferred { return true }
                 return $0.pathExtension < $1.pathExtension
             }
-            try await verify(candidates, for: episode, item: item)
+            return try await verify(candidates, for: episode, item: item)
         } else if item.state == .pending, item.taskID != nil {
             // A completion already enqueued by the delegate may still own this task ID.
             item.state = .failed
             item.retry = "Download interrupted. Tap Download to retry."
             try await commit(item, for: episode)
         } else if item.state != .failed {
-            try await fail(episode, item: item, reason: .missing, alert: false)
+            return try await fail(episode, item: item, reason: .missing, alert: false)
         }
+        return nil
     }
 
     // Successful transfers are already in the scan. Only failed writes
@@ -549,7 +534,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             let snapshot = inventory[key.id] ?? AudioFiles.EpisodeFiles()
             switch outcome {
             case .staged:
-                await discardObsoleteStage(for: key, in: snapshot)
+                await completeTask(key, in: snapshot)
             case .failure(let reason):
                 do { try await processFailure(reason, for: key, snapshot: snapshot) }
                 catch {
@@ -563,18 +548,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     // A nil disposition lets reconciliation consider untagged legacy files.
     private func recover(_ id: String, from snapshot: AudioFiles.EpisodeFiles) async throws -> Verification? {
-        var result: Verification?
-        for candidate in snapshot.transfers.sorted(by: { $0.taskID > $1.taskID }) {
-            let item = owner(for: id)
-            if item == nil, let barrier = snapshot.adoptionBarrier(before: candidate.taskID) {
-                return barrier == .locked ? .blocked : .rejected
-            }
-            if let item, item.taskID != candidate.taskID || item.pins.isEmpty {
-                do { try await files.discard(candidate) }
-                catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
-                continue
-            }
-            guard result == nil else { continue }
+        let item = owner(for: id)
+        let plan = snapshot.transferPlan(for: item)
+        for candidate in plan.obsolete { await discard(candidate) }
+        for (index, candidate) in plan.candidates.enumerated() {
             let episode: Episode
             do {
                 let stored = try await files.episode(for: candidate)
@@ -589,14 +566,19 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 return .blocked
             }
             active.removeValue(forKey: id)?.cancel()
-            let disposition = try await verify([candidate.url], for: episode, item: item)
-            if disposition == .blocked { return .blocked }
-            if item != nil || disposition == .ready { result = disposition }
+            let disposition = try await verify([candidate.url], for: episode, item: item, taskID: candidate.taskID)
+            if disposition == .ready {
+                for older in plan.candidates.dropFirst(index + 1) { await discard(older) }
+            }
+            if item != nil || disposition != .rejected { return disposition }
         }
-        if owner(for: id) == nil, let barrier = snapshot.adoptionBarrier() {
-            return barrier == .locked ? .blocked : .rejected
-        }
-        return result
+        guard let barrier = plan.barrier else { return nil }
+        return barrier == .locked ? .blocked : .rejected
+    }
+
+    private func discard(_ candidate: AudioFiles.Candidate) async {
+        do { try await files.discard(candidate) }
+        catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
     }
 
     nonisolated private static func metadata(for description: String?) -> Episode? {
@@ -627,14 +609,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 let snapshot = try await files.files(for: key.id, committed: manifest[key.id]?.audio)
                 switch outcome {
                 case .staged:
-                    await discardObsoleteStage(for: key, in: snapshot)
-                    if try await recover(key.id, from: snapshot) != nil { return }
-                    if let item = owner(for: key.id), item.taskID == key.taskID,
-                       let episode = records[key.id]?.episode,
-                       let file = snapshot.blockedFile(taskID: key.taskID, audio: item.audio) {
-                        active[key.id] = nil
-                        try await fail(episode, item: item, reason: .locked, file: file)
-                    }
+                    await completeTask(key, in: snapshot)
+                    try await reconcileRecord(key.id, snapshot: snapshot)
                 case .failure(let reason):
                     try await processFailure(reason, for: key, snapshot: snapshot)
                 }
@@ -651,11 +627,16 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    private func discardObsoleteStage(for key: DeferredTransfers.Key, in snapshot: AudioFiles.EpisodeFiles) async {
-        guard let item = owner(for: key.id), item.taskID != key.taskID, let url = snapshot.stage(key.taskID)
-        else { return }
-        do { try await files.remove(url) }
-        catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
+    private func completeTask(_ key: DeferredTransfers.Key, in snapshot: AudioFiles.EpisodeFiles) async {
+        guard let item = owner(for: key.id) else { return }
+        if item.taskID == key.taskID {
+            // Keep a pre-manifest task as the owner until the initial scan
+            // has reconciled it. A persisted task no longer needs its handle.
+            if manifest[key.id] != nil { active[key.id] = nil }
+        } else if let url = snapshot.stage(key.taskID) {
+            do { try await files.removeStage(url, id: key.id, taskID: key.taskID) }
+            catch { onError?("Couldn’t remove an older download. Unlock the device and check storage.") }
+        }
     }
 
     private func processFailure(_ reason: DownloadFailure, for key: DeferredTransfers.Key,
@@ -712,7 +693,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
         guard let json = task.taskDescription,
-              let reference = try? JSONDecoder().decode(AudioFiles.Transfer.Identity.Reference.self,
+              let reference = try? JSONDecoder().decode(EpisodeReference.self,
                                                         from: Data(json.utf8)) else { return }
         let taskID = task.taskIdentifier
         DispatchQueue.main.async {
