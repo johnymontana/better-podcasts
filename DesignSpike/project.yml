@@ -1,4 +1,4 @@
-name: BetterPodcastsDesign
+name: RelatedPodcastsDesign
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -8,32 +8,32 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: YES
 targets:
-  BetterPodcastsDesign:
+  RelatedPodcastsDesign:
     type: application
     platform: iOS
     sources: [Sources, Covers, Assets.xcassets, ../Shared/CoastArt.swift, ../Shared/TideScrubber.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts.Design
-        INFOPLIST_KEY_CFBundleDisplayName: "Better • Design"
+        INFOPLIST_KEY_CFBundleDisplayName: "Related Podcasts • Design"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  CoastWalkthrough:
+  RelatedPodcastsDesignUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [Walkthrough]
     dependencies:
-      - target: BetterPodcastsDesign
+      - target: RelatedPodcastsDesign
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts.Design.Walkthrough
-        TEST_TARGET_NAME: BetterPodcastsDesign
+        TEST_TARGET_NAME: RelatedPodcastsDesign
 schemes:
-  BetterPodcastsDesign:
+  RelatedPodcastsDesign:
     build:
       targets:
-        BetterPodcastsDesign: all
+        RelatedPodcastsDesign: all
     test:
-      targets: [CoastWalkthrough]
+      targets: [RelatedPodcastsDesignUITests]

@@ -25,11 +25,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Check muted live media
-        run: bash scripts/ci/test.sh BetterPodcasts "$RUNNER_TEMP/live" live
+        run: bash scripts/ci/test.sh RelatedPodcasts "$RUNNER_TEMP/live" live
       - name: Report publisher results
         if: '!cancelled()'
         run: |
-          log="$RUNNER_TEMP/live/BetterPodcasts.log"
+          log="$RUNNER_TEMP/live/RelatedPodcasts.log"
           if [[ -f "$log" ]]; then
             cat "$log" >> "$GITHUB_STEP_SUMMARY"
           fi

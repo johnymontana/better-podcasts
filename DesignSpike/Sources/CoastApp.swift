@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct CoastApp: App {
+struct RelatedPodcastsDesignApp: App {
     @State private var demo = Demo()
     var body: some Scene {
         WindowGroup {

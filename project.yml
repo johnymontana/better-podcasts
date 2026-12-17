@@ -1,4 +1,4 @@
-name: BetterPodcasts
+name: RelatedPodcasts
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -14,7 +14,7 @@ packages:
     url: https://github.com/relatedb/relate
     exactVersion: 1.6.0
 targets:
-  BetterPodcasts:
+  RelatedPodcasts:
     type: application
     platform: iOS
     sources:
@@ -34,7 +34,7 @@ targets:
     info:
       path: BetterPodcasts/Info.plist
       properties:
-        CFBundleDisplayName: Better Podcasts
+        CFBundleDisplayName: Related Podcasts
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -71,7 +71,7 @@ targets:
           - $(SRCROOT)/StarterCatalog/StarterManifest.json
           - $(SRCROOT)/Data/Discussion/2026-12-15/seed.json
           - $(SRCROOT)/Data/Discussion/2026-12-15/manifest.json
-  BetterPodcastsTests:
+  RelatedPodcastsTests:
     type: bundle.unit-test
     platform: iOS
     sources:
@@ -81,25 +81,25 @@ targets:
       - scripts/discussion/fixture/withdrawn.json
       - scripts/discussion/fixture/references.json
     dependencies:
-      - target: BetterPodcasts
+      - target: RelatedPodcasts
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcastsTests
-  BetterPodcastsUITests:
+  RelatedPodcastsUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [BetterPodcastsUITests, Shared/LaunchTimings.swift]
     dependencies:
-      - target: BetterPodcasts
+      - target: RelatedPodcasts
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcastsUITests
 schemes:
-  BetterPodcasts:
+  RelatedPodcasts:
     build:
       targets:
-        BetterPodcasts: all
+        RelatedPodcasts: all
     test:
-      targets: [BetterPodcastsTests, BetterPodcastsUITests]
+      targets: [RelatedPodcastsTests, RelatedPodcastsUITests]

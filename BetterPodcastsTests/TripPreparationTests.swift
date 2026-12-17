@@ -1,7 +1,7 @@
 #if DEBUG
 import AVFoundation
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 final class TripPreparationTests: XCTestCase {

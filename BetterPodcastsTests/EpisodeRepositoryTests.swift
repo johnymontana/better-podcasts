@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 class EpisodeFixtureTests: EpisodeSeedFixtures {
     let show = "1050462261"

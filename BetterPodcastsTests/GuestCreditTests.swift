@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class GuestCreditTests: EpisodeFixtureTests {
     private let profile = "https://fixtures.invalid/people/one"

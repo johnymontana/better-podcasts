@@ -1,5 +1,5 @@
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class SharedRecommendationTests: EpisodeFixtureTests {
     private let history = "173001861"

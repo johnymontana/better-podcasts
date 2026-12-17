@@ -7,7 +7,7 @@ git archive HEAD | tar -x -C "$copy"
 (cd "$copy" && xcodegen generate)
 (cd "$copy/DesignSpike" && xcodegen generate)
 
-outputs=(BetterPodcasts.xcodeproj BetterPodcasts/Info.plist DesignSpike/BetterPodcastsDesign.xcodeproj)
+outputs=(RelatedPodcasts.xcodeproj BetterPodcasts/Info.plist DesignSpike/RelatedPodcastsDesign.xcodeproj)
 git --work-tree="$copy" diff --exit-code HEAD -- "${outputs[@]}"
 extra=$(git --work-tree="$copy" ls-files --others --exclude-standard -- "${outputs[@]}")
 if [[ -n $extra ]]; then

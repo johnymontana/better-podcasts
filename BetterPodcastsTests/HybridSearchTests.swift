@@ -1,7 +1,7 @@
 #if DEBUG
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class HybridSearchTests: EpisodeFixtureTests {
     @MainActor

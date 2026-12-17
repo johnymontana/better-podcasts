@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4018848F57A13FCB2CC6E49D"
-               BuildableName = "BetterPodcasts.app"
-               BlueprintName = "BetterPodcasts"
-               ReferencedContainer = "container:BetterPodcasts.xcodeproj">
+               BlueprintIdentifier = "BFF0612AF84246294B9D08BD"
+               BuildableName = "RelatedPodcastsDesign.app"
+               BlueprintName = "RelatedPodcastsDesign"
+               ReferencedContainer = "container:RelatedPodcastsDesign.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -32,10 +32,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4018848F57A13FCB2CC6E49D"
-            BuildableName = "BetterPodcasts.app"
-            BlueprintName = "BetterPodcasts"
-            ReferencedContainer = "container:BetterPodcasts.xcodeproj">
+            BlueprintIdentifier = "BFF0612AF84246294B9D08BD"
+            BuildableName = "RelatedPodcastsDesign.app"
+            BlueprintName = "RelatedPodcastsDesign"
+            ReferencedContainer = "container:RelatedPodcastsDesign.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -44,21 +44,10 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "05517B9473200B4A36014754"
-               BuildableName = "BetterPodcastsTests.xctest"
-               BlueprintName = "BetterPodcastsTests"
-               ReferencedContainer = "container:BetterPodcasts.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "921311242474C8C54611587A"
-               BuildableName = "BetterPodcastsUITests.xctest"
-               BlueprintName = "BetterPodcastsUITests"
-               ReferencedContainer = "container:BetterPodcasts.xcodeproj">
+               BlueprintIdentifier = "D3ADE47F6D652784556441A0"
+               BuildableName = "RelatedPodcastsDesignUITests.xctest"
+               BlueprintName = "RelatedPodcastsDesignUITests"
+               ReferencedContainer = "container:RelatedPodcastsDesign.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -79,10 +68,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4018848F57A13FCB2CC6E49D"
-            BuildableName = "BetterPodcasts.app"
-            BlueprintName = "BetterPodcasts"
-            ReferencedContainer = "container:BetterPodcasts.xcodeproj">
+            BlueprintIdentifier = "BFF0612AF84246294B9D08BD"
+            BuildableName = "RelatedPodcastsDesign.app"
+            BlueprintName = "RelatedPodcastsDesign"
+            ReferencedContainer = "container:RelatedPodcastsDesign.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -96,10 +85,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4018848F57A13FCB2CC6E49D"
-            BuildableName = "BetterPodcasts.app"
-            BlueprintName = "BetterPodcasts"
-            ReferencedContainer = "container:BetterPodcasts.xcodeproj">
+            BlueprintIdentifier = "BFF0612AF84246294B9D08BD"
+            BuildableName = "RelatedPodcastsDesign.app"
+            BlueprintName = "RelatedPodcastsDesign"
+            ReferencedContainer = "container:RelatedPodcastsDesign.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

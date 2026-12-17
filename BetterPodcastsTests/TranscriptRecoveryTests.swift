@@ -2,7 +2,7 @@
 import AVFoundation
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 final class TranscriptRecoveryTests: XCTestCase {

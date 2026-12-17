@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 extension XCTestCase {
     func temporaryStore() throws -> URL {

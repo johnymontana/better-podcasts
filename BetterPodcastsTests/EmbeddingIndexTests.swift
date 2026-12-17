@@ -2,7 +2,7 @@
 import NaturalLanguage
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 actor KnownEmbeddings: EmbeddingProvider {
     enum Fault { case missing, wrongWidth, zero, invalid, failure }

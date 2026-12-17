@@ -1,6 +1,6 @@
 #if DEBUG
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class SimilarEpisodeTests: EpisodeFixtureTests {
     @MainActor
