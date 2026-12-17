@@ -7,29 +7,35 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		097E71258CA36FF8543F6F6A /* CoastArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C77E24D9BB0EF5A1C18962 /* CoastArt.swift */; };
 		1BE78E48B6E0C67FEDA6FF1D /* cover142.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6F005433E29FB7D838F77C43 /* cover142.jpg */; };
 		1DD2A7D44B6BA7DA8670D1D7 /* cover45.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D874E343FBB12DA3DE562476 /* cover45.jpg */; };
+		1EA07E20941090A5CF2E85C9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 907144EDD1FC1C472FD754E8 /* Assets.xcassets */; };
 		2A25204E22CA13D99F4369C1 /* Walkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = 515DF85969B4869A9B665FB5 /* Walkthrough.swift */; };
+		3345E8A30F9985D7990284C0 /* PostcardArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B41EA2BCB32F547C426F13C6 /* PostcardArt.swift */; };
 		352CB605CEAABEE9EA0888E2 /* CollectionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D07263D6A64F057AA0C20B /* CollectionViews.swift */; };
 		3A8F4F12B40469668173DA3D /* cover143.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DF21DDC894A5F9AA0A75E974 /* cover143.jpg */; };
 		4D24ADFCA16D1513B86A3021 /* cover59.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A969DC20F822C1EBEC0239AC /* cover59.jpg */; };
 		4DC1D1F64D6C4A263F824C5F /* SearchScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF16CCEA5AA01C67F8E73A7 /* SearchScreen.swift */; };
 		50259C5C8D1D611EFE0F5351 /* cover15.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 61D234852DBBE22C3FDDCC54 /* cover15.jpg */; };
-		58F8EFD5AB18FCA474D6ABEA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 57A6B15AAC6B659F3C3B552F /* Assets.xcassets */; };
 		63335011AC56EE5C04A9A047 /* PlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4173565715F121778FB4417A /* PlayerScreen.swift */; };
 		7288089B9754964A33937422 /* cover40.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5BD9053352555689F3EC8F69 /* cover40.jpg */; };
 		95C8BFB25C1060192659D15E /* CoastApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1DF840B082C74505C3A274 /* CoastApp.swift */; };
+		AE3AAFB4D6D7B416894FCC64 /* PublicSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FD7DA54BB95D2E7D679F5EDD /* PublicSans-Regular.ttf */; };
 		B8BA539BCC5DBEEFBBDF13E5 /* cover7.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EC6C06BD00A151DE8AFD0808 /* cover7.jpg */; };
+		BA5579115E30BC6DC7059F07 /* FiraCode-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = E14786FFB5CD777D2E91E3E1 /* FiraCode-OFL.txt */; };
 		BA6C45C417ADA75098377AE0 /* cover61.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7564F9244081E4C918295E6C /* cover61.jpg */; };
 		E1B8A7DCBAE103857FD76B38 /* cover8.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4D0AD527DD97B2752FBAC349 /* cover8.jpg */; };
 		E255D0948C8720A5DD59E830 /* Discover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA1AF0C7C806FD5F6A75EFB /* Discover.swift */; };
+		E4575D8477EFC325B83B8B83 /* FiraCode-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CC8CF5A85E6E132220D26EE8 /* FiraCode-Regular.ttf */; };
 		E974A9185B5EB32956D90FB3 /* cover35.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B6390C6CBB13E10BEAC9F4F8 /* cover35.jpg */; };
 		EB5D549237FFB1E7DD4B6C5E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7747CD597189A7F64A5F39 /* Theme.swift */; };
 		EBBD4CF4BDDEB61084B7CABB /* Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CF7801BC39C4496819F8681 /* Demo.swift */; };
+		EF18AD30B045052C3EC74DD4 /* PublicSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = D54C92AAAB29CCAF79AFDB8A /* PublicSans-OFL.txt */; };
 		EF97582F626DDBC892E5C632 /* cover4.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0CED084BA5F15BFEF1A6B355 /* cover4.jpg */; };
 		EFF966A8BE3F78E99843FEC5 /* TideScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A6FD2AACD18D1B96705C9C /* TideScrubber.swift */; };
 		F4040BA87A7410D74BDC6B94 /* Details.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BFC1714EEEDCA8EB60ECDC2 /* Details.swift */; };
+		F82F4DD1D125A527CB72EF5A /* PublicSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D90F77237E659F845E7222D9 /* PublicSans-Bold.ttf */; };
+		F8DD75A89ED69747D2E5301E /* PostcardStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3979299EF69F3AF06E4DE094 /* PostcardStyle.swift */; };
 		FD595E9A6449D7CD8C8A06B2 /* cover10.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A5CD6E67323D4B5FADBA0B3C /* cover10.jpg */; };
 /* End PBXBuildFile section */
 
@@ -46,12 +52,11 @@
 /* Begin PBXFileReference section */
 		07D07263D6A64F057AA0C20B /* CollectionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionViews.swift; sourceTree = "<group>"; };
 		0CED084BA5F15BFEF1A6B355 /* cover4.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover4.jpg; sourceTree = "<group>"; };
-		15C77E24D9BB0EF5A1C18962 /* CoastArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastArt.swift; sourceTree = "<group>"; };
 		33A7BFA3215E5004C53E2197 /* RelatedPodcastsDesignUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RelatedPodcastsDesignUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		3979299EF69F3AF06E4DE094 /* PostcardStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostcardStyle.swift; sourceTree = "<group>"; };
 		4173565715F121778FB4417A /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
 		4D0AD527DD97B2752FBAC349 /* cover8.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover8.jpg; sourceTree = "<group>"; };
 		515DF85969B4869A9B665FB5 /* Walkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walkthrough.swift; sourceTree = "<group>"; };
-		57A6B15AAC6B659F3C3B552F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5BD9053352555689F3EC8F69 /* cover40.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover40.jpg; sourceTree = "<group>"; };
 		61D234852DBBE22C3FDDCC54 /* cover15.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover15.jpg; sourceTree = "<group>"; };
 		6F005433E29FB7D838F77C43 /* cover142.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover142.jpg; sourceTree = "<group>"; };
@@ -60,23 +65,29 @@
 		7CF7801BC39C4496819F8681 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		8BFC1714EEEDCA8EB60ECDC2 /* Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Details.swift; sourceTree = "<group>"; };
 		8E1DF840B082C74505C3A274 /* CoastApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastApp.swift; sourceTree = "<group>"; };
+		907144EDD1FC1C472FD754E8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A5CD6E67323D4B5FADBA0B3C /* cover10.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover10.jpg; sourceTree = "<group>"; };
 		A969DC20F822C1EBEC0239AC /* cover59.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover59.jpg; sourceTree = "<group>"; };
+		B41EA2BCB32F547C426F13C6 /* PostcardArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostcardArt.swift; sourceTree = "<group>"; };
 		B6390C6CBB13E10BEAC9F4F8 /* cover35.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover35.jpg; sourceTree = "<group>"; };
+		CC8CF5A85E6E132220D26EE8 /* FiraCode-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "FiraCode-Regular.ttf"; sourceTree = "<group>"; };
+		D54C92AAAB29CCAF79AFDB8A /* PublicSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "PublicSans-OFL.txt"; sourceTree = "<group>"; };
 		D874E343FBB12DA3DE562476 /* cover45.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover45.jpg; sourceTree = "<group>"; };
+		D90F77237E659F845E7222D9 /* PublicSans-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "PublicSans-Bold.ttf"; sourceTree = "<group>"; };
 		DF21DDC894A5F9AA0A75E974 /* cover143.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover143.jpg; sourceTree = "<group>"; };
 		E0011F9CF771E5BD97F0C419 /* RelatedPodcastsDesign.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RelatedPodcastsDesign.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E14786FFB5CD777D2E91E3E1 /* FiraCode-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "FiraCode-OFL.txt"; sourceTree = "<group>"; };
 		EA7747CD597189A7F64A5F39 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		EC6C06BD00A151DE8AFD0808 /* cover7.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cover7.jpg; sourceTree = "<group>"; };
 		ECF16CCEA5AA01C67F8E73A7 /* SearchScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchScreen.swift; sourceTree = "<group>"; };
 		F9A6FD2AACD18D1B96705C9C /* TideScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TideScrubber.swift; sourceTree = "<group>"; };
+		FD7DA54BB95D2E7D679F5EDD /* PublicSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "PublicSans-Regular.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		01E19B5F4B1395EC71DAEA0D /* Shared */ = {
 			isa = PBXGroup;
 			children = (
-				15C77E24D9BB0EF5A1C18962 /* CoastArt.swift */,
 				F9A6FD2AACD18D1B96705C9C /* TideScrubber.swift */,
 			);
 			name = Shared;
@@ -128,13 +139,25 @@
 		6A76C97641BB3D3D84F5FC36 = {
 			isa = PBXGroup;
 			children = (
-				57A6B15AAC6B659F3C3B552F /* Assets.xcassets */,
 				2072A73EA885ACC0A22F2E2A /* Covers */,
+				F303F14B36BE5E25932F0D63 /* Identity */,
 				01E19B5F4B1395EC71DAEA0D /* Shared */,
 				2E35CC6474B7D9A165867374 /* Sources */,
 				5C4BC767711F6ABC1D4831C6 /* Walkthrough */,
 				BE7ACC056CB4AD5E1E0F6931 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		7904FAE48CAE6005B7A6E74B /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				E14786FFB5CD777D2E91E3E1 /* FiraCode-OFL.txt */,
+				CC8CF5A85E6E132220D26EE8 /* FiraCode-Regular.ttf */,
+				D90F77237E659F845E7222D9 /* PublicSans-Bold.ttf */,
+				D54C92AAAB29CCAF79AFDB8A /* PublicSans-OFL.txt */,
+				FD7DA54BB95D2E7D679F5EDD /* PublicSans-Regular.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 		BE7ACC056CB4AD5E1E0F6931 /* Products */ = {
@@ -144,6 +167,18 @@
 				33A7BFA3215E5004C53E2197 /* RelatedPodcastsDesignUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		F303F14B36BE5E25932F0D63 /* Identity */ = {
+			isa = PBXGroup;
+			children = (
+				907144EDD1FC1C472FD754E8 /* Assets.xcassets */,
+				B41EA2BCB32F547C426F13C6 /* PostcardArt.swift */,
+				3979299EF69F3AF06E4DE094 /* PostcardStyle.swift */,
+				7904FAE48CAE6005B7A6E74B /* Fonts */,
+			);
+			name = Identity;
+			path = ../Shared/Identity;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -224,7 +259,12 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				58F8EFD5AB18FCA474D6ABEA /* Assets.xcassets in Resources */,
+				1EA07E20941090A5CF2E85C9 /* Assets.xcassets in Resources */,
+				BA5579115E30BC6DC7059F07 /* FiraCode-OFL.txt in Resources */,
+				E4575D8477EFC325B83B8B83 /* FiraCode-Regular.ttf in Resources */,
+				F82F4DD1D125A527CB72EF5A /* PublicSans-Bold.ttf in Resources */,
+				EF18AD30B045052C3EC74DD4 /* PublicSans-OFL.txt in Resources */,
+				AE3AAFB4D6D7B416894FCC64 /* PublicSans-Regular.ttf in Resources */,
 				FD595E9A6449D7CD8C8A06B2 /* cover10.jpg in Resources */,
 				1BE78E48B6E0C67FEDA6FF1D /* cover142.jpg in Resources */,
 				3A8F4F12B40469668173DA3D /* cover143.jpg in Resources */,
@@ -256,12 +296,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				95C8BFB25C1060192659D15E /* CoastApp.swift in Sources */,
-				097E71258CA36FF8543F6F6A /* CoastArt.swift in Sources */,
 				352CB605CEAABEE9EA0888E2 /* CollectionViews.swift in Sources */,
 				EBBD4CF4BDDEB61084B7CABB /* Demo.swift in Sources */,
 				F4040BA87A7410D74BDC6B94 /* Details.swift in Sources */,
 				E255D0948C8720A5DD59E830 /* Discover.swift in Sources */,
 				63335011AC56EE5C04A9A047 /* PlayerScreen.swift in Sources */,
+				3345E8A30F9985D7990284C0 /* PostcardArt.swift in Sources */,
+				F8DD75A89ED69747D2E5301E /* PostcardStyle.swift in Sources */,
 				4DC1D1F64D6C4A263F824C5F /* SearchScreen.swift in Sources */,
 				EB5D549237FFB1E7DD4B6C5E /* Theme.swift in Sources */,
 				EFF966A8BE3F78E99843FEC5 /* TideScrubber.swift in Sources */,
@@ -316,6 +357,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Related Podcasts • Design";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -364,6 +406,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -383,6 +426,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -400,6 +444,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Related Podcasts • Design";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -448,6 +493,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -461,6 +507,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

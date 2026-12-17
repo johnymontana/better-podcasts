@@ -19,7 +19,7 @@ struct SearchScreen: View {
                         heading("Search", .largeTitle)
                         searchField
                         if typeSize.isAccessibilitySize {
-                            Toggle("On this device", isOn: $localOnly)
+                            Toggle("On this device", isOn: $localOnly).tint(nil)
                         } else {
                             Picker("Availability", selection: $localOnly) {
                                 Text("All results").tag(false)
@@ -85,7 +85,7 @@ struct SearchScreen: View {
             heading(demo.intelligence ? "Ask your library" : "Try a search")
             if !demo.intelligence {
                 Text("On-device answers are off. You can still search and build a mix.")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }
             suggestion("bubble.left.and.bubble.right", "Why do people like Acquired?")
             Divider()
@@ -99,7 +99,7 @@ struct SearchScreen: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 150), spacing: 12)], spacing: 12) {
                 ForEach(Set(demo.episodes.map(\.category)).sorted(), id: \.self) { topic in
                     Button { suggest(topic) } label: {
-                        Label(topic, systemImage: topicSymbol(topic)).font(.subheadline.bold())
+                        Label(topic, systemImage: topicSymbol(topic)).font(.beach(.subheadline))
                             .padding(.horizontal, 14).padding(.vertical, 8)
                             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                             .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 15))
@@ -134,7 +134,7 @@ struct SearchScreen: View {
                     .frame(width: 28).foregroundStyle(Color.lagoon).accessibilityHidden(true)
                 Text(text).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up.left")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
             }
             .frame(minHeight: 46).contentShape(Rectangle())
         }
@@ -156,9 +156,9 @@ struct SearchScreen: View {
                 }
                 .frame(width: 72, height: 66).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("GUEST SPOTLIGHT").font(.caption2.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                    Text("GUEST SPOTLIGHT").font(.beach(.caption2)).tracking(1.2).foregroundStyle(Color.lagoon)
                     Text("Roman Mars").font(.beach(.title3))
-                    Text("Sample appearances").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text("Sample appearances").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
@@ -210,8 +210,8 @@ struct SearchScreen: View {
                         HStack(spacing: 12) {
                             Cover(episode: ep, size: 52).accessibilityHidden(true)
                             VStack(alignment: .leading) {
-                                Text(ep.show).font(.headline)
-                                Text(ep.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                Text(ep.show).font(.beach(.headline))
+                                Text(ep.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.mutedInk)
@@ -225,7 +225,7 @@ struct SearchScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 heading(term.isEmpty ? "On this device" : "Episodes")
                 if payments, visa != nil {
-                    Text("Related to payment networks").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text("Related to payment networks").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 ForEach(hits) { ep in EpisodeRow(episode: ep) }
             }
@@ -239,8 +239,8 @@ struct SearchScreen: View {
                         DiscussionScreen(name: source.name)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Label(source.name, systemImage: "text.bubble").font(.headline)
-                            Text(source.excerpt).font(.subheadline).foregroundStyle(Color.mutedInk)
+                            Label(source.name, systemImage: "text.bubble").font(.beach(.headline))
+                            Text(source.excerpt).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                         }
                     }
                     .buttonStyle(.plain).multilineTextAlignment(.leading)
@@ -293,7 +293,7 @@ struct SearchScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             if demo.intelligence && (term.contains("why") || term.contains("?")) {
                 Label("On-device answer · Example", systemImage: "sparkles")
-                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                    .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                 Text("A reader recommended Acquired alongside Hardcore History. In the replies, another listener singled out Visa as the episode that got them hooked.")
             } else {
                 heading("From Hacker News")
@@ -302,7 +302,7 @@ struct SearchScreen: View {
             NavigationLink {
                 DiscussionScreen(name: "Acquired")
             } label: {
-                Label("Read the post and reply", systemImage: "text.bubble").font(.headline)
+                Label("Read the post and reply", systemImage: "text.bubble").font(.beach(.headline))
                     .frame(minHeight: 44)
             }
             .foregroundStyle(Color.lagoon)
@@ -320,7 +320,7 @@ struct SearchScreen: View {
                 heading("In the transcript")
                 Text("“The network effects work both ways. More places to pay bring more cardholders…”")
                 Label("Visa · 12:40 · Sample passage", systemImage: "text.quote")
-                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                    .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
@@ -359,7 +359,7 @@ struct GuestScreen: View {
                     .foregroundStyle(Color.ink)
                     EpisodeRow(episode: ep)
                     Label("Guest · Example episode credit", systemImage: "person.crop.circle")
-                        .font(.footnote).foregroundStyle(Color.mutedInk)
+                        .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 if credits.isEmpty {
                     ContentUnavailableView("No downloaded appearances", systemImage: "arrow.down.circle")

@@ -34,7 +34,7 @@ struct LibraryScreen: View {
                                     NavigationLink(value: ShowLink(name: episode.show)) {
                                         VStack(alignment: .leading, spacing: 8) {
                                             Cover(episode: episode, size: 98)
-                                            Text(episode.show).font(.subheadline.weight(.medium))
+                                            Text(episode.show).font(.reading(.subheadline))
                                                 .frame(width: 98, alignment: .leading).lineLimit(2)
                                         }
                                         .accessibilityElement(children: .ignore)
@@ -72,7 +72,7 @@ struct LibraryScreen: View {
                             demo.showMix = true
                         } label: {
                             Label("Build a mix", systemImage: "slider.horizontal.3")
-                                .font(.subheadline.weight(.semibold))
+                                .font(.beach(.subheadline))
                                 .frame(minHeight: 44)
                         }
                     }
@@ -149,9 +149,9 @@ private struct PlaylistLabel: View {
                 }
             }.frame(width: 60, height: 60).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(mix.name).font(.headline).lineLimit(2)
+                Text(mix.name).font(.beach(.headline)).lineLimit(2)
                 Text(mix.episodes.count == 1 ? "1 episode" : "\(mix.episodes.count) episodes")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }
             Spacer()
             Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
@@ -289,7 +289,6 @@ private struct PlaylistDetail: View {
 
 struct OfflineScreen: View {
     @Environment(Demo.self) private var demo
-    @Environment(\.horizontalSizeClass) private var width
     @State private var chosen: UUID?
     private var downloads: [Episode] { demo.episodes.filter { demo.isLocal($0) } }
     private var selection: Mix? { demo.playlists.first { $0.id == chosen } }
@@ -300,21 +299,21 @@ struct OfflineScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Offline").font(.beach(.largeTitle)).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
-                    CoastArt().frame(height: width == .regular ? 208 : 107).clipped().accessibilityHidden(true)
+                    Horizon()
                     VStack(alignment: .leading, spacing: 7) {
                         Label("Ready to play", systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                            .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                             .opacity(downloads.isEmpty ? 0 : 1)
                         Text(timeText(downloads.reduce(0) { $0 + demo.remaining($1) }))
                             .font(.beach(.largeTitle)).monospacedDigit()
                         Text("\(downloads.count) downloaded · \(downloads.reduce(0) { $0 + $1.mb }) MB · \(speedText(demo.rate))")
-                            .foregroundStyle(Color.mutedInk).font(.subheadline)
+                            .foregroundStyle(Color.mutedInk).font(.reading(.subheadline))
                         Divider().padding(.vertical, 4)
                         Toggle(isOn: $demo.offline) {
-                            Label("Offline mode", systemImage: "airplane").font(.headline)
-                        }.tint(Color.lagoon)
+                            Label("Offline mode", systemImage: "airplane").font(.beach(.headline))
+                        }.tint(nil)
                         Text(demo.offline ? "Only downloads can play. All network activity is paused." : "Turn on to prevent streaming and pause downloads.")
-                            .foregroundStyle(Color.mutedInk).font(.subheadline)
+                            .foregroundStyle(Color.mutedInk).font(.reading(.subheadline))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(16)
@@ -334,7 +333,7 @@ struct OfflineScreen: View {
                     } label: {
                         HStack {
                             Label(selection?.name ?? "Up Next", systemImage: "music.note.list")
-                                .font(.headline)
+                                .font(.beach(.headline))
                             Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
                         }
                         .frame(minHeight: 44)
@@ -385,10 +384,10 @@ private struct PrepareList: View {
                 Text("Add an episode or choose another playlist.").foregroundStyle(Color.mutedInk)
             } else {
                 HStack {
-                    Text("\(ready.count) of \(items.count) ready").font(.subheadline.bold())
+                    Text("\(ready.count) of \(items.count) ready").font(.beach(.subheadline))
                     Spacer()
                     Text("\(timeText(ready.reduce(0) { $0 + demo.remaining($1) })) at \(speedText(demo.rate))")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 ProgressView(value: Double(ready.count), total: Double(items.count))
                     .tint(Color.lagoon).accessibilityLabel("Available offline")
@@ -396,7 +395,7 @@ private struct PrepareList: View {
                 if !pending.isEmpty {
                     let total = pending.reduce(0) { $0 + $1.mb }
                     Text("\(total) MB left · \(pending.map(\.title).joined(separator: ", "))")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk).lineLimit(2)
+                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).lineLimit(2)
                     if demo.offline {
                         Button("Turn off offline mode") { demo.offline = false }
                             .frame(minHeight: 44)
@@ -408,13 +407,13 @@ private struct PrepareList: View {
                     }
                 } else {
                     Label("Available offline", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                        .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                 }
                 if offersPlayback {
                     Button { replace = true } label: {
                         Label("Play playlist", systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .font(.headline).background(Color.seaGlass, in: Capsule())
+                            .font(.beach(.headline)).background(Color.seaGlass, in: Capsule())
                     }
                     .confirmationDialog("Replace Up Next?", isPresented: $replace, titleVisibility: .visible) {
                         Button("Play and replace Up Next") {
@@ -521,7 +520,7 @@ struct MixBuilder: View {
                             .accessibilityLabel("Listening time")
                             .animation(reduceMotion ? nil : .easeInOut, value: minutes)
                         Text("\(minutes) of \(demo.budget) min · \(speedText(demo.rate)) · Downloads only")
-                            .font(.subheadline).foregroundStyle(Color.mutedInk)
+                            .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                         if result.isEmpty {
                             ContentUnavailableView("No episodes fit", systemImage: "headphones",
                                 description: Text("Choose another topic, allow more time or download shorter episodes."))
@@ -530,11 +529,11 @@ struct MixBuilder: View {
                             HStack(spacing: 12) {
                                 Cover(episode: episode, size: 54)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(episode.title).font(.headline)
-                                    Text(episode.show).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                    Text(episode.title).font(.beach(.headline))
+                                    Text(episode.show).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                                 }
                                 Spacer()
-                                Text("\(demo.remaining(episode)) min").font(.footnote.monospacedDigit())
+                                Text("\(demo.remaining(episode)) min").font(.code())
                             }.padding(.vertical, 4)
                         }
                     }
@@ -547,7 +546,7 @@ struct MixBuilder: View {
                         PrimaryLabel("Save as playlist", icon: "plus")
                     }
                     Button("Replace Up Next") { replacing = true }
-                        .font(.headline).frame(minHeight: 48)
+                        .font(.beach(.headline)).frame(minHeight: 48)
                 }
                 .frame(maxWidth: 760).padding(.horizontal, 20).padding(.top, 12)
                 .disabled(result.isEmpty).background(Color.sand)

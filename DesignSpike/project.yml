@@ -7,11 +7,17 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   RelatedPodcastsDesign:
     type: application
     platform: iOS
-    sources: [Sources, Covers, Assets.xcassets, ../Shared/CoastArt.swift, ../Shared/TideScrubber.swift]
+    sources: [Sources, Covers, ../Shared/Identity, ../Shared/TideScrubber.swift]
+    info:
+      path: Info.plist
+      properties:
+        UIAppFonts: [PublicSans-Regular.ttf, PublicSans-Bold.ttf, FiraCode-Regular.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.johnymontana.BetterPodcasts.Design
