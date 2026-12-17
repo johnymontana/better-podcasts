@@ -145,21 +145,26 @@ extension XCTestCase {
         control.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
     }
 
-    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
-        let control = app.switches["Offline mode"].firstMatch
+    func changeSwitch(_ label: String, in app: XCUIApplication, on: Bool) {
+        let control = app.switches[label].firstMatch
         XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 10))
         let original = on ? "0" : "1"
         XCTAssertEqual(control.value as? String, original)
         let changed = app.switches.matching(NSPredicate(
-            format: "label == 'Offline mode' AND value == %@", on ? "1" : "0"
+            format: "label == %@ AND value == %@", label, on ? "1" : "0"
         )).firstMatch
         tapSwitch(control)
-        // A tap during the first Offline layout can miss. Never undo a switch
-        // that already moved while outstanding transfers are draining.
+        // A tap during layout or menu dismissal can miss. Never undo a
+        // switch that already changed while the screen was updating.
         if !changed.waitForExistence(timeout: 4), control.isHittable, control.isEnabled,
            control.value as? String == original {
             tapSwitch(control)
         }
+        XCTAssertTrue(changed.waitForExistence(timeout: 8), "Expected \(label) to turn \(on ? "on" : "off")")
+    }
+
+    func toggleOfflineMode(_ app: XCUIApplication, on: Bool) {
+        changeSwitch("Offline mode", in: app, on: on)
         checkOfflineMode(app, on: on)
     }
 

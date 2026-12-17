@@ -32,8 +32,11 @@ extension XCTestCase {
 
     @MainActor
     func waitForPlayback(_ player: Playback, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now + .seconds(8)
+        // The first AVPlayer start can take longer than eight seconds on a
+        // hosted simulator. Stop waiting immediately on completion or failure.
+        let deadline = ContinuousClock.now + .seconds(20)
         while player.startingID != nil, .now < deadline { try await Task.sleep(for: .milliseconds(15)) }
+        XCTAssertNil(player.startingID, "Playback start did not resolve", file: file, line: line)
         XCTAssertTrue(player.isPlaying, file: file, line: line)
     }
 }

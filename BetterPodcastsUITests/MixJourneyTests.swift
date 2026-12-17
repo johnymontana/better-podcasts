@@ -41,8 +41,7 @@ final class MixJourneyTests: XCTestCase {
         tap(app.buttons["Build a mix"], in: app)
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS '90 minutes'")).firstMatch, in: app)
         app.buttons["45 minutes"].tap()
-        let unfinished = app.switches["Unfinished only"].firstMatch
-        tapSwitch(unfinished)
+        changeSwitch("Unfinished only", in: app, on: false)
         XCTAssertTrue(app.staticTexts["No playable downloads"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Save as playlist"].exists)
         XCTAssertFalse(app.buttons["Replace Up Next"].exists)
@@ -55,7 +54,7 @@ final class MixJourneyTests: XCTestCase {
         capture("Prepare for a trip from the preview")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(offline.waitForExistence(timeout: 8))
-        XCTAssertEqual(unfinished.value as? String, "0")
+        XCTAssertEqual(app.switches["Unfinished only"].firstMatch.value as? String, "0")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '45 minutes'")).firstMatch.exists)
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertFalse(app.buttons["Open player"].exists)
@@ -77,7 +76,7 @@ final class MixJourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You’ve finished every download. Turn off Unfinished only to include replays."]
             .waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Open Offline"].exists)
-        tapSwitch(app.switches["Unfinished only"].firstMatch)
+        changeSwitch("Unfinished only", in: app, on: false)
         checkMixDuration(app, minutes: 90)
         app.swipeUp()
         let exclude = app.buttons["Exclude Morning ferry from this mix"]
