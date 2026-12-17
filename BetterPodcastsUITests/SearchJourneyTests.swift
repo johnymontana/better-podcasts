@@ -31,6 +31,8 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertLessThanOrEqual(second.frame.maxY, bottom)
         for match in [first, second] {
             XCTAssertTrue(match.isHittable)
+            XCTAssertTrue(match.label.contains("Episode from Acquired"))
+            XCTAssertTrue(match.label.contains("Nvidia and the rise of parallel computing, part"))
             XCTAssertTrue(match.label.contains("How did Nvidia take graphics chips beyond games?"))
             XCTAssertTrue(match.label.contains("data centers, in part"))
             XCTAssertTrue(match.label.hasSuffix("Listing only"))
@@ -46,15 +48,18 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Nvidia")
         XCTAssertTrue(second.waitForExistence(timeout: 5))
 
-        app.terminate()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        search()
-        XCTAssertGreaterThan(first.frame.height, height)
-        XCTAssertTrue(first.label.contains("data centers, in part"))
-        app.swipeUp()
-        capture("Nvidia at accessibility large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        for size in ["L", "XXXL"] {
+            app.terminate()
+            app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibility" + size]
+            app.launch()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+            search()
+            XCTAssertGreaterThan(first.frame.height, height)
+            XCTAssertTrue(first.label.contains("data centers, in part"))
+            capture("Nvidia field at accessibility " + size)
+            app.swipeUp()
+            capture("Nvidia at accessibility \(size) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        }
     }
 
     func testEligibleAcquiredQuestionNeedsAskAndEditsClearSelection() {
@@ -78,6 +83,27 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Read discussion"].exists)
         XCTAssertFalse(ask.exists)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'On-device selection'")).firstMatch.exists)
+        let clear = app.buttons["search.miss.clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        capture("Completed keyword miss")
+        tap(clear, in: app)
+        XCTAssertTrue(app.staticTexts["Try a search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No matches"].exists)
+    }
+
+    func testEditingListeningRequestReplacesVisibleDraft() {
+        let app = openDiscover()
+        let field = app.textFields["Shows, episodes, comments"]
+        selectTab("Search", in: app, expecting: field)
+        field.tap()
+        field.typeText("45 minutes")
+        let phrase = app.textFields["Episode keyword or phrase"]
+        XCTAssertTrue(phrase.waitForExistence(timeout: 5))
+        field.typeText(" on ferry\n")
+        XCTAssertTrue(phrase.waitForExistence(timeout: 5))
+        XCTAssertEqual(phrase.value as? String, "ferry")
+        XCTAssertTrue(app.buttons["Preview mix"].exists)
+        XCTAssertFalse(app.buttons["Replace Up Next"].exists)
     }
 
     func testRapidEditsFilterRecoveryAndComment() {
