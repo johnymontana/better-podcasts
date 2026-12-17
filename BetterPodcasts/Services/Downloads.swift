@@ -47,6 +47,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private let files: AudioFiles
     private(set) var manifest: [String: DownloadManifest] = [:]
     private var readyByShow: [String: [String: VerifiedAudio]] = [:]
+    private(set) var verifiedCount = 0
+    @ObservationIgnored private(set) var countCheck: Task<Void, Never>?
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var recoveredShows: [String: Podcast] = [:]
     @ObservationIgnored private var records = ListeningRecords()
@@ -95,6 +97,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     @discardableResult
     func connect(_ handler: @escaping (DownloadUpdate) -> Void) -> [DownloadUpdate] {
         onChange = handler
+        refreshVerifiedCount()
         defer { recoveredShows.removeAll() }
         return manifest.keys.compactMap { id in
             guard let record = records[id] else { return nil }
@@ -175,7 +178,27 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     private func indexAudio(_ item: DownloadManifest, for episode: Episode) {
-        readyByShow[episode.showID, default: [:]][episode.id] = item.state == .ready ? item.audio : nil
+        let audio = item.state == .ready ? item.audio : nil
+        guard readyByShow[episode.showID]?[episode.id] != audio else { return }
+        readyByShow[episode.showID, default: [:]][episode.id] = audio
+        refreshVerifiedCount()
+    }
+
+    // Connect once after launch reconciliation. Only changes to the ready
+    // recordings or a return to the foreground need a new check.
+    func refreshVerifiedCount() {
+        guard onChange != nil else { return }
+        countCheck?.cancel()
+        countCheck = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let snapshot = readyAudio(for: manifest.keys)
+            guard let ids = try? await verifiedIDs(in: snapshot) else { return }
+            #if DEBUG
+            await services.fixtures?.beforePublishingDownloadCount?()
+            #endif
+            guard !Task.isCancelled else { return }
+            verifiedCount = ids.count
+        }
     }
 
     func readyAudio(for showID: String) -> [String: VerifiedAudio] {
