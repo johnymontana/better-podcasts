@@ -76,7 +76,7 @@ struct PlayerScreen: View {
                     .foregroundStyle(Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: ShowLink(name: episode.show)) {
+                StudyLink(route: .show(episode.show)) {
                     HStack(spacing: 5) {
                         Text(episode.show).font(.reading(.body))
                         Image(systemName: "chevron.right").font(.caption2.bold())
@@ -157,6 +157,7 @@ struct PlayerScreen: View {
                     .background(Color.action, in: Circle())
             }
             .accessibilityLabel(demo.playing ? "Pause" : "Play")
+            .accessibilityIdentifier("player.toggle")
             Spacer(minLength: 5)
             Button {
                 demo.seek(min(1, progress + 30 / duration))
@@ -209,20 +210,16 @@ struct PlayerScreen: View {
     private var footer: some View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            NavigationLink {
-                TranscriptScreen(episode: episode)
-            } label: {
+            StudyLink(route: .transcript(episode, "")) {
                 Label("Transcript", systemImage: "text.alignleft")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
             }
-            NavigationLink {
-                QueueScreen()
-            } label: {
+            StudyLink(route: .queue) {
                 Label("Up Next", systemImage: "list.bullet")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
-            }
+            }.accessibilityIdentifier("player.queue")
             Menu {
                 Picker("Audio output", selection: $route) {
                     ForEach(["This device", "AirPods", "Living room"], id: \.self) { Text($0).tag($0) }
@@ -397,6 +394,7 @@ struct TranscriptScreen: View {
                     demo.seek(Double(cue.time) / Double(max(episode.minutes * 60, 1)))
                 } label: { label }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("cue.\(cue.time)")
                 .accessibilityHint("Play from \(spokenTime(cue.time))")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             } else {
@@ -459,14 +457,16 @@ struct QueueScreen: View {
 
     var body: some View {
         List {
-            Section("Now playing") {
-                HStack(spacing: 14) {
-                    Cover(episode: demo.current, size: 54).accessibilityHidden(true)
-                    info(demo.current)
-                    Image(systemName: demo.playing ? "waveform" : "pause.fill")
-                        .foregroundStyle(Color.lagoon).accessibilityLabel(demo.playing ? "Playing" : "Paused")
+            if demo.hasPlayer {
+                Section("Now playing") {
+                    HStack(spacing: 14) {
+                        Cover(episode: demo.current, size: 54).accessibilityHidden(true)
+                        info(demo.current)
+                        Image(systemName: demo.playing ? "waveform" : "pause.fill")
+                            .foregroundStyle(Color.lagoon).accessibilityLabel(demo.playing ? "Playing" : "Paused")
+                    }
+                    .listRowBackground(Color.seaGlass)
                 }
-                .listRowBackground(Color.seaGlass)
             }
             if demo.queue.isEmpty {
                 ContentUnavailableView("Nothing up next", systemImage: "list.bullet",

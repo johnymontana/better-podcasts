@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - Library
 
 struct LibraryScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Demo.self) private var demo
     @State private var creating = false
     @State private var name = ""
@@ -22,6 +23,55 @@ struct LibraryScreen: View {
                     .accessibilityLabel("New playlist")
                 }
 
+                Button {
+                    demo.budget = 90
+                    demo.showMix = true
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Build a mix").font(.beach(.title3))
+                            Text("Use your downloads").font(.reading(.subheadline)).foregroundStyle(Color.lagoon)
+                        }
+                        Spacer()
+                        if !typeSize.isAccessibilitySize { Archie(width: 56) }
+                        Image(systemName: "chevron.right").font(.footnote.bold()).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Color.lagoon)
+                    }
+                    .padding(18).background(Color.foam, in: RoundedRectangle(cornerRadius: 22))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Build a mix")
+                OfflineLink()
+
+                VStack(spacing: 0) {
+                    StudyLink(route: .queue) {
+                        collectionLink("Up Next", "text.line.first.and.arrowtriangle.forward", demo.queue.count)
+                    }
+                    Divider()
+                    StudyLink(route: .saved) {
+                        collectionLink("Saved episodes", "bookmark", demo.saved.count)
+                    }
+                    Divider()
+                    StudyLink(route: .history) {
+                        collectionLink("History", "clock.arrow.circlepath", demo.history.count)
+                    }
+                    Divider()
+                    StudyLink(route: .guests(false)) {
+                        collectionLink("Guests", "person.2")
+                    }
+                }.buttonStyle(.plain)
+
+                VStack(spacing: 12) {
+                    Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(demo.playlists) { list in
+                        StudyLink(route: .playlist(list.id)) {
+                            PlaylistLabel(mix: list)
+                        }.buttonStyle(.plain)
+                    }
+                    Button { name = ""; creating = true } label: {
+                        Label("New playlist", systemImage: "plus.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Following").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     if demo.follows.isEmpty {
@@ -31,11 +81,12 @@ struct LibraryScreen: View {
                         ScrollView(.horizontal) {
                             HStack(alignment: .top, spacing: 16) {
                                 ForEach(demo.shows.filter { demo.follows.contains($0.show) }) { episode in
-                                    NavigationLink(value: ShowLink(name: episode.show)) {
+                                    StudyLink(route: .show(episode.show)) {
                                         VStack(alignment: .leading, spacing: 8) {
                                             Cover(episode: episode, size: 98)
                                             Text(episode.show).font(.reading(.subheadline))
-                                                .frame(width: 98, alignment: .leading).lineLimit(2)
+                                                .frame(width: typeSize.isAccessibilitySize ? 220 : 98, alignment: .leading)
+                                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                         }
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel(episode.show)
@@ -45,52 +96,10 @@ struct LibraryScreen: View {
                         }.scrollIndicators(.hidden)
                     }
                 }
-                VStack(spacing: 0) {
-                    NavigationLink { QueueScreen() } label: {
-                        collectionLink("Up Next", "text.line.first.and.arrowtriangle.forward", demo.queue.count)
-                    }
-                    Divider()
-                    NavigationLink { LibraryEpisodes(history: false) } label: {
-                        collectionLink("Saved episodes", "bookmark", demo.saved.count)
-                    }
-                    Divider()
-                    NavigationLink { LibraryEpisodes(history: true) } label: {
-                        collectionLink("History", "clock.arrow.circlepath", demo.history.count)
-                    }
-                    Divider()
-                    NavigationLink { GuestScreen() } label: {
-                        collectionLink("Guests", "person.2")
-                    }
-                }.buttonStyle(.plain)
-
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("Playlists").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button {
-                            demo.budget = 90
-                            demo.showMix = true
-                        } label: {
-                            Label("Build a mix", systemImage: "slider.horizontal.3")
-                                .font(.beach(.subheadline))
-                                .frame(minHeight: 44)
-                        }
-                    }
-                    ForEach(demo.playlists) { list in
-                        NavigationLink { PlaylistDetail(id: list.id) } label: {
-                            PlaylistLabel(mix: list)
-                        }.buttonStyle(.plain)
-                    }
-                    Button { name = ""; creating = true } label: {
-                        Label("New playlist", systemImage: "plus.circle")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                }
             }
             .tripPage()
         }
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
         .playlistNamePrompt("New playlist", presented: $creating, name: $name) {
             demo.playlists.insert(Mix(name: $0, episodes: []), at: 0)
         }
@@ -98,17 +107,21 @@ struct LibraryScreen: View {
 
     private func collectionLink(_ label: String, _ symbol: String, _ count: Int? = nil) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).frame(width: 26).foregroundStyle(Color.lagoon)
-            Text(label).fontWeight(.medium)
-            Spacer()
-            if let count { Text(count, format: .number).foregroundStyle(Color.mutedInk) }
+            Image(systemName: symbol).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 26).foregroundStyle(Color.lagoon)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
+                Text(label).font(.beach(.headline))
+                Spacer(minLength: 0)
+                if let count { Text(count, format: .number).foregroundStyle(Color.mutedInk) }
+            }
             Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
         }
         .padding(.vertical, 5).frame(minHeight: 48).contentShape(Rectangle())
     }
 }
 
-private struct LibraryEpisodes: View {
+struct LibraryEpisodes: View {
     @Environment(Demo.self) private var demo
     let history: Bool
 
@@ -205,7 +218,7 @@ struct AddToPlaylist: View {
     }
 }
 
-private struct PlaylistDetail: View {
+struct PlaylistDetail: View {
     @Environment(Demo.self) private var demo
     @Environment(\.dismiss) private var dismiss
     let id: UUID
@@ -253,6 +266,7 @@ private struct PlaylistDetail: View {
             }
             .confirmationDialog("Delete playlist?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete playlist", role: .destructive) {
+                    if demo.chosenTrip == id { demo.chosenTrip = nil }
                     demo.playlists.removeAll { $0.id == id }
                     dismiss()
                 }
@@ -287,23 +301,45 @@ private struct PlaylistDetail: View {
 
 // MARK: - Offline
 
+struct OfflineLink: View {
+    @Environment(Demo.self) private var demo
+
+    var body: some View {
+        StudyLink(route: .offline) {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.down.circle").font(.title2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Color.lagoon)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Offline").font(.beach(.headline))
+                    Text(demo.downloadSummary).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Color.lagoon)
+            }
+            .padding(16).background(Color.foam, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(.plain).accessibilityLabel("Offline").accessibilityValue(demo.downloadSummary)
+        .accessibilityIdentifier("offline.open")
+    }
+}
+
 struct OfflineScreen: View {
     @Environment(Demo.self) private var demo
-    @State private var chosen: UUID?
     private var downloads: [Episode] { demo.episodes.filter { demo.isLocal($0) } }
-    private var selection: Mix? { demo.playlists.first { $0.id == chosen } }
+    private var selection: Mix? { demo.playlists.first { $0.id == demo.chosenTrip } }
 
     var body: some View {
         @Bindable var demo = demo
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Offline").font(.beach(.largeTitle)).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     Horizon()
                     VStack(alignment: .leading, spacing: 7) {
-                        Label("Ready to play", systemImage: "checkmark.circle.fill")
-                            .font(.beach(.subheadline)).foregroundStyle(Color.verified)
-                            .opacity(downloads.isEmpty ? 0 : 1)
+                        if downloads.isEmpty {
+                            Text(demo.downloadSummary).font(.beach(.headline))
+                        } else {
+                            Label("Ready to play", systemImage: "checkmark.circle.fill")
+                                .font(.beach(.subheadline)).foregroundStyle(Color.verified)
+                        }
                         Text(timeText(downloads.reduce(0) { $0 + demo.remaining($1) }))
                             .font(.beach(.largeTitle)).monospacedDigit()
                         Text("\(downloads.count) downloaded · \(downloads.reduce(0) { $0 + $1.mb }) MB · \(speedText(demo.rate))")
@@ -324,7 +360,7 @@ struct OfflineScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     let heading = Text("Prepare for a trip").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     let picker = Menu {
-                        Picker("Playlist", selection: $chosen) {
+                        Picker("Playlist", selection: $demo.chosenTrip) {
                             Text("Up Next").tag(nil as UUID?)
                             ForEach(demo.playlists) { item in
                                 Text(item.name).tag(Optional(item.id))
@@ -363,7 +399,7 @@ struct OfflineScreen: View {
             }.tripPage()
         }
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Offline").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -374,6 +410,7 @@ private struct PrepareList: View {
     let offersPlayback: Bool
     @State private var preparing = false
     @State private var replace = false
+    @State private var statusVisible = false
 
     private var pending: [Episode] { items.filter { !demo.isLocal($0) } }
     private var ready: [Episode] { items.filter { demo.isLocal($0) } }
@@ -390,12 +427,28 @@ private struct PrepareList: View {
                         .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 ProgressView(value: Double(ready.count), total: Double(items.count))
-                    .tint(Color.lagoon).accessibilityLabel("Available offline")
+                    .tint(Color.lagoon).accessibilityLabel("Trip readiness")
                     .animation(reduceMotion ? nil : .easeInOut, value: ready.count)
+                HStack {
+                    if pending.isEmpty {
+                        Label("Available offline", systemImage: "checkmark.circle.fill")
+                            .font(.beach(.headline)).foregroundStyle(Color.verified)
+                    } else {
+                        Label("Missing audio", systemImage: "exclamationmark.circle")
+                            .font(.beach(.headline))
+                    }
+                    Spacer()
+                    if !offersPlayback && statusVisible {
+                        TripFlair(selection: items.map(\.id), ready: pending.isEmpty)
+                    }
+                }
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: proxy.size)) == true
+                } action: { statusVisible = $0 }
                 if !pending.isEmpty {
                     let total = pending.reduce(0) { $0 + $1.mb }
                     Text("\(total) MB left · \(pending.map(\.title).joined(separator: ", "))")
-                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).lineLimit(2)
+                        .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     if demo.offline {
                         Button("Turn off offline mode") { demo.offline = false }
                             .frame(minHeight: 44)
@@ -405,9 +458,6 @@ private struct PrepareList: View {
                                          icon: preparing ? "stop.fill" : "arrow.down.circle")
                         }
                     }
-                } else {
-                    Label("Available offline", systemImage: "checkmark.circle.fill")
-                        .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                 }
                 if offersPlayback {
                     Button { replace = true } label: {
@@ -443,6 +493,7 @@ private struct PrepareList: View {
 // MARK: - Smart playlist
 
 struct MixBuilder: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Demo.self) private var demo
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -450,12 +501,14 @@ struct MixBuilder: View {
     @State private var saving = false
     @State private var name = ""
     @State private var replacing = false
+    @State private var exclusions = [String]()
+    @State private var reviewed = [Episode]()
 
     private var categories: [String] { Set(demo.episodes.map(\.category)).sorted() }
     private var selected: [Episode] {
         // A tiny bounded knapsack makes the sample respect duration, progress and speed.
         var choices: [Int: [Episode]] = [0: []]
-        for item in demo.episodes where demo.isLocal(item) && (topics.isEmpty || topics.contains(item.category)) {
+        for item in demo.episodes where demo.isLocal(item) && !exclusions.contains(item.id) && (topics.isEmpty || topics.contains(item.category)) {
             let minutes = demo.remaining(item)
             guard minutes > 0, minutes <= demo.budget else { continue }
             for total in stride(from: demo.budget, through: minutes, by: -1) {
@@ -468,8 +521,21 @@ struct MixBuilder: View {
         return choices[choices.keys.max() ?? 0] ?? []
     }
 
+    private func actions(_ result: [Episode]) -> some View {
+        VStack(spacing: 0) {
+            Button { reviewed = result; name = "\(demo.budget)-minute mix"; saving = true } label: {
+                PrimaryLabel("Save as playlist", icon: "plus")
+            }
+            Button("Replace Up Next") { reviewed = result; replacing = true }
+                .font(.beach(.headline)).frame(minHeight: 48)
+        }
+        .frame(maxWidth: 760).padding(.horizontal, 20).padding(.top, 12)
+        .disabled(result.isEmpty).background(Color.sand)
+    }
+
     var body: some View {
         @Bindable var demo = demo
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         let result = selected
         let minutes = result.reduce(0) { $0 + demo.remaining($1) }
         NavigationStack {
@@ -484,11 +550,11 @@ struct MixBuilder: View {
                                 }
                             }
                         } label: {
-                            HStack {
+                            layout {
                                 Label("Time limit", systemImage: "clock")
-                                Spacer()
+                                Spacer(minLength: 0)
                                 Text("\(demo.budget) minutes")
-                                Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
+                                if !typeSize.isAccessibilitySize { Image(systemName: "chevron.up.chevron.down").font(.footnote.bold()) }
                             }.frame(minHeight: 44)
                         }
                         Divider()
@@ -502,12 +568,12 @@ struct MixBuilder: View {
                                 } label: { Label(category, systemImage: topics.contains(category) ? "checkmark" : "circle") }
                             }
                         } label: {
-                            HStack {
+                            layout {
                                 Label("Topics", systemImage: "square.grid.2x2")
-                                Spacer()
+                                Spacer(minLength: 0)
                                 Text(topics.isEmpty ? "All" : topics.sorted().joined(separator: ", "))
                                     .multilineTextAlignment(.trailing)
-                                Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
+                                if !typeSize.isAccessibilitySize { Image(systemName: "chevron.up.chevron.down").font(.footnote.bold()) }
                             }.frame(minHeight: 44)
                         }
                     }
@@ -515,53 +581,73 @@ struct MixBuilder: View {
                     .background(Color.foam, in: RoundedRectangle(cornerRadius: 18))
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                        ProgressView(value: Double(minutes), total: Double(demo.budget)).tint(Color.lagoon)
-                            .accessibilityLabel("Listening time")
-                            .animation(reduceMotion ? nil : .easeInOut, value: minutes)
-                        Text("\(minutes) of \(demo.budget) min · \(speedText(demo.rate)) · Downloads only")
-                            .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
-                        if result.isEmpty {
+                        HStack {
+                            Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            if !result.isEmpty { Archie(width: 44) }
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            layout {
+                                Text("\(minutes) of \(demo.budget) min").font(.beach(.title2))
+                                Spacer(minLength: 0)
+                                Text(speedText(demo.rate)).font(.reading(.subheadline))
+                            }
+                            ProgressView(value: Double(minutes), total: Double(demo.budget))
+                                .tint(PostcardColor.lightForest.color)
+                                .accessibilityLabel("Listening time")
+                                .animation(reduceMotion ? nil : .easeInOut, value: minutes)
+                            Text("\(result.count) \(result.count == 1 ? "download" : "downloads") · \(demo.budget - minutes) min unused")
+                                .font(.reading(.subheadline))
+                        }
+                        .foregroundStyle(PostcardColor.lightGray.color)
+                        .padding(16).background(Color.navy, in: RoundedRectangle(cornerRadius: 18))
+                        if !exclusions.isEmpty {
+                            Button("Undo exclusion", systemImage: "arrow.uturn.backward") {
+                                exclusions.removeLast()
+                            }.frame(minHeight: 44)
+                        }
+                        if demo.downloads.isEmpty {
+                            Text("No playable downloads").font(.beach(.headline))
+                            NavigationLink("Open Offline") { OfflineScreen().demoDestinations() }
+                                .frame(minHeight: 44)
+                        } else if result.isEmpty {
                             ContentUnavailableView("No episodes fit", systemImage: "headphones",
                                 description: Text("Choose another topic, allow more time or download shorter episodes."))
                         }
                         ForEach(result) { episode in
-                            HStack(spacing: 12) {
-                                Cover(episode: episode, size: 54)
-                                VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                layout {
                                     Text(episode.title).font(.beach(.headline))
-                                    Text(episode.show).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                                    Spacer(minLength: 0)
+                                    Text("\(demo.remaining(episode)) min").font(.code())
                                 }
-                                Spacer()
-                                Text("\(demo.remaining(episode)) min").font(.code())
-                            }.padding(.vertical, 4)
+                                Text(episode.show).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                                Button("Exclude from this mix") { exclusions.append(episode.id) }
+                                    .font(.beach(.subheadline)).frame(minHeight: 44)
+                                    .accessibilityLabel("Exclude \(episode.title) from this mix")
+                            }
+                            Divider()
                         }
                     }
+                    if typeSize.isAccessibilitySize { actions(result) }
                 }.tripPage()
             }
             .background(Color.sand.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 0) {
-                    Button { name = "\(demo.budget)-minute mix"; saving = true } label: {
-                        PrimaryLabel("Save as playlist", icon: "plus")
-                    }
-                    Button("Replace Up Next") { replacing = true }
-                        .font(.beach(.headline)).frame(minHeight: 48)
-                }
-                .frame(maxWidth: 760).padding(.horizontal, 20).padding(.top, 12)
-                .disabled(result.isEmpty).background(Color.sand)
+                if !typeSize.isAccessibilitySize { actions(result) }
             }
             .navigationTitle("Build a mix").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .playlistNamePrompt("Save playlist", presented: $saving, name: $name) {
-                guard !selected.isEmpty else { return }
-                demo.playlists.insert(Mix(name: $0, episodes: selected), at: 0)
+                guard !reviewed.isEmpty, reviewed == selected else { return }
+                demo.playlists.insert(Mix(name: $0, episodes: reviewed), at: 0)
                 dismiss()
             }
-            .confirmationDialog("Replace your current queue?", isPresented: $replacing, titleVisibility: .visible) {
+            .alert("Replace your current queue?", isPresented: $replacing) {
+                Button("Cancel", role: .cancel) {}
                 Button("Replace Up Next") {
-                    guard !selected.isEmpty else { return }
-                    demo.queue = selected
+                    guard !reviewed.isEmpty, reviewed == selected else { return }
+                    demo.queue = reviewed
                     dismiss()
                 }
             }
@@ -569,7 +655,7 @@ struct MixBuilder: View {
     }
 }
 
-private extension View {
+extension View {
     func tripPage() -> some View {
         self.foregroundStyle(Color.ink)
             .tint(Color.lagoon)
