@@ -390,8 +390,12 @@ private struct SearchResults: View {
             if evidence.failed {
                 Button("Discussion excerpts unavailable. Try again") { evidence.retry() }
             } else if let question, let snapshot = evidence.snapshot, !snapshot.sources.isEmpty {
-                AnswerPrompt(question: question, query: query, sources: snapshot.sources) { source in
-                    evidence.invalidate(source, from: snapshot.id)
+                // Insert the prompt and its sources as one row. At large text sizes
+                // separate lazy rows can loop while replacing the show’s discussion link.
+                VStack(alignment: .leading, spacing: 16) {
+                    AnswerPrompt(question: question, query: query, sources: snapshot.sources) { source in
+                        evidence.invalidate(source, from: snapshot.id)
+                    }
                 }
             }
             if !matches.isEmpty {

@@ -103,7 +103,9 @@ final class AnswerSettingsTests: XCTestCase {
         let app = openDiscover(largeText: true, model: "disabled")
         app.buttons["Settings"].tap()
         tap(app.buttons["Clear summaries"], in: app)
-        XCTAssertTrue(app.staticTexts["Summaries cleared."].waitForExistence(timeout: 5))
+        let cleared = app.staticTexts["Summaries cleared."]
+        if !cleared.exists { app.swipeUp() }
+        XCTAssertTrue(cleared.waitForExistence(timeout: 5))
         capture("Clear summaries at accessibility large")
         app.buttons["Done"].tap()
         app.buttons["Search"].firstMatch.tap()
@@ -111,7 +113,10 @@ final class AnswerSettingsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Turn on Apple Intelligence in Settings, then check again."].exists)
         capture("Search with unavailable model")
         tap(app.buttons["Why do people like Acquired?"], in: app)
+        // The show’s initial link also says “Read discussion”. Wait for the local reply.
+        XCTAssertTrue(app.buttons["source.post.50877348"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        capture("Discussion sources at accessibility large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         tap(app.buttons["Read discussion"], in: app)
         XCTAssertTrue(app.navigationBars["Hacker News"].waitForExistence(timeout: 5))
     }
