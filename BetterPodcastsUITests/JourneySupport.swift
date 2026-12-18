@@ -143,7 +143,7 @@ extension XCTestCase {
     }
 
     func createPlaylist(_ app: XCUIApplication, named name: String) {
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app)
         tap(app.buttons["Playlists"], in: app)
         app.buttons["New Playlist"].tap()
         let alert = app.alerts.firstMatch
