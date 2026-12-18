@@ -1,14 +1,23 @@
 # Related Podcasts
 
-Native SwiftUI podcast player for iPhone and iPad. Target iOS 17+ with Swift 6.
-Start with the [app overview](README.md), [architecture](README.md#architecture),
-[Relate graph](README.md#relate) and [player guide](Docs/PlayerGuide.md).
-The [delivery guide](Docs/Delivery.md)
-maps the six phases to [PR #43](https://github.com/johnymontana/better-podcasts/pull/43)
-and the [five outstanding release reviews](Docs/Delivery.md#evidence-and-sign-off).
-Check for existing work and blockers before picking an issue. Treat the
-[original discovery plan](Docs/OfflineDiscovery.md) and its simulator probe as history.
-Keep the issue's Dependencies list and GitHub blockers consistent when reshaping work.
+Related Podcasts is a native SwiftUI player for iPhone and iPad, built with Swift 6
+for iOS 17+. Start with the [app overview](README.md), [player guide](Docs/PlayerGuide.md),
+[architecture](README.md#architecture) and [Relate graph](README.md#relate).
+Use the [documentation index](Docs/README.md) for test procedures and data sources
+and the [contributing guide](CONTRIBUTING.md) for reports and pull requests.
+
+| Working on | Start here |
+| --- | --- |
+| Production behavior | [RelatedPodcasts](RelatedPodcasts.xcodeproj) · `BetterPodcasts/`, `BetterPodcastsTests/` and `BetterPodcastsUITests/` |
+| Design and interaction | [RelatedPodcastsDesign](DesignSpike/RelatedPodcastsDesign.xcodeproj) · `DesignSpike/` and the [shared identity](Shared/Identity/) |
+| Catalog or episode evidence | [Reviewed data](Data/Discussion/2026-12-15/Review.md) · [starter pipeline](StarterCatalog/README.md) |
+| Recovery or upgrades | [Open retry work](Docs/Delivery.md#download-recovery) · [schema publication](Docs/adr/0037-schema-publication.md) · [transfer recovery](Docs/adr/0038-transfer-recovery.md) |
+
+Check [current work](Docs/Delivery.md) and blockers before picking an issue.
+Keep the issue’s Dependencies list and GitHub blockers consistent when reshaping work.
+The [original plan](Docs/OfflineDiscovery.md) and its simulator probe are historical.
+Keep the [independent research graph](HNPodcastGraph/README.md) and its raw data
+outside the app and release catalog.
 
 ## Design target and listener stories
 
@@ -40,7 +49,7 @@ and the listener's story ID (e.g. L3) serve different purposes. Keep both.
   screenshots and individual story headings on GitHub. Include the screen route
   and a concrete design check. Keep the story guide's backlinks in sync. For
   infrastructure and QA, name the listener journey being protected.
-- For UI changes, compare the production flow with the mock on iPhone and iPad.
+- For UI changes, compare the production flow with Postcard on iPhone and iPad.
   Check larger text, dark appearance, VoiceOver labels and Reduce Motion. Cite
   the story IDs, evidence and intentional differences in the change description.
 - Keep the mock's sample content and simulated services in `DesignSpike/`. The
@@ -54,7 +63,9 @@ and the listener's story ID (e.g. L3) serve different purposes. Keep both.
 Keep the [architecture](Docs/Diagrams/Architecture.svg) and [graph](Docs/Diagrams/RelateGraph.svg)
 in sync with changes to the app. Use circles for graph nodes and label arrows
 with the stored relationship types. Refresh [production screenshots](Docs/Screenshots/)
-when a documented route changes. Identify any test data in the caption.
+when a documented route changes. Keep the [README tour](Docs/Showcase/README.md)
+and [test evidence](Docs/Journeys.md) distinct. Identify the device, scheme,
+appearance, fixtures and any staged listening state. Use a disposable library.
 
 ## Before changing a contract
 
@@ -73,8 +84,9 @@ relate --load Docs --mode table \
 - A proposal can land alone. Its implementation merges with the governing decision
   accepted in the same change or earlier. Record agreement in review. Cite the ADR
   in the change description. Replace accepted decisions with a linked successor
-  and preserve their reasoning. Acceptance of ADRs 0001–0030 records technical
-  agreement. Track hardware evidence and release decisions separately.
+  and preserve their reasoning. Follow [replacement links](Docs/adr-vault.md#replacements)
+  to the current contract. Track [hardware evidence and release decisions](Docs/Delivery.md#evidence-and-sign-off)
+  separately from technical agreement.
 - Hand-edit `Docs/adr/`. Use `--load Docs` or `-d Docs --read-only` for queries.
   Never open the tracked vault writable. If the CLI is unavailable, read the
   Markdown directly and report that validation remains outstanding.
@@ -108,6 +120,10 @@ relate --load Docs --mode table \
   filters by verified audio without changing that policy. Recheck files at use,
   respect all pins and [confirm playback](Docs/adr/0013-confirmed-playback.md)
   before advancing Up Next or adding to History. Preserve position and order on failure.
+- **Trip preparation.** Home and Library share the Offline selection. Explicit
+  sheets own their [drafts](BetterPodcasts/Model/Trip.swift). Recheck the chosen
+  window, publication and recording before using a preview. Keep an unsuccessful
+  save retryable without changing a different selection.
 - **Optional features.** Keep keyword and graph search, mixes and playback usable
   without a model. [Embeddings](Docs/RankingEvaluation.md) and [single-download speech](Docs/TranscriptEvaluation.md)
   are Debug evaluations. Bulk speech stays disabled. [On-device answers](Docs/AnswerEvaluation.md)
@@ -125,8 +141,10 @@ use the shared `RelatedPodcasts` scheme. The test targets are `RelatedPodcastsTe
 and `RelatedPodcastsUITests`. Keep the existing `BetterPodcasts*/` source directories,
 bundle identifiers and `BetterPodcasts.rl` path. For file membership, target
 settings, Info.plist or package changes, edit [project.yml](project.yml) and run
-`xcodegen generate`. Review generated project, scheme, plist and SwiftPM lockfile
-changes. Keep Relate pinned to 1.6.0 unless deliberately upgrading it. See
+`xcodegen generate`. For the [design project](DesignSpike/project.yml), run
+`(cd DesignSpike && xcodegen generate)`. Review generated project, scheme,
+plist and SwiftPM lockfile changes. Keep Relate pinned to 1.6.0 unless
+deliberately upgrading it. See
 [CI](Docs/CI.md#run-locally) for Xcode 26.6, iOS 26.5 and XcodeGen 2.46.0.
 
 ```sh
@@ -143,7 +161,9 @@ xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   [live publisher tests](Docs/CI.md#live-publishers) should skip. They require
   `TEST_RUNNER_BP_LIVE_TESTS=1`.
 - To run the isolated CI checks on the pinned simulator, use
-  `bash scripts/ci/test.sh RelatedPodcasts "$(mktemp -d)"`. For a new request path
+  `bash scripts/ci/test.sh RelatedPodcasts "$(mktemp -d)"`. For Postcard use
+  `bash scripts/ci/test.sh RelatedPodcastsDesign "$(mktemp -d)"`. Keep the
+  [protected GitHub check names](Docs/CI.md) stable. For a new request path
   extend [isolation tests](BetterPodcastsTests/FixtureIsolationTests.swift) and
   repeat the [strict flight test](Docs/FlightTest.md#pull-request-smoke-test).
   Record actual device traffic, transfers, interruptions, lock-screen playback and

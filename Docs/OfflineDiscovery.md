@@ -4,8 +4,9 @@
 
 > This plan predates implementation and catalog review. For current behavior see
 > the [player guide](PlayerGuide.md), [current graph](../README.md#relate), [accepted decisions](adr-vault.md) and
-> [release checks](Delivery.md#evidence-and-sign-off). The [approved snapshot](../Data/Discussion/2026-12-14/Review.md)
-> contains 318 shows and 897 listings. The 324 shows and 972 listings below refer
+> [release checks](Delivery.md#evidence-and-sign-off). The [current snapshot](../Data/Discussion/2026-12-15/Review.md)
+> includes 318 shows and 977 listings, up from [897 listings](../Data/Discussion/2026-12-14/Review.md).
+> The 324 shows and 972 listings below refer
 > to the original catalog and proposed workload. The app uses deterministic search.
 > [Semantic ranking](RankingEvaluation.md) and [speech](TranscriptEvaluation.md)
 > remain evaluations. [Local answers](AnswerEvaluation.md) start off and show

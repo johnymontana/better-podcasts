@@ -325,7 +325,8 @@ Keep separate records for the signed fixture tests and release candidate.
 
 ### Launch and resume checks for #18
 
-**Pending for #50, #59 and #60.** On December 15 no authorized test hardware
+**Device evidence pending under #18.** The numbers below trace the original
+implementation issues. On December 15 no authorized test hardware
 was connected and [#18](https://github.com/johnymontana/better-podcasts/issues/18)
 had no matching device results. The independent #18 device tester owns all three
 reruns on the [device matrix](Baselines.md#hardware-run-sheet-for-18). Record

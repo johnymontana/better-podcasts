@@ -69,7 +69,7 @@ Every bundled listing needs a confirmed catalog show, a stable show-scoped episo
 
 ## Listener journey
 
-Follow [D1](../../../DesignSpike/UserStories.md#d1-browse-the-local-catalog), [D2](../../../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and [L1](../../../DesignSpike/UserStories.md#l1-save-queue-and-resume) in the [Postcard project](../../../DesignSpike/BetterPodcastsDesign.xcodeproj).
+Follow [D1](../../../DesignSpike/UserStories.md#d1-browse-the-local-catalog), [D2](../../../DesignSpike/UserStories.md#d2-trace-recommendations-to-hn) and [L1](../../../DesignSpike/UserStories.md#l1-save-queue-and-resume) in the [Postcard project](../../../DesignSpike/RelatedPodcastsDesign.xcodeproj).
 
 1. **[Discover](../../../DesignSpike/Previews/home.png)** shows a single navigation row under the show shelf. Its accessible name is **Episodes mentioned on HN**. Opening it leaves **New episodes** and its filters unchanged.
 2. **Episodes mentioned on HN** shows confirmed mentions first. Place possible episodes under their own heading, with the reason for uncertainty visible in each row. A listener can tell what is uncertain without opening the post. Show the podcast, episode label, date when known and audio status. For an eligible listing, distinguish **Listing only** from **Downloaded** using a verified file check. A **Listing unavailable** row opens its source, with no media or library controls.

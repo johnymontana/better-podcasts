@@ -7,6 +7,14 @@ Compare the [Postcard Offline screen](../DesignSpike/Previews/offline.png) and
 and Discover → show → episode in the current player. The badge and the playable
 list must agree. See [Trip preparation](#trip-preparation) for the dashboard totals.
 
+## Recovery after an interruption
+
+Follow [ADR 0037](adr/0037-schema-publication.md) for publishing an upgraded library
+and [ADR 0038](adr/0038-transfer-recovery.md) for matching a transfer to its recording.
+Use the [interruption procedure](FlightTest.md#launch-and-resume-checks-for-18)
+to verify both across relaunch. The [retry follow-ups](Delivery.md#download-recovery)
+track incomplete recovery after a failed manifest write and how a blocked retry is reported.
+
 ## Simulator
 
 Run the production scheme with the bundled audio and temporary Relate stores.

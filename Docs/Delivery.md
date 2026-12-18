@@ -1,20 +1,29 @@
 # Implementing Related Podcasts
 
-[PR #43](https://github.com/johnymontana/better-podcasts/pull/43) covers 37 implementation
-issues. The phase map below identifies which issue covers each
-part of the player. **Five [release reviews](#evidence-and-sign-off) remain open.**
-Start with [#18](https://github.com/johnymontana/better-podcasts/issues/18) for the first offline release. [#24](https://github.com/johnymontana/better-podcasts/issues/24), [#29](https://github.com/johnymontana/better-podcasts/issues/29) and [#34](https://github.com/johnymontana/better-podcasts/issues/34) each depend on [#18](https://github.com/johnymontana/better-podcasts/issues/18).
-[#42](https://github.com/johnymontana/better-podcasts/issues/42) follows all three decisions, including any decision to hold a feature.
+Start with the [player guide](PlayerGuide.md) for current behavior or the
+[production comparison](Journeys.md) for the nine listener stories on iPhone
+and iPad. The [six phases](#phase-1) below trace the original 37 implementation
+issues to [PR #43](https://github.com/johnymontana/better-podcasts/pull/43).
 
-See the [player guide](PlayerGuide.md), [architecture](../README.md#architecture), [engineering rules](../AGENTS.md) and
-[accepted decisions](adr-vault.md). The [original discovery plan](OfflineDiscovery.md)
-preserves the proposal and early experiments.
+## Since the first six phases
 
-The [production comparison](Journeys.md) follows the current `RelatedPodcasts`
-scheme from Home on iPhone and iPad. Compare its screenshots with
-[Postcard](../DesignSpike/Walkthrough.md) in `RelatedPodcastsDesign`. These
-simulator observations supplement the phase history and leave the release
-decisions below open.
+| Change | What to check now |
+| --- | --- |
+| [#75 · Related Podcasts](https://github.com/johnymontana/better-podcasts/pull/75) | Start on Home. Compare the [four destinations and iPad sidebar](Journeys.md) with [Postcard](../DesignSpike/Walkthrough.md). The app and schemes have new names. The installed library keeps its identity. |
+| [#74 · Cold launch](https://github.com/johnymontana/better-podcasts/pull/74) | Time the first usable show on Home. Keep [simulator measurements](Baselines.md#home-launch-comparison) separate from the two-second device target. |
+| [#70 · Library recovery](https://github.com/johnymontana/better-podcasts/pull/70) | [Interrupt and reopen](FlightTest.md#launch-and-resume-checks-for-18) fresh and upgraded stores. Check recordings and pending transfers after relaunch. |
+| [#69 · Episode mentions](https://github.com/johnymontana/better-podcasts/pull/69) | Follow [confirmed and possible matches](PlayerGuide.md#episodes-mentioned-on-hn) from the reviewed discussion. Check that unavailable listings retain their sources. |
+| [#62 · Browsing and offline use](https://github.com/johnymontana/better-podcasts/pull/62) | Browse cached listings and check [playlist readiness](MediaDownloads.md#trip-preparation) before disconnecting. |
+| [#63 · Research](https://github.com/johnymontana/better-podcasts/pull/63) | The [standalone study](../HNPodcastGraph/README.md) has its own data and review process. Only the [approved snapshot](../Data/Discussion/2026-12-15/Review.md) supplies the app’s discussion. |
+
+## Download recovery
+
+Three follow-ups to [ADR 0038](adr/0038-transfer-recovery.md) cover **L2**.
+Check the linked issues for assignments, blockers and the latest status.
+
+- [#71](https://github.com/johnymontana/better-podcasts/issues/71) · Recover a completed recording on retry when writing its manifest failed.
+- [#72](https://github.com/johnymontana/better-podcasts/issues/72) · Report the cause of a blocked retry exactly once.
+- [#73](https://github.com/johnymontana/better-podcasts/issues/73) · Use the same rules to choose between staged and saved recordings across recovery paths.
 
 ## Pick up an issue
 
@@ -113,9 +122,11 @@ decisions below open.
 
 ## Evidence and sign-off
 
-[Technical agreement on ADRs 0001–0034](adr-vault.md#review-and-replace)
-and catalog distribution approval are separate from a release decision.
-Keep these issues open for independent hardware evidence and maintainer review.
+The [current decisions](adr-vault.md#current-decisions) record engineering
+agreements. Catalog approval covers distribution of a specific snapshot.
+Five release reviews still require independent hardware evidence and maintainer
+review. Start with **#18**. It precedes **#24**, **#29** and **#34**.
+**#42** follows all three decisions, including decisions to hold a feature.
 
 | Review | Required evidence |
 | --- | --- |

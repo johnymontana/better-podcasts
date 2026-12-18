@@ -7,6 +7,32 @@ The app's [listening library](adr/0003-on-device-library.md) uses a separate
 Relate database, `BetterPodcasts.rl`. Keep vault queries on `Docs` and use
 temporary stores for app tests.
 
+## Current decisions
+
+Of the 38 records, **34 are accepted** and **four have successors**. Start with
+the decision for the behavior you intend to change. The [release reviews](Delivery.md#evidence-and-sign-off)
+track hardware evidence and which optional capabilities can ship.
+
+| Area | Decision number and subject |
+| --- | --- |
+| Catalog and evidence | [0002 Show eligibility](adr/0002-discussion-catalog.md) · [0031 Episode evidence](adr/0031-reviewed-episode-evidence.md) · [0032 Starter listings](adr/0032-mentioned-episode-listings.md) · [0033 Joint publication](adr/0033-joint-publication.md) · [0034 Retention](adr/0034-reviewed-episode-retention.md) |
+| Library and recovery | [0003 On-device graph](adr/0003-on-device-library.md) · [0004 Migration](adr/0004-library-migration.md) · [0037 Schema checkpoints](adr/0037-schema-publication.md) · [0038 Transfer identity](adr/0038-transfer-recovery.md) |
+| Offline listening | [0006 Media manifest](adr/0006-media-manifest.md) · [0011 Offline mode](adr/0011-offline-mode.md) · [0014 Trip pins](adr/0014-trip-pins.md) · [0020 Artwork](adr/0020-offline-artwork.md) |
+| Playback and mixes | [0013 Confirmed playback](adr/0013-confirmed-playback.md) · [0015 Eligibility](adr/0015-episode-eligibility.md) · [0018 Player controls](adr/0018-player-controls.md) · [0021 Time limits](adr/0021-time-limited-mixes.md) |
+| Search and discovery | [0010 Topics](adr/0010-reviewed-topics.md) · [0012 Text search](adr/0012-local-text-search.md) · [0019 Note passages](adr/0019-note-passages.md) · [0025 Intents](adr/0025-search-intents.md) · [0026 Similar episodes](adr/0026-similar-episodes.md) |
+| Transcripts and guests | [0017 Guest credits](adr/0017-guest-credits.md) · [0023 Publisher transcripts](adr/0023-publisher-transcripts.md) · [0027 Passages](adr/0027-transcript-passages.md) · [0028 Local speech](adr/0028-local-speech.md) |
+| Ranking and answers | [0016 Local answers](adr/0016-local-answers.md) · [0022 Embeddings](adr/0022-local-embeddings.md) · [0024 Hybrid retrieval](adr/0024-hybrid-retrieval.md) · [0029 Citations](adr/0029-answer-citations.md) · [0030 Summary cache](adr/0030-summary-cache.md) |
+| Engineering and research | [0001 Decision log](adr/0001-markdown-decision-log.md) · [0035 Independent research graph](adr/0035-hn-research-graph.md) · [0036 Evidence revisions](adr/0036-hn-evidence-revisions.md) |
+
+### Replacements
+
+| Earlier decision | Current decision | What changed |
+| --- | --- | --- |
+| [0005 Starter catalog](adr/0005-starter-catalog.md) | [0032 Mentioned episodes](adr/0032-mentioned-episode-listings.md) | Include reviewed episodes beyond the newest listings. |
+| [0007 Episode pages](adr/0007-episode-pages.md) | [0033 Joint publication](adr/0033-joint-publication.md) | Publish the starter and its supporting discussion together. |
+| [0008 Feed refresh](adr/0008-feed-refresh.md) | [0034 Retention](adr/0034-reviewed-episode-retention.md) | Keep active reviewed listings through a publisher refresh. |
+| [0009 Discussion](adr/0009-discussion.md) | [0031 Episode evidence](adr/0031-reviewed-episode-evidence.md) | Track certainty and availability for each episode association. |
+
 ## Find a decision
 
 Run these from the repository root with the [Relate 1.6.0 CLI](https://github.com/relatedb/relate/releases/tag/v1.6.0).
@@ -121,7 +147,7 @@ REFERENCES:
 
 ## Review and replace
 
-The project accepted ADRs 0001–0030. The [implementation review](https://github.com/johnymontana/better-podcasts/pull/43)
+The first 30 decisions established the player’s original contracts. The [implementation review](https://github.com/johnymontana/better-podcasts/pull/43)
 and [acceptance change](https://github.com/johnymontana/better-podcasts/commit/1e61ba776022f66a803d4a0660fc755a828ee630)
 record technical agreement on 0004–0030. For example, [ADR-0028](adr/0028-local-speech.md)
 accepts a Debug evaluation while individual and bulk speech stay off for release.
@@ -132,6 +158,12 @@ at `165ac50` governs ADRs 0031–0034. They replace 0009, 0005, 0007 and 0008
 respectively for episode evidence, listing selection, joint publication and
 retention. The [catalog approval](../Data/Discussion/2026-12-15/Review.md)
 covers distribution of the exact reviewed data separately.
+
+[PR #63](https://github.com/johnymontana/better-podcasts/pull/63) introduced the
+[research graph](../HNPodcastGraph/README.md) governed by 0035 and 0036. Its
+source material stays outside the app. [PR #70](https://github.com/johnymontana/better-podcasts/pull/70)
+added 0037 and 0038 for interrupted upgrades and background transfers. See
+[open recovery work](Delivery.md#download-recovery) for remaining retry cases.
 
 - **Proposed** (`proposed`) is open for discussion. It can land as documentation
   ahead of implementation. Cite a possible predecessor via `REFERENCES` only.

@@ -1,6 +1,6 @@
 # Related Podcasts · Listener stories
 
-The design question is whether someone can go from a trusted recommendation to a flight's worth of listening without confusing searchable material with audio on the phone. Each story below describes the target experience. The [Postcard design app](README.md) uses local fixtures to rehearse these interactions. The backlog links include implementation, infrastructure and verification work for each story. One issue can support several stories.
+The design question is whether someone can go from a trusted recommendation to a flight's worth of listening without confusing searchable material with audio on the phone. Each story below describes the target experience. The [Postcard design app](README.md) uses local fixtures to rehearse these interactions. Compare them with the [production journeys](../Docs/Journeys.md) and [screenshot tour](../Docs/Showcase/README.md). The backlog links include implementation, infrastructure and verification work for each story. One issue can support several stories.
 
 ## Find a show and judge the evidence
 

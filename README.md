@@ -1,18 +1,68 @@
-# Related Podcasts
-
-A native SwiftUI podcast player for iPhone and iPad, built around one conversation, [Ask HN: Best podcasts of 2026?](https://news.ycombinator.com/item?id=50876124). Every show traces to the original post or a reply. Follow a recommendation back to its source, build a playlist and take it offline.
-
 <p align="center">
-  <a href="Docs/Screenshots/FirstRun.png"><img src="Docs/Screenshots/FirstRun.png" width="31%" alt="Home with two local shows, no downloaded audio and an empty queue"></a>
-  <a href="Docs/Screenshots/Home.png"><img src="Docs/Screenshots/Home.png" width="31%" alt="A paused episode under Continue listening and two episodes in Up Next"></a>
-  <a href="Docs/Screenshots/Discover.png"><img src="Docs/Screenshots/Discover.png" width="31%" alt="Acquired and Hardcore History with a link to two recommendations"></a>
+  <img src="Shared/Identity/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="80" height="80" alt="">
 </p>
 
-**First visit · Returning listener · Shared recommendations.** On your first visit, open a show or choose **See all** for the full catalog. When you return, **Continue listening** puts the current episode first. Tap **Resume** to play or open the mini player to adjust speed, set a sleep timer or edit Up Next.
+<h1 align="center">Related Podcasts</h1>
 
-These [production screenshots](Docs/Journeys.md) use isolated simulator libraries. The first two show a two-show fixture and a returning test listener. Discover uses the reviewed recommendations with test listings. A new installation has no recordings, playback history or sample player.
+<p align="center">
+  An offline-first podcast player for iPhone and iPad.<br>
+  Find shows recommended together on Hacker News and build a mix for the ride home.
+</p>
 
-[Run the app](#run) · [Player guide](Docs/PlayerGuide.md) · [Architecture](#architecture) · [Relate](#relate) · [Device checks](Docs/Delivery.md#evidence-and-sign-off)
+<p align="center">
+  <a href="#run">Run in Xcode</a> ·
+  <a href="Docs/Showcase/README.md">Screenshot tour</a> ·
+  <a href="Docs/PlayerGuide.md">Player guide</a> ·
+  <a href="#relate">Explore the graph</a> ·
+  <a href="Docs/README.md">All docs</a>
+</p>
+
+<p align="center">
+  <a href="Docs/Showcase/Discover.png"><img src="Docs/Showcase/Discover.png" width="31%" alt="Discover connects Acquired and Hardcore History above a row of show covers"></a>
+  <a href="Docs/Showcase/NowPlaying.png"><img src="Docs/Showcase/NowPlaying.png" width="31%" alt="Now Playing in dark mode with Acquired artwork, a waveform, speed controls, Transcript and Up Next"></a>
+  <a href="Docs/Showcase/Offline.png"><img src="Docs/Showcase/Offline.png" width="31%" alt="Offline mode with all three Up Next episodes ready and Archie beside the confirmation"></a>
+</p>
+
+*Discover · Now Playing · Offline* — iPhone 17 Pro Simulator. The [tour](Docs/Showcase/README.md#about-these-screenshots) uses the reviewed catalog, cached artwork, staged listening activity and silent test recordings.
+
+Every show traces back to the [2026 Ask HN podcast discussion](https://news.ycombinator.com/item?id=50876124). [Relate](#relate) connects the recommendations, episode listings and your library on the device. No account or database server is required.
+
+**SwiftUI** · **iOS 17+** · [Architecture](#architecture) · [Contribute](CONTRIBUTING.md)
+
+## Offline discussion
+
+**What do Acquired and Dan Carlin’s Hardcore History have in common?** Two people recommended both. In **Discover → Recommended together**, tap either cover to explore the show, or choose **See who recommended both** to follow the evidence.
+
+In the app, choose **Contributor 7** to inspect [item 50877348](https://news.ycombinator.com/item?id=50877348). You can move up to the [parent comment](https://news.ycombinator.com/item?id=50876509), follow a reply or save the Acquired episode **How Visa built its payment network**. On a wide iPad, the pair stays in view as you explore the thread.
+
+[![Dark iPad layout with the sidebar, two connected covers in Discover and the selected Hacker News item beside them, including the Visa episode and a reply](Docs/Showcase/Discussion-iPad.png)](Docs/Showcase/Discussion-iPad.png)
+
+*The iPad Pro Simulator shows the reviewed discussion with cached covers. The [offline reader](Docs/PlayerGuide.md#offline-discussion) keeps contributor numbers, relationships and episode matches. Original usernames and comment text stay on Hacker News.*
+
+## Find your way around
+
+| Open | Try this |
+| --- | --- |
+| **Home** | Pick a show on your first visit. Later, use **Continue listening** to resume an unfinished episode or open the mini player to change speed, set a sleep timer or edit Up Next. |
+| **Discover** | Browse the catalog or open [Episodes mentioned on HN](Docs/PlayerGuide.md#episodes-mentioned-on-hn). See which links are confirmed, which are possible and which still lack a listing. |
+| **Library** | Organize your queue, playlists and saved episodes. Open [Guests](Docs/PlayerGuide.md#guest-coverage) to find people explicitly credited on two or more shows you follow. |
+| **Search** | Find a phrase in cached notes or a [saved transcript](Docs/PlayerGuide.md#read-and-seek). Jump to a passage when its timing is verified against the local recording. |
+
+Each destination keeps your place. The iPad sidebar also opens Offline and Up Next. In **Home → Settings**, choose **System**, **Light** or **Dark**. **About** explains the role of Relate.
+
+## Take a playlist offline
+
+1. **Build a mix.** In **Library → Build a mix**, choose 30–180 minutes. The preview fits unfinished listening time at your playback speed. Exclude an episode without deleting it, then save the mix as a playlist. You can also [make a playlist by hand](Docs/PlayerGuide.md#library-playlists-and-mixes).
+2. **Check the trip.** Open **Home → Offline → Prepare for a trip**. Select Up Next, a playlist or a show. While connected, choose **Make available offline → Prepare now**. Wait for **Available offline** on that selection.
+3. **Disconnect.** Turn on **Offline mode** and wait for **Network activity is paused**. Use **Search → On this device** to show only verified downloads. This filter works independently of Offline mode.
+
+[See a mix for a 90-minute ride](Docs/Showcase/README.md#build-a-mix) · [Recover a missing download](Docs/PlayerGuide.md#downloads-and-trips) · [Check what counts as ready](Docs/MediaDownloads.md#trip-preparation)
+
+### What comes with the app?
+
+The app starts with [318 shows](BetterPodcasts/Resources/Catalog.json) and **no audio or listening history**. The [starter catalog](StarterCatalog/README.md) adds 977 listings across 300 shows locally. The other 18 need a first refresh. **Listing only** means you can inspect and save the episode before downloading it.
+
+Connect to refresh publisher titles and notes, fetch artwork and transcripts, stream or download audio, or visit Hacker News. Saved text, playlists, verified downloads and the [reviewed discussion](Data/Discussion/2026-12-15/Review.md) work offline. Search, mixes and playback work without a model. [On-device answers](Docs/PlayerGuide.md#on-device-answers) start off.
 
 ## Run
 
@@ -22,51 +72,7 @@ These [production screenshots](Docs/Journeys.md) use isolated simulator librarie
 
 The project and shared scheme are included. If you change the target structure, edit `project.yml` and regenerate with `xcodegen generate`.
 
-## Find your way around
-
-Use **Home**, **Discover**, **Library** and **Search** to switch between activities. Each keeps your place. A wide [iPad with the reviewed pair and test listings](Docs/Screenshots/iPad.png) shows the list and detail beside the sidebar, with shortcuts to Offline and Up Next. On smaller screens use Home or Library to open Offline.
-
-The gear on Home or Discover opens **Settings**. Choose **System**, **Light** or **Dark** for appearance. **About** explains how Relate connects recommendations and listening on the device. On-device answers start off.
-
-## Offline discussion
-
-Open **[Discover → Episodes mentioned on HN](Docs/PlayerGuide.md#episodes-mentioned-on-hn)** to browse confirmed mentions and possible matches before refreshing a feed. Tap a listing to save it or add it to Up Next. Under **From Hacker News**, choose a source to read the thread offline.
-
-In **Discover → Recommended together**, tap either cover to open its show. Choose **See who recommended both** to find the two people who recommended **Acquired** and **Dan Carlin’s Hardcore History**. The same evidence is available on Acquired under **Also recommended**. Open item [50877348](https://news.ycombinator.com/item?id=50877348) to see the two positive mentions, its parent and its reply. The other contributor’s [post](https://news.ycombinator.com/item?id=50876509) is one tap away in the same list.
-
-<p align="center">
-  <a href="Docs/Screenshots/Recommendations.png"><img src="Docs/Screenshots/Recommendations.png" width="31%" alt="Two contributors recommended Acquired and Hardcore History, with their source item IDs"></a>
-  <a href="Docs/Screenshots/Discussion.png"><img src="Docs/Screenshots/Discussion.png" width="31%" alt="Item 50877348 with a parent, a reply and positive show mentions"></a>
-  <a href="Docs/Screenshots/Search.png"><img src="Docs/Screenshots/Search.png" width="31%" alt="Local results for Nvidia in Acquired episodes, marked Listing only"></a>
-</p>
-
-**Shared recommendations · Source thread · Local search.** The first two screens use reviewed post links with synthetic episode listings. Search uses two fictional Nvidia listings. The [December 15 snapshot](Data/Discussion/2026-12-15/Review.md) preserves 518 thread positions, 401 contributor IDs and 551 reviewed show links. Only the 273 positive links count toward recommendations. Contributor numbers apply within this snapshot. The original comment text and usernames stay on Hacker News. Opening the website requires a connection.
-
-The review connects 59 posts to 98 episodes. It records 56 confirmed and 45 possible associations. Three episodes have two sources each. The starter includes 92 of the episodes. For example, item 50877348 identifies Acquired’s **How Visa built its payment network**, which you can save before refreshing. For six others you can inspect the source even though a listing is unavailable.
-
-To try local search with publisher data, refresh a show while connected, then enable Offline mode and search for a phrase in its cached titles or notes. **Listing only** means the episode still needs audio. Open **Download options** to stay offline or explicitly reconnect and download.
-
-## Take a playlist offline
-
-1. Open **Library → New Playlist** and add episodes in listening order. To fit existing downloads into 30–180 minutes, choose **Build a mix**. You can exclude an episode from the preview, undo the exclusion or cancel without deleting a download.
-2. In **Home → Offline → Prepare for a trip**, choose the playlist and inspect **Missing audio**. While connected, choose **Make available offline → Prepare now**. Check that the selected playlist shows every item ready, as in **2 of 2 ready** below.
-3. Turn on **Offline mode**. Wait for **Network activity is paused**, then try **Search → On this device**. In **Filters** you can combine topics, a seed show and **Unfinished only**. Search for the seed by title or creator and tap **Done**.
-
-<p align="center">
-  <a href="Docs/Screenshots/Library.png"><img src="Docs/Screenshots/Library.png" width="31%" alt="Library with two downloads and the Island hopping playlist"></a>
-  <a href="Docs/Screenshots/Partial.png"><img src="Docs/Screenshots/Partial.png" width="31%" alt="One of two playlist episodes downloaded and one missing"></a>
-  <a href="Docs/Screenshots/Offline.png"><img src="Docs/Screenshots/Offline.png" width="31%" alt="Offline mode with the Island hopping playlist fully prepared"></a>
-</p>
-
-**Library · Missing audio · Available offline.** The production app uses two short test recordings here. The library total and the selected trip’s readiness can differ. Turning on Offline mode blocks new requests without downloading anything. See the [mix preview](Docs/Screenshots/Mix.png) with three separate local test clips, one excluded.
-
-| Available on the device | When a connection helps |
-| --- | --- |
-| Browse [318 shows](BetterPodcasts/Resources/Catalog.json). The [starter import](StarterCatalog/README.md) adds 977 listings across 300 shows. | Refresh a show to get publisher titles, notes and new episodes. The other 18 shows need a first refresh for listings. |
-| Follow shows, edit playlists, inspect recommendations and search indexed text. | Fetch artwork and publisher transcripts. Read the original posts on Hacker News. |
-| Play verified downloads, resume a queue and read saved transcripts. | Stream or download audio. The app ships without recordings. |
-
-See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcript timing and optional on-device features. No account or hosted database is required.
+Upgrading an existing installation? Keep its signing identity and bundle identifier. [PR #75](https://github.com/johnymontana/better-podcasts/pull/75) renamed the projects, schemes and targets while preserving `com.johnymontana.BetterPodcasts`, the source directories and `BetterPodcasts.rl`.
 
 ## Architecture
 
@@ -83,7 +89,10 @@ See the [player guide](Docs/PlayerGuide.md) for recovery, mix selection, transcr
 
 [![Circular nodes show the stored Relate model. HN users write posts that mention podcasts. Podcasts publish episodes, which link to topics, credited people and passages. Playlists contain ordered episodes.](Docs/Diagrams/RelateGraph.svg)](Docs/Diagrams/RelateGraph.svg)
 
-**From a recommendation to its evidence.** A `Post` represents the story or a reply. `MENTIONS.stance` records the reviewed classification. Each `EPISODE_MENTION` records certainty and availability. Only 53 confirmed associations with exact listings create `VERIFIED_FOR` and `REFERS_TO` links. Episodes without an association fall back to the show’s source. The three circles below the divider are records the app reads by property.
+The [December 15 review](Data/Discussion/2026-12-15/Review.md) connects **401 contributors** to **518 thread positions**. The graph keeps two kinds of evidence.
+
+- **Shows.** A `Post` represents the story or a reply. `MENTIONS.stance` records the classification. Only 273 of the 551 show links count as positive recommendations.
+- **Episodes.** Each `EPISODE_MENTION` records certainty and availability. Of 98 distinct episodes, 92 have starter listings. Only 53 confirmed associations with exact listings create `VERIFIED_FOR` and `REFERS_TO` links. Episodes without an association fall back to the show’s source.
 
 ### Which other shows did the same people recommend?
 
@@ -116,8 +125,8 @@ Relate also reads the repository’s [Markdown decision vault](Docs/adr-vault.md
 
 ## Tests and contributing
 
-Use **⌘U** in the production scheme. The [default checks](Docs/CI.md) use isolated libraries, local feeds and silent audio. [Live publisher checks](Docs/CI.md#live-publishers) are opt-in. Start physical testing with the [flight run sheet](Docs/FlightTest.md#physical-run-sheet).
+Use **⌘U** in the production scheme for [isolated tests](Docs/CI.md#isolated-player-tests) with temporary libraries, local feeds and silent audio. The two [live publisher tests](Docs/CI.md#live-publishers) are opt-in.
 
-- [Engineering practices](AGENTS.md) and [delivery guide](Docs/Delivery.md) map the six milestones to implementation and release checks.
-- [Postcard mockup](DesignSpike/README.md) and [listener stories](DesignSpike/UserStories.md) describe the design target. Run the [RelatedPodcastsDesign scheme](DesignSpike/RelatedPodcastsDesign.xcodeproj) for simulated journeys. See the [phone and tablet comparison](Docs/Journeys.md) for production evidence and remaining checks.
-- [Architecture decisions](Docs/adr/) record the accepted contracts. The [original offline discovery plan](Docs/OfflineDiscovery.md) preserves the research that informed them.
+- [Contributing guide](CONTRIBUTING.md) · [Engineering practices](AGENTS.md) · [Current work](Docs/Delivery.md) · [Architecture decisions](Docs/adr-vault.md#current-decisions)
+- [Postcard design study](DesignSpike/README.md) · [Listener stories](DesignSpike/UserStories.md) · [Production comparison](Docs/Journeys.md)
+- [Run CI locally](Docs/CI.md#run-locally) · [Physical flight test](Docs/FlightTest.md#physical-run-sheet) · [Five release reviews](Docs/Delivery.md#evidence-and-sign-off)

@@ -1,6 +1,20 @@
 # Player guide
 
-[Related Podcasts](../README.md) · [Offline discussion](#offline-discussion) · [Cached episodes](#cached-episodes) · [Tests](#tests)
+[Related Podcasts](../README.md) · [Screenshot tour](Showcase/README.md) · [Documentation](README.md) · [Tests](#tests)
+
+## First listen
+
+1. On **Home**, tap a cover. The app starts with 318 shows. The [starter catalog](#cached-episodes) adds episode listings locally while you browse.
+2. Choose an episode. With a connection, tap **Play** to stream it or use the download arrow to keep a copy. On a fresh install there is no audio yet.
+3. Tap the mini player’s title to open [Now Playing](#now-playing-and-up-next). Open another episode’s menu and choose **Play Next**. When you return, look for **Continue listening** on Home.
+
+| To… | Open |
+| --- | --- |
+| Check why two shows appear together | [Discover → Recommended together](#offline-discussion) |
+| Build a mix for a commute | [Library → Build a mix](#library-playlists-and-mixes) |
+| Check what will play on a flight | [Home → Offline → Prepare for a trip](#downloads-and-trips) |
+| Limit results to downloaded episodes | [Search → On this device](#search-and-similar-episodes) |
+| Find a passage in a saved transcript | [Now Playing → Transcript](#read-and-seek) |
 
 ## Listen
 
@@ -14,7 +28,7 @@ On first launch, open a show from **From Hacker News** or tap **See all** to bro
 
 **Continue listening** starts with the current episode and shows up to three titles, including your most recent unfinished episodes. Returning to Home keeps playback as it was. After reopening the app, tap **Resume** when you’re ready. If the file is missing in Offline mode, **Download options** lets you reconnect or stay offline without losing your place. **Up Next** shows the pending queue.
 
-Open **Offline** from Home or Library. The shortcut counts verified downloads across the whole library. Your trip selection is shared until you close the app. **Back** returns to the screen you came from. On a wide iPad the sidebar also opens Offline and Up Next. The [returning Home example](Screenshots/Home.png) uses a paused test episode, one verified file and two queued listings.
+Open **Offline** from Home or Library. The shortcut counts verified downloads across the whole library. Your trip selection is shared until you close the app. **Back** returns to the screen you came from. On a wide iPad the sidebar also opens Offline and Up Next. The [iPad example](Showcase/Offline-iPad.png) uses a staged library with six silent test files and three episodes in Up Next.
 
 ### Discover
 
@@ -27,6 +41,8 @@ Open **Offline** from Home or Library. The shortcut counts verified downloads ac
 
 ### Library, playlists and mixes
 
+[See a 90-minute preview](Showcase/README.md#build-a-mix) using two silent test recordings at 1.25×.
+
 - At the top of **Library**, choose **Build a mix** or **Offline**. Below those shortcuts tap **Up Next**, **Saved episodes**, **History** or **Guests** to open that collection. At larger text sizes counts can appear below their labels. Tap the ellipsis on an episode to save it, mark it played, or choose **Play Next** or **Play Last**.
 - Use **New Playlist** in Library or **Add to Playlist** on an episode. In a playlist, choose **Add episodes** to search local episode and show titles. Select episodes in the order you want, then tap **Add**. Cancel discards the selection. Use **More episodes** to see the next page.
 - Choose **Edit** to drag episodes, move them with the arrows or remove them. Playlist options include Rename and Delete Playlist. Deleting a playlist releases its offline pin. Manual downloads, other pins, listening history and other lists stay. Use **Play** or **Shuffle** in Library or on a prepared playlist in Offline. Confirm before replacing a nonempty Up Next. For Play and Shuffle, the queue changes only when playback starts. If saving fails, the last saved library reappears. Check device storage and choose **Retry** or discard the changes.
@@ -37,7 +53,7 @@ Open **Offline** from Home or Library. The shortcut counts verified downloads ac
 ### Now Playing and Up Next
 
 - Start an episode to show the mini player. Play, pause or skip forward 30 seconds from any tab.
-- Tap the mini player’s title for **[Now Playing](Screenshots/Player.png)**. The screenshot uses a short local test clip. Drag the waveform or adjust **Playback position** with VoiceOver in 15-second steps. VoiceOver reads the elapsed time and duration in hours, minutes and seconds. Rewind 15 seconds, skip forward 30, change speed, choose audio output or set a sleep timer. The timer follows the episode across pause and resume. Starting another episode cancels it. On relaunch, press Play to resume. Scrubbing requires loaded, seekable audio with a known duration.
+- Tap the mini player’s title for **[Now Playing](Showcase/NowPlaying.png)**. The example uses a silent test recording. Drag the waveform or adjust **Playback position** with VoiceOver in 15-second steps. VoiceOver reads the elapsed time and duration in hours, minutes and seconds. Rewind 15 seconds, skip forward 30, change speed, choose audio output or set a sleep timer. The timer follows the episode across pause and resume. Starting another episode cancels it. On relaunch, press Play to resume. Scrubbing requires loaded, seekable audio with a known duration.
 - **Now Playing → Up Next** and **Library → Up Next** share the same queue. The current episode appears separately. Choose **Edit** to move or remove pending episodes, or **Queue options → Clear Queue** to confirm clearing them. See the [player checks](MediaDownloads.md#player-controls).
 - A failed start keeps the previous episode, your place and Up Next. Choose **Retry** to check the audio again with the same playlist order. **Skip** tries the next item and updates Up Next once playback starts. Skipping the last queued item clears the queue. An unplayed attempt stays out of History. See [queue recovery](MediaDownloads.md#queue-recovery).
 - Open a listing without local audio in Offline mode and tap **Download options** under **Offline mode · Audio unavailable**. Choose **Stay offline** to keep your place without starting a transfer. **Turn off and download** reconnects and requests the file. Other pending downloads may resume. Watch the percentage, cancel the transfer or choose **Retry download** if it fails. Wait for **Downloaded**, then tap Play. Choosing Play separately while online can stream audio. See the [offline checks](MediaDownloads.md#offline-mode).
@@ -59,7 +75,7 @@ In this isolated simulator library, [Missing audio](Screenshots/MissingAudio.png
 ### Search and similar episodes
 
 - **Offline → Prepare for a trip → Notes for search** prepares cached notes locally. Tap **Prepare notes** to prioritize the current selection, downloads and saved episodes. Stop or resume independently of audio. Preparation pauses during playback, in Low Power Mode or when the device gets hot. You can still search while it waits. See the [notes preparation checks](NotePreparation.md).
-- **Search** finds shows and creators, cached episode titles, phrases in show notes, saved transcripts and approved Hacker News excerpts. Choose topics in **Filters → Topics** and tap **Done**. Choose **All topics** there to clear the topic selection. Tap a show, episode or comment to open it. **Listing only** means there’s no verified audio on the device. Switching tabs keeps your query and the screen you opened in each tab. If a phrase yields **No matches**, try **Clear filters** to keep the phrase or **Clear search** to start over.
+- **Search** finds shows and creators, cached episode titles, phrases in show notes and saved transcripts. The current discussion includes no comment excerpts to search. Choose topics in **Filters → Topics** and tap **Done**. Choose **All topics** there to clear the topic selection. Tap a result to open its source. **Listing only** means there’s no verified audio on the device. Switching tabs keeps your query and the screen you opened in each tab. If a phrase yields **No matches**, try **Clear filters** to keep the phrase or **Clear search** to start over.
 - Select **On this device** in Search, Discover’s New episodes or a show's Episodes to see only verified downloads there. Choose **All results** to include cached listings again. At accessibility text sizes turn the **On this device** switch off. Neither choice changes Offline mode. In Offline mode you can read a listing and open its sources even when the audio is missing.
 - In **Search**, tap **Build a 90-minute mix** or try “45 minutes on payment networks, downloaded only, excluding finished episodes”. Check the phrase, time, topics, show and completion before tapping **Preview mix**. Add “15 minutes each” to limit individual episodes too. Choose **Search without a mix** to apply just the episode filters. If a request is unclear, edit it or explicitly choose **Use only the filters shown**. A ready model can suggest how to split a phrase when you ask. All controls work with answers off. See [intent checks](CI.md#listening-requests).
 - In **Search → Filters → Seed show**, followed shows appear first. Search by title or creator, select a show and tap **Done** to favor shows recommended by the same people. Turn on **Require shared recommendation** to show only matches where at least one contributor recommended both shows. Choosing **None → Done** removes the seed and turns off that requirement. **Unfinished only** and **Limit time per episode** narrow the list further. A limit uses the unplayed portion at your current speed and excludes unknown durations. **Clear filters** keeps the phrase.
@@ -83,11 +99,10 @@ In this [offline search example](Screenshots/DiscussionFallback.png), a test tra
 
 <p align="center">
   <a href="Screenshots/Similar.png"><img src="Screenshots/Similar.png" width="31%" alt="No related transcript matches, with a separate Search whole library link"></a>
-  <a href="Screenshots/Mix.png"><img src="Screenshots/Mix.png" width="31%" alt="A 90-minute preview with two short downloads and Undo for the excluded episode"></a>
   <a href="Screenshots/Transcript.png"><img src="Screenshots/Transcript.png" width="31%" alt="Saved transcript with the matching phrase highlighted and a playback time"></a>
 </p>
 
-**More like this · Mix preview · Transcript reader.** The production app uses isolated simulator data. Only **Search whole library** finds the unrelated test passage at 0:13. Its timing was verified against that specific recording. The mix uses separate 30-second clips.
+**More like this · Transcript reader.** In this isolated simulator library, only **Search whole library** finds the unrelated test passage at 0:13. Its timing was verified against that specific recording.
 
 ## Data and storage
 
@@ -119,7 +134,7 @@ Choose **From Hacker News → Read discussion** on a show or choose a source on 
 
 The [December snapshot](../Data/Discussion/README.md) includes the original story and 517 reply positions. Contributor numbers group posts by author within that snapshot. The 551 reviewed show links include 273 positive mentions. Comment text, usernames and unreviewed episode links stay out of the app. The reader keeps missing positions so you can still reach their replies. A mention alone does not imply a recommendation.
 
-On a show, scroll past the episodes to **Also recommended**. A person counts once if they recommended both shows, even in one comment. Tap a show to open it or choose **See who recommended both** to inspect the source items and their classifications offline. In the [December snapshot](../Data/Discussion/README.md), two contributors recommended both Acquired and Hardcore History. Open the original comments on Hacker News when connected. The [shared recommendation checks](CI.md#shared-recommendations) use separate test data.
+On a show, scroll past the episodes to **Also recommended**. A person counts once if they recommended both shows, even in one comment. Tap a show to open it or choose **See who recommended both** to inspect the source items and their classifications offline. In the [December snapshot](../Data/Discussion/README.md), two contributors recommended both Acquired and Hardcore History. The [iPad example](Showcase/Discussion-iPad.png) shows the conversation beside Discover with cached covers. Open the original comments on Hacker News when connected. The [shared recommendation checks](CI.md#shared-recommendations) use separate test data.
 
 [Optional sentence embeddings](NotePreparation.md#optional-sentence-embeddings) are available for local evaluation in Debug builds. Search still uses keyword and graph results by default.
 
