@@ -26,7 +26,7 @@ final class AppModel {
                 library.playlists != oldValue.playlists || library.currentID != oldValue.currentID {
                 library.pruneTrips()
             }
-            if case .playlist(let id) = tripChoice, library.playlist(id) == nil { tripChoice = nil }
+            if case .playlist(let id) = tripDraft.choice, library.playlist(id) == nil { tripDraft.choice = nil }
             if store != nil { scheduleSave() }
         }
     }
@@ -35,10 +35,6 @@ final class AppModel {
     var showingPlayer = false
     // One draft per listening session, shared by Offline and mix recovery.
     let tripDraft = TripDraft()
-    var tripChoice: DownloadManifest.Pin? {
-        get { tripDraft.choice }
-        set { tripDraft.choice = newValue }
-    }
     private var preparingTrips = Set<DownloadManifest.Pin>()
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
@@ -795,18 +791,20 @@ final class AppModel {
         } == true
     }
 
-    func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async {
-        guard !episodes.isEmpty, preparingTrips.insert(pin).inserted else { return }
+    // Success means the pin was saved. Audio transfers may still be pending or paused.
+    @discardableResult
+    func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async -> Bool {
+        guard !saveFailed, !episodes.isEmpty, preparingTrips.insert(pin).inserted else { return false }
         defer { preparingTrips.remove(pin) }
         var seen = Set<String>()
         let items = episodes.filter { seen.insert($0.id).inserted }
         switch pin {
-        case .manual: return
+        case .manual: return false
         case .playlist(let id):
-            guard library.playlist(id)?.episodeIDs == items.map(\.id) else { return }
+            guard library.playlist(id)?.episodeIDs == items.map(\.id) else { return false }
         case .show(let id):
             guard let window, Trip.windows.contains(window), items.count <= window,
-                  items.allSatisfy({ $0.showID == id }) else { return }
+                  items.allSatisfy({ $0.showID == id }) else { return false }
         }
         var plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
         if pin == .playlist(library.queue.id), let current = library.currentID,
@@ -819,34 +817,24 @@ final class AppModel {
         next.trips.append(plan)
         library = next
         await saving?.value
+        guard !saveFailed, saved.trip(pin) == plan else { return false }
         await downloads.waitForIdle()
         let free = await capacity()
         #if DEBUG
-        if pin == .playlist(library.queue.id) { await services.fixtures?.waitForQueueCancellation() }
+        await services.fixtures?.beforeTransfer(of: plan) { self.library }
         #endif
         let summary = tripSummary(items)
         guard !summary.needsSpace(free) else {
             await answers.clearSummaries()
-            return
+            return true
         }
         for episode in summary.missing {
-            guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { return }
+            guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { break }
             guard let item = downloads.manifest[episode.id], item.pins.contains(pin), item.state != .pending else { continue }
             downloads.start(episode, pin: pin)
             await downloads.waitForIdle()
         }
-    }
-
-    func cancelTrip(_ pin: DownloadManifest.Pin) {
-        guard let index = library.trips.firstIndex(where: { $0.pin == pin }) else { return }
-        let unfinished = library.trips[index].episodeIDs.filter { id in
-            guard let record = library.records[id] else { return true }
-            return downloads.localURL(for: record.episode) == nil
-        }
-        library.trips[index].skipped.formUnion(unfinished)
-        #if DEBUG
-        if pin == .playlist(library.queue.id) { services.fixtures?.releaseQueue() }
-        #endif
+        return true
     }
 
     func confirmDownload(_ episode: Episode) {

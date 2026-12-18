@@ -22,6 +22,18 @@ struct Trip: Codable, Equatable, Sendable {
     static let windows = 1...20
 }
 
+/// A library selection follows a confirmed pin. A preview belongs to the publication that supplied it.
+enum TripSelection: Equatable, Sendable {
+    case library([Episode])
+    case preview([Episode], publication: LibraryStore.Revision)
+
+    var episodes: [Episode] {
+        switch self {
+        case .library(let items), .preview(let items, _): items
+        }
+    }
+}
+
 /// Offline shares one draft for the session. Each explicit trip sheet owns a fresh one.
 @MainActor @Observable
 final class TripDraft {
@@ -50,27 +62,31 @@ final class TripDraft {
 
     // Capture the reviewed values before showing the alert. An edit followed by
     // an undo still belongs to a newer draft, even with identical values.
-    func preparation(for episodes: [Episode], in app: AppModel) -> @MainActor () async -> Void {
+    func preparation(for selection: TripSelection, in app: AppModel) -> @MainActor () async -> Void {
         let pin = pin(in: app.library)
         let previous = app.library.trip(pin)
-        let listing = app.listingVersion
-        let selected = window
+        let episodes = selection.episodes
         let size: Int? = if case .show = pin { limit(in: app.library) } else { nil }
         let token = revision
         let current = { self.revision == token && self.pin(in: app.library) == pin }
         return { [self] in
-            let unchanged = switch pin {
-            case .playlist(let id): app.library.playlist(id)?.episodeIDs == episodes.map(\.id)
-            case .show: selected == window && listing == app.listingVersion
-            case .manual: false
+            let unchanged = switch (pin, selection) {
+            case (.playlist(let id), .library):
+                app.library.playlist(id)?.episodeIDs == episodes.map(\.id)
+            case (.show, .library):
+                window == nil && previous?.episodeIDs == episodes.map(\.id)
+            case (.show, .preview(_, let publication)):
+                publication == app.listingVersion && (window != nil || previous == nil)
+            default:
+                false
             }
             guard current(), unchanged, previous == app.library.trip(pin) else {
                 app.error = "This trip changed. Review it before preparing it again."
                 return
             }
             guard !app.isPreparingTrip(pin) else { return }
-            await app.prepareTrip(pin, episodes: episodes, window: size)
-            if current() { window = nil }
+            let committed = await app.prepareTrip(pin, episodes: episodes, window: size)
+            if committed && current() { window = nil }
         }
     }
 }
@@ -173,14 +189,36 @@ extension AppModel {
 
     enum EmptyWindowPolicy { case cachedOnly, refreshIfEmpty }
 
+    struct TripRefreshFailure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
     func tripWindow(for show: Podcast, limit: Int,
-                    policy emptyWindow: EmptyWindowPolicy = .refreshIfEmpty) async throws -> [Episode] {
-        guard let episodes, Trip.windows.contains(limit) else { return [] }
-        let cached = try await episodes.page(showID: show.id, limit: limit).episodes
-        guard emptyWindow == .refreshIfEmpty, cached.isEmpty, policy.allowsNetwork else { return cached }
-        _ = try await refresh(show, manual: true)
+                    policy emptyWindow: EmptyWindowPolicy = .refreshIfEmpty) async throws -> TripSelection {
+        func read() async throws -> TripSelection {
+            guard Trip.windows.contains(limit), let publication = listingVersion else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            let page = try await readListings { try await $0.page(showID: show.id, limit: limit) }
+            return .preview(page.episodes, publication: publication)
+        }
+
+        let cached = try await read()
+        guard emptyWindow == .refreshIfEmpty, cached.episodes.isEmpty, policy.allowsNetwork else { return cached }
+        let update = try await refresh(show, manual: true)
         try Task.checkCancellation()
-        return try await episodes.page(showID: show.id, limit: limit).episodes
+        if let message = update.status.lastError { throw TripRefreshFailure(message: message) }
+        return try await read()
+    }
+
+    func cancelTrip(_ pin: DownloadManifest.Pin) {
+        guard let index = library.trips.firstIndex(where: { $0.pin == pin }) else { return }
+        let unfinished = library.trips[index].episodeIDs.filter { id in
+            guard let record = library.records[id] else { return true }
+            return downloads.localURL(for: record.episode) == nil
+        }
+        library.trips[index].skipped.formUnion(unfinished)
     }
 
     func unpin(_ pin: DownloadManifest.Pin) {

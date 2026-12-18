@@ -36,8 +36,16 @@ final class LibraryPresentation {
     }
 
     enum Route {
-        case name(Name), review(Review)
+        case name(Name), review(Review), sheet(Sheet)
+    }
+
+    enum Sheet {
         case adding(Playlist), choosingShow, trip(TripDraft), mix(MixDraft), filters(SearchSession)
+    }
+
+    struct SheetRequest: Identifiable {
+        let id: UUID
+        let destination: Sheet
     }
 
     private(set) var route: Route?
@@ -51,7 +59,16 @@ final class LibraryPresentation {
     }
     var naming: Binding<Bool> { presented(name != nil) }
     var reviewing: Binding<Bool> { presented(review != nil) }
-    var showingSheet: Binding<Bool> { presented(active && name == nil && review == nil) }
+
+    var sheet: Binding<SheetRequest?> {
+        let id = requestID
+        return Binding(get: {
+            guard self.requestID == id, case .sheet(let destination) = self.route else { return nil }
+            return SheetRequest(id: id, destination: destination)
+        }, set: { item in
+            if item == nil, self.requestID == id, case .sheet = self.route { self.route = nil }
+        })
+    }
 
     func present(_ route: Route) {
         guard !active else { return }
@@ -90,14 +107,14 @@ struct LibraryPresenter: ViewModifier {
                 Button("Cancel", role: .cancel) {}
                 Button(review.action, role: review.role, action: review.confirm)
             } message: { Text($0.message) }
-            .sheet(isPresented: presentation.showingSheet) {
-                switch presentation.route {
+            .sheet(item: presentation.sheet) { request in
+                switch request.destination {
                 case .adding(let list):
                     EpisodePicker(list: list).environment(\.cachedArtworkOnly, true)
                 case .choosingShow:
-                    let selectedID: String? = if case .show(let id) = app.tripChoice { id } else { nil }
+                    let selectedID: String? = if case .show(let id) = app.tripDraft.choice { id } else { nil }
                     ShowPicker(selectedID: selectedID, allowsNone: false) { id in
-                        if let id { app.tripChoice = .show(id) }
+                        if let id { app.tripDraft.choice = .show(id) }
                     }
                 case .trip(let draft):
                     TripSheet(draft: draft).modifier(LibraryPresenter())
@@ -106,8 +123,6 @@ struct LibraryPresenter: ViewModifier {
                 case .filters(let session):
                     @Bindable var session = session
                     EpisodeFilters(query: $session.query)
-                case .name, .review, nil:
-                    EmptyView()
                 }
             }
     }
@@ -133,7 +148,7 @@ struct LibraryView: View {
                     Button { presentation.present(.name(.create(nil))) } label: { CircleIcon(name: "plus") }
                         .accessibilityLabel("New Playlist")
                 }
-                Button { presentation.present(.mix(.init())) } label: {
+                Button { presentation.present(.sheet(.mix(.init()))) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Build a mix").font(.beach(.title3))
@@ -465,7 +480,7 @@ struct PlaylistView: View {
                     TripButton(pin: .playlist(list.id)).listRowBackground(Color.clear)
                 }
                 if !isQueue {
-                    Button { presentation.present(.adding(list)) } label: {
+                    Button { presentation.present(.sheet(.adding(list))) } label: {
                         Label("Add episodes", systemImage: "plus.circle").foregroundStyle(Color.lagoon).frame(minHeight: 44)
                     }.listRowBackground(Color.clear)
                 }
@@ -479,7 +494,7 @@ struct PlaylistView: View {
                 }
                 Menu {
                     if !isQueue {
-                        Button("Add episodes", systemImage: "plus") { presentation.present(.adding(list)) }
+                        Button("Add episodes", systemImage: "plus") { presentation.present(.sheet(.adding(list))) }
                         Button("Rename", systemImage: "pencil") { presentation.present(.name(.rename(list))) }
                     }
                     Button(isQueue ? "Clear Queue" : "Delete Playlist", systemImage: "trash",

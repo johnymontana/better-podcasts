@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import Observation
 import os
 import SwiftUI
 
@@ -33,6 +34,7 @@ final class FixtureServices: Sendable {
         let forbidStreaming: Bool
         let adAudio: Bool
         let downloadedPages: Bool
+        let holdBeforeTransfer: Bool
 
         init(environment: [String: String]) {
             isBaseline = environment["BP_TEST_MODE"] == "baseline"
@@ -40,6 +42,7 @@ final class FixtureServices: Sendable {
             forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
             adAudio = environment["BP_TEST_AUDIO"] == "ad"
             downloadedPages = environment["BP_TEST_DOWNLOAD"] == "pages"
+            holdBeforeTransfer = environment["BP_TEST_DOWNLOAD"] == "before-transfer"
             let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
             // Baseline uses its own generated listings but also exercises the pair discussion.
             review = isBaseline && requested?.isEpisodeReview == true ? nil : requested
@@ -161,20 +164,19 @@ final class FixtureServices: Sendable {
         waitingForFollow = nil
     }
 
-    // Hold the first confirmed queue until Cancel, across sheet dismissal.
-    @MainActor private var holdQueue = ProcessInfo.processInfo.environment["BP_TEST_DOWNLOAD"] == "before-transfer"
-    @MainActor private var queueWaiter: CheckedContinuation<Void, Never>?
+    // Pause the first queue only while its exact plan survives. Cancellation, edits
+    // and unpinning all replace the plan, without needing a test-only release action.
+    @MainActor private(set) var heldQueue = false
 
-    @MainActor func waitForQueueCancellation() async {
-        guard holdQueue else { return }
-        holdQueue = false
-        await withCheckedContinuation { queueWaiter = $0 }
-    }
-
-    @MainActor func releaseQueue() {
-        holdQueue = false
-        queueWaiter?.resume()
-        queueWaiter = nil
+    @MainActor func beforeTransfer(of plan: Trip, library: @MainActor () -> Library) async {
+        guard variant.holdBeforeTransfer, !heldQueue, plan.pin == .playlist(library().queue.id) else { return }
+        heldQueue = true
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        var iterator = changes.makeAsyncIterator()
+        while withObservationTracking({ library().trip(plan.pin) == plan }, onChange: { signal.yield(()) }) {
+            guard await iterator.next() != nil else { return }
+        }
     }
 
     private func record(_ service: Service) throws {

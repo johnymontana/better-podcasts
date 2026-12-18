@@ -319,7 +319,7 @@ final class DownloadManifestTests: XCTestCase {
         await initial.value
         XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)))
         XCTAssertEqual(downloads.verifiedCount, 2)
-        app.tripChoice = .playlist("list")
+        app.tripDraft.choice = .playlist("list")
         app.setOffline(false)
         app.setOffline(true)
         try await waitUntilOffline(app)
