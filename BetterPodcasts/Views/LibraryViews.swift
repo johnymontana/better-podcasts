@@ -12,8 +12,7 @@ enum LibraryRoute: Hashable {
 // sheet. SwiftUI keeps the native text fields and staged picker selections alive.
 @MainActor @Observable
 final class LibraryPresentation {
-    struct MixDraft: Identifiable {
-        let id = UUID()
+    struct MixDraft {
         var minutes = 90
         var query = SearchRepository.Query(unfinished: true)
     }
@@ -36,17 +35,37 @@ final class LibraryPresentation {
         }
     }
 
-    var name: Name?
-    var review: Review?
-    var adding: Playlist?
-    var choosingShow = false
-    var trip: DownloadManifest.Pin?
-    var mix: MixDraft?
-    var filters: SearchSession?
-    var preparing = Set<DownloadManifest.Pin>()
+    enum Route {
+        case name(Name), review(Review)
+        case adding(Playlist), choosingShow, trip(TripDraft), mix(MixDraft), filters(SearchSession)
+    }
 
-    var active: Bool {
-        name != nil || review != nil || adding != nil || choosingShow || trip != nil || mix != nil || filters != nil
+    private(set) var route: Route?
+    private var requestID = UUID()
+    var active: Bool { route != nil }
+    var name: Name? {
+        if case .name(let name) = route { name } else { nil }
+    }
+    var review: Review? {
+        if case .review(let review) = route { review } else { nil }
+    }
+    var naming: Binding<Bool> { presented(name != nil) }
+    var reviewing: Binding<Bool> { presented(review != nil) }
+    var showingSheet: Binding<Bool> { presented(active && name == nil && review == nil) }
+
+    func present(_ route: Route) {
+        guard !active else { return }
+        requestID = UUID()
+        self.route = route
+    }
+
+    // Native dismissal may arrive after a new request of the same kind.
+    private func presented(_ matches: Bool) -> Binding<Bool> {
+        guard matches else { return .constant(false) }
+        let id = requestID
+        return Binding(get: { self.requestID == id && self.active }, set: { shown in
+            if !shown, self.requestID == id { self.route = nil }
+        })
     }
 }
 
@@ -56,42 +75,41 @@ struct LibraryPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         let name = presentation.name
+        let review = presentation.review
         content
             .environment(presentation)
             .transformEnvironment(\.showsArchie) { $0 = $0 && !presentation.active }
-            .playlistNameAlert(isPresented: presented($presentation.name), initialName: name?.initial ?? "") {
+            .playlistNameAlert(isPresented: presentation.naming, initialName: name?.initial ?? "") {
                 switch name {
                 case .create(let episode): app.createPlaylist($0, episode: episode)
                 case .rename(let list): app.renamePlaylist(list.id, to: $0)
                 case nil: break
                 }
             }
-            .alert(presentation.review?.title ?? "", isPresented: presented($presentation.review),
-                   presenting: presentation.review) { review in
+            .alert(review?.title ?? "", isPresented: presentation.reviewing, presenting: review) { review in
                 Button("Cancel", role: .cancel) {}
                 Button(review.action, role: review.role, action: review.confirm)
             } message: { Text($0.message) }
-            .sheet(item: $presentation.adding) { EpisodePicker(list: $0).environment(\.cachedArtworkOnly, true) }
-            .sheet(isPresented: $presentation.choosingShow) {
-                let selectedID: String? = if case .show(let id) = app.tripChoice { id } else { nil }
-                ShowPicker(selectedID: selectedID, allowsNone: false) { id in
-                    if let id { app.tripChoice = .show(id) }
+            .sheet(isPresented: presentation.showingSheet) {
+                switch presentation.route {
+                case .adding(let list):
+                    EpisodePicker(list: list).environment(\.cachedArtworkOnly, true)
+                case .choosingShow:
+                    let selectedID: String? = if case .show(let id) = app.tripChoice { id } else { nil }
+                    ShowPicker(selectedID: selectedID, allowsNone: false) { id in
+                        if let id { app.tripChoice = .show(id) }
+                    }
+                case .trip(let draft):
+                    TripSheet(draft: draft).modifier(LibraryPresenter())
+                case .mix(let draft):
+                    MixView(minutes: draft.minutes, query: draft.query).modifier(LibraryPresenter())
+                case .filters(let session):
+                    @Bindable var session = session
+                    EpisodeFilters(query: $session.query)
+                case .name, .review, nil:
+                    EmptyView()
                 }
             }
-            .sheet(isPresented: presented($presentation.trip)) {
-                if let pin = presentation.trip { TripSheet(pin: pin).modifier(LibraryPresenter()) }
-            }
-            .sheet(item: $presentation.mix) { draft in
-                MixView(minutes: draft.minutes, query: draft.query).modifier(LibraryPresenter())
-            }
-            .sheet(item: $presentation.filters) { session in
-                @Bindable var session = session
-                EpisodeFilters(query: $session.query)
-            }
-    }
-
-    private func presented<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
-        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 }
 
@@ -112,10 +130,10 @@ struct LibraryView: View {
                 HStack {
                     PostcardTitle(title: "Library")
                     Spacer()
-                    Button { presentation.name = .create(nil) } label: { CircleIcon(name: "plus") }
+                    Button { presentation.present(.name(.create(nil))) } label: { CircleIcon(name: "plus") }
                         .accessibilityLabel("New Playlist")
                 }
-                Button { presentation.mix = .init() } label: {
+                Button { presentation.present(.mix(.init())) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Build a mix").font(.beach(.title3))
@@ -151,7 +169,7 @@ struct LibraryView: View {
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("Playlists")
                     ForEach(library.playlists) { PlaylistLink(list: $0) }
-                    Button { presentation.name = .create(nil) } label: {
+                    Button { presentation.present(.name(.create(nil))) } label: {
                         Label("New playlist", systemImage: "plus.circle").frame(minHeight: 44)
                     }
                 }
@@ -300,7 +318,7 @@ struct PlaylistsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                Button { presentation.name = .create(nil) } label: {
+                Button { presentation.present(.name(.create(nil))) } label: {
                     Label("New Playlist", systemImage: "plus.circle").frame(minHeight: 44)
                 }
                 if app.library.playlists.isEmpty {
@@ -345,7 +363,7 @@ struct PlaylistPlaybackControls: View {
             app.playList(list, shuffle: order == .shuffle)
         } else {
             let queue = app.library.queue.episodeIDs
-            presentation.review = .init(
+            presentation.present(.review(.init(
                 title: "Replace Up Next?",
                 message: "\(order.rawValue) “\(list.name)” and replace your queue when playback starts? Files pinned only to removed entries will be released.",
                 action: order.rawValue
@@ -355,7 +373,7 @@ struct PlaylistPlaybackControls: View {
                     return
                 }
                 app.playList(list, shuffle: order == .shuffle)
-            }
+            }))
         }
     }
 }
@@ -447,7 +465,7 @@ struct PlaylistView: View {
                     TripButton(pin: .playlist(list.id)).listRowBackground(Color.clear)
                 }
                 if !isQueue {
-                    Button { presentation.adding = list } label: {
+                    Button { presentation.present(.adding(list)) } label: {
                         Label("Add episodes", systemImage: "plus.circle").foregroundStyle(Color.lagoon).frame(minHeight: 44)
                     }.listRowBackground(Color.clear)
                 }
@@ -461,8 +479,8 @@ struct PlaylistView: View {
                 }
                 Menu {
                     if !isQueue {
-                        Button("Add episodes", systemImage: "plus") { presentation.adding = list }
-                        Button("Rename", systemImage: "pencil") { presentation.name = .rename(list) }
+                        Button("Add episodes", systemImage: "plus") { presentation.present(.adding(list)) }
+                        Button("Rename", systemImage: "pencil") { presentation.present(.name(.rename(list))) }
                     }
                     Button(isQueue ? "Clear Queue" : "Delete Playlist", systemImage: "trash",
                            role: .destructive) { confirmRemoval(list) }
@@ -475,7 +493,7 @@ struct PlaylistView: View {
 
     private func confirmRemoval(_ list: Playlist) {
         let queue = isQueue
-        presentation.review = .init(
+        presentation.present(.review(.init(
             title: queue ? "Clear this queue?" : "Delete “\(list.name)”?",
             message: "Manual downloads and shared files stay. Other files pinned only here are removed. Your history, follows and saved episodes are unchanged.",
             action: queue ? "Clear Queue" : "Delete Playlist"
@@ -490,7 +508,7 @@ struct PlaylistView: View {
             } else {
                 app.deletePlaylist(list.id)
             }
-        }
+        }))
     }
 
     private func move(_ list: Playlist, from offsets: IndexSet, to destination: Int) {

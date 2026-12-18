@@ -34,10 +34,12 @@ final class AppModel {
     var error: String?
     var showingPlayer = false
     // One draft per listening session, shared by Offline and mix recovery.
+    let tripDraft = TripDraft()
     var tripChoice: DownloadManifest.Pin? {
-        didSet { if oldValue != tripChoice { tripWindowDraft = nil } }
+        get { tripDraft.choice }
+        set { tripDraft.choice = newValue }
     }
-    var tripWindowDraft: Int?
+    private var preparingTrips = Set<DownloadManifest.Pin>()
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
     private(set) var transcripts: TranscriptRepository?
@@ -785,8 +787,17 @@ final class AppModel {
         if !played { library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970 }
     }
 
+    func isPreparingTrip(_ pin: DownloadManifest.Pin) -> Bool {
+        if preparingTrips.contains(pin) { return true }
+        return library.trip(pin)?.episodeIDs.contains { id in
+            guard let item = downloads.manifest[id] else { return false }
+            return item.state == .pending && item.pins.contains(pin)
+        } == true
+    }
+
     func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async {
-        guard !episodes.isEmpty else { return }
+        guard !episodes.isEmpty, preparingTrips.insert(pin).inserted else { return }
+        defer { preparingTrips.remove(pin) }
         var seen = Set<String>()
         let items = episodes.filter { seen.insert($0.id).inserted }
         switch pin {
@@ -810,6 +821,9 @@ final class AppModel {
         await saving?.value
         await downloads.waitForIdle()
         let free = await capacity()
+        #if DEBUG
+        if pin == .playlist(library.queue.id) { await services.fixtures?.waitForQueueCancellation() }
+        #endif
         let summary = tripSummary(items)
         guard !summary.needsSpace(free) else {
             await answers.clearSummaries()
@@ -821,6 +835,18 @@ final class AppModel {
             downloads.start(episode, pin: pin)
             await downloads.waitForIdle()
         }
+    }
+
+    func cancelTrip(_ pin: DownloadManifest.Pin) {
+        guard let index = library.trips.firstIndex(where: { $0.pin == pin }) else { return }
+        let unfinished = library.trips[index].episodeIDs.filter { id in
+            guard let record = library.records[id] else { return true }
+            return downloads.localURL(for: record.episode) == nil
+        }
+        library.trips[index].skipped.formUnion(unfinished)
+        #if DEBUG
+        if pin == .playlist(library.queue.id) { services.fixtures?.releaseQueue() }
+        #endif
     }
 
     func confirmDownload(_ episode: Episode) {

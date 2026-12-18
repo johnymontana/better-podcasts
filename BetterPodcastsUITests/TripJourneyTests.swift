@@ -2,10 +2,61 @@ import XCTest
 
 @MainActor
 final class TripJourneyTests: XCTestCase {
+    func testCancelFromOfflineAfterDismissingTripSheetBeforeTransfer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline",
+            "BP_TEST_TRIP_QUEUE": "1", "BP_TEST_REQUEST_COUNTS": "1", "BP_TEST_DOWNLOAD": "before-transfer"
+        ]
+        app.launch()
+        waitForSnapshot(app)
+        openOffline(app)
+        app.buttons["View Up Next"].tap()
+        tap(app.buttons["Make available offline"], in: app)
+        let sheet = app.navigationBars["Prepare for a trip"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        // The underlying queue button has the same label as the sheet action.
+        let panel = app.scrollViews.containing(.progressIndicator, identifier: "Available offline").firstMatch
+        tap(panel.buttons["Make available offline"], in: panel)
+        app.buttons["Prepare now"].tap()
+        let cancel = app.buttons["Cancel preparation"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        sheet.buttons["Done"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        app.navigationBars["Up Next"].buttons["BackButton"].tap()
+        XCTAssertTrue(app.buttons["Prepare Up Next"].waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        let retry = app.buttons["Retry missing items"]
+        XCTAssertFalse(app.scrollViews["offline.scroll"].buttons["Make available offline"].exists)
+        XCTAssertFalse(retry.exists)
+        tap(cancel, in: app)
+        XCTAssertTrue(app.staticTexts["Canceled · 1 skipped"].waitForExistence(timeout: 5))
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        waitForOfflineProgress(app, ready: 0, total: 1)
+        _ = requestsWithoutTransfers(app)
+        tap(retry, in: app)
+        waitForOfflineProgress(app, ready: 1, total: 1)
+    }
+
     func testOneMissingAtSmallestTextOffline() { checkMissing(count: 1, largest: false, strict: true) }
     func testOneMissingAtLargestTextOnline() { checkMissing(count: 1, largest: true, strict: false) }
     func testTwentyMissingAtSmallestTextOnline() { checkMissing(count: 20, largest: false, strict: false) }
     func testTwentyMissingAtLargestTextOffline() { checkMissing(count: 20, largest: true, strict: true) }
+
+    private func requestsWithoutTransfers(_ app: XCUIApplication) -> String {
+        selectTab("Search", in: app)
+        tap(app.buttons["Filters"], in: app)
+        let counter = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fixture requests'")).firstMatch
+        for _ in 0..<5 where !counter.exists { app.swipeUp() }
+        XCTAssertTrue(counter.waitForExistence(timeout: 5))
+        XCTAssertEqual(counter.value as? String, "Transfers 0")
+        let reading = counter.label
+        XCTAssertTrue(reading.hasSuffix("blocked 0"))
+        app.buttons["Done"].tap()
+        openOffline(app)
+        return reading
+    }
 
     private func checkMissing(count: Int, largest: Bool, strict: Bool) {
         continueAfterFailure = false
@@ -28,20 +79,7 @@ final class TripJourneyTests: XCTestCase {
                                largest ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryXS"]
         app.launch()
         waitForSnapshot(app)
-        func requests() -> String {
-            app.buttons["Search"].firstMatch.tap()
-            tap(app.buttons["Filters"], in: app)
-            let counter = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fixture requests'")).firstMatch
-            for _ in 0..<5 where !counter.exists { app.swipeUp() }
-            XCTAssertTrue(counter.waitForExistence(timeout: 5))
-            XCTAssertEqual(counter.value as? String, "Transfers 0")
-            let reading = counter.label
-            XCTAssertTrue(reading.hasSuffix("blocked 0"))
-            app.buttons["Done"].tap()
-            openOffline(app)
-            return reading
-        }
-        let before = requests()
+        let before = requestsWithoutTransfers(app)
         if strict { XCTAssertEqual(before, "Fixture requests 0, blocked 0") }
         checkOfflineMode(app, on: strict)
         waitForOfflineProgress(app, ready: 0, total: count)
@@ -89,7 +127,7 @@ final class TripJourneyTests: XCTestCase {
             XCTAssertEqual(summary.value as? String, "Expanded")
             checkOfflineMode(app, on: strict)
         }
-        XCTAssertEqual(requests(), before)
+        XCTAssertEqual(requestsWithoutTransfers(app), before)
         XCTAssertFalse(app.buttons["Open player"].exists)
         if !strict {
             // Finish just the selected items and check the list while the preview remains mounted.

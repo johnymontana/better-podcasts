@@ -84,7 +84,7 @@ private struct ReviewControls: View {
         Button {
             app.answers.cancel()
             if let minutes = intent.minutes {
-                presentation.mix = .init(minutes: minutes, query: intent.query)
+                presentation.present(.mix(.init(minutes: minutes, query: intent.query)))
             } else {
                 apply(intent.query)
             }

@@ -22,6 +22,228 @@ final class TripPreparationTests: XCTestCase {
         return model
     }
 
+    @MainActor private final class HeldCapacity {
+        // Opening the summary cache also checks capacity. Only pause after launch.
+        var armed = false
+        private(set) var calls = 0
+        private var waiter: CheckedContinuation<Void, Never>?
+        func check() async -> Int64? {
+            if armed {
+                calls += 1
+                if calls == 1 { await withCheckedContinuation { waiter = $0 } }
+            }
+            return 500_000_000
+        }
+        func release() {
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+
+    func testPreparationIsExclusivePerPinUntilCancellationDrains() async throws {
+        let services = offlineServices()
+        let capacity = HeldCapacity()
+        let app = AppModel(services: services, capacity: { await capacity.check() })
+        await app.load()
+        capacity.armed = true
+        app.enqueue(first, next: false)
+        let start = app.tripDraft.preparation(for: [first], in: app)
+        let operation = Task { await start() }
+        defer { capacity.release() }
+        guard try await waitUntil("Capacity check never started", { capacity.calls == 1 }) else { return }
+        let original = try XCTUnwrap(app.library.trip(queue))
+        XCTAssertTrue(app.isPreparingTrip(queue))
+        XCTAssertNil(services.fixtures?.dispatched[.backgroundTransfer])
+        await app.prepareTrip(queue, episodes: [first])
+        XCTAssertEqual(app.library.trip(queue), original)
+        XCTAssertEqual(capacity.calls, 1)
+
+        let show = DownloadManifest.Pin.show(first.showID)
+        await app.prepareTrip(show, episodes: [second], window: 1)
+        XCTAssertFalse(app.isPreparingTrip(show))
+        XCTAssertNotNil(app.downloads.localURL(for: second))
+        XCTAssertTrue(app.isPreparingTrip(queue))
+        app.cancelTrip(queue)
+        await app.prepareTrip(queue, episodes: [first])
+        XCTAssertEqual(capacity.calls, 2)
+        XCTAssertEqual(app.library.trip(queue)?.skipped, [first.id])
+        capacity.release()
+        await operation.value
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertNil(app.downloads.localURL(for: first))
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
+
+        app.tripChoice = queue
+        let retry = app.tripDraft.preparation(for: [first], in: app)
+        await retry()
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertEqual(app.library.trip(queue)?.skipped, [])
+        XCTAssertNotNil(app.downloads.localURL(for: first))
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 2)
+        await app.prepareTrip(queue, episodes: [second])
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertEqual(capacity.calls, 3)
+    }
+
+    func testReviewRejectsEditsIncludingReturningToSameSelectionAndWindow() async throws {
+        let services = offlineServices()
+        let app = await open(services)
+        let draft = app.tripDraft
+        let show = DownloadManifest.Pin.show(first.showID)
+        app.enqueue(first, next: false)
+        XCTAssertEqual(draft.pin(in: app.library), queue)
+        let original = draft.preparation(for: [first], in: app)
+        app.tripChoice = show
+        app.tripChoice = nil
+        await original()
+        XCTAssertNotNil(app.error)
+        XCTAssertTrue(app.library.trips.isEmpty)
+
+        app.error = nil
+        app.tripChoice = queue
+        XCTAssertEqual(draft.pin(in: app.library), queue)
+        let explicit = draft.preparation(for: [first], in: app)
+        app.enqueue(second, next: false)
+        await explicit()
+        XCTAssertNotNil(app.error)
+        XCTAssertTrue(app.library.trips.isEmpty)
+
+        app.error = nil
+        app.tripChoice = show
+        draft.window = 2
+        let preview = draft.preparation(for: [first, second], in: app)
+        draft.window = 1
+        draft.window = 2
+        await preview()
+        XCTAssertNotNil(app.error)
+        XCTAssertEqual(draft.window, 2)
+        XCTAssertTrue(app.library.trips.isEmpty)
+
+        app.error = nil
+        let beforeRefresh = draft.preparation(for: [first], in: app)
+        _ = try await app.refresh(XCTUnwrap(app.shows[first.showID]), manual: true)
+        await beforeRefresh()
+        XCTAssertNotNil(app.error)
+        XCTAssertTrue(app.library.trips.isEmpty)
+
+        app.error = nil
+        let beforeOtherConfirmation = draft.preparation(for: [first, second], in: app)
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        await app.prepareTrip(show, episodes: [second], window: 1)
+        await beforeOtherConfirmation()
+        XCTAssertNotNil(app.error)
+        XCTAssertEqual(app.library.trip(show)?.episodeIDs, [second.id])
+        XCTAssertEqual(draft.window, 2)
+        XCTAssertNil(services.fixtures?.dispatched[.backgroundTransfer])
+        await app.checkpoint()
+    }
+
+    func testConfirmedJobKeepsNewerDraftAndIndependentSheetWindow() async throws {
+        for changeSelection in [false, true] {
+            let services = offlineServices()
+            let capacity = HeldCapacity()
+            let app = AppModel(services: services, capacity: { await capacity.check() })
+            await app.load()
+            capacity.armed = true
+            let show = DownloadManifest.Pin.show(first.showID)
+            let sheet = TripDraft(choice: show)
+            sheet.window = 2
+            let shared = app.tripDraft
+            app.tripChoice = show
+            shared.window = 1
+            let start = shared.preparation(for: [first], in: app)
+            let operation = Task { await start() }
+            defer { capacity.release() }
+            guard try await waitUntil("Capacity check never started", { capacity.calls == 1 }) else { return }
+            if changeSelection {
+                app.tripChoice = queue
+                XCTAssertNil(shared.window)
+                app.tripChoice = show
+            } else {
+                shared.window = 3
+            }
+            shared.window = 1
+            XCTAssertTrue(app.isPreparingTrip(show))
+            capacity.release()
+            await operation.value
+            XCTAssertEqual(shared.window, 1)
+            XCTAssertEqual(sheet.window, 2)
+            XCTAssertEqual(app.library.trip(show)?.window, 1)
+            XCTAssertNotNil(app.downloads.localURL(for: first))
+
+            let confirmSheet = sheet.preparation(for: [first, second], in: app)
+            app.tripChoice = queue
+            await confirmSheet()
+            XCTAssertNil(app.error)
+            XCTAssertNil(sheet.window)
+            XCTAssertEqual(app.library.trip(show)?.window, 2)
+            XCTAssertEqual(app.tripChoice, queue)
+            XCTAssertNotNil(app.downloads.localURL(for: second))
+        }
+    }
+
+    func testEmptyWindowPoliciesRespectOfflineAndExplicitRetry() async throws {
+        let services = offlineServices()
+        let app = await open(services)
+        let show = try XCTUnwrap(app.shows["394775318"])
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        for policy in [AppModel.EmptyWindowPolicy.cachedOnly, .refreshIfEmpty] {
+            let page = try await app.tripWindow(for: show, limit: 1, policy: policy)
+            XCTAssertTrue(page.isEmpty)
+        }
+        app.setOffline(false)
+        let shortcut = try await app.tripWindow(for: show, limit: 1, policy: .cachedOnly)
+        XCTAssertTrue(shortcut.isEmpty)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+        let retry = try await app.tripWindow(for: show, limit: 1, policy: .refreshIfEmpty)
+        XCTAssertEqual(retry.count, 1)
+        let cached = try await app.tripWindow(for: show, limit: 1, policy: .cachedOnly)
+        XCTAssertEqual(cached, retry)
+        XCTAssertEqual(services.fixtures?.dispatched[.feed], 1)
+    }
+
+    func testPresenterRejectsCompetingRoutesAndIgnoresOldDismissal() {
+        let presenter = LibraryPresentation()
+        XCTAssertFalse(presenter.active)
+        presenter.present(.name(.create(first)))
+        let old = presenter.naming
+        presenter.present(.choosingShow)
+        XCTAssertTrue(presenter.active)
+        XCTAssertTrue(old.wrappedValue)
+        XCTAssertFalse(presenter.showingSheet.wrappedValue)
+        presenter.showingSheet.wrappedValue = false
+        XCTAssertTrue(presenter.naming.wrappedValue)
+        old.wrappedValue = false
+        XCTAssertFalse(presenter.active)
+        presenter.present(.name(.create(second)))
+        old.wrappedValue = false
+        guard case .create(let episode) = presenter.name else { return XCTFail("Lost newer request") }
+        XCTAssertEqual(episode, second)
+        presenter.naming.wrappedValue = false
+        XCTAssertFalse(presenter.active)
+    }
+
+    func testChildDismissalRetainsParentTripAndEdits() {
+        let parent = LibraryPresentation()
+        let child = LibraryPresentation()
+        let draft = TripDraft(choice: .show(first.showID))
+        parent.present(.trip(draft))
+        draft.window = 7
+        child.present(.review(.init(title: "Review", message: "", action: "Prepare", confirm: {})))
+        XCTAssertTrue(parent.showingSheet.wrappedValue)
+        XCTAssertTrue(child.reviewing.wrappedValue)
+        child.reviewing.wrappedValue = false
+        XCTAssertFalse(child.active)
+        XCTAssertTrue(parent.active)
+        guard case .trip(let current) = parent.route else { return XCTFail("Lost parent sheet") }
+        XCTAssertTrue(current === draft)
+        XCTAssertEqual(current.window, 7)
+        parent.showingSheet.wrappedValue = false
+        XCTAssertFalse(parent.active)
+    }
+
     func testHomeKeepsCurrentFirstAndOnlyRecentUnfinishedHistory() {
         var library = Library()
         XCTAssertTrue(library.continueListening.isEmpty)
@@ -225,6 +447,7 @@ final class TripPreparationTests: XCTestCase {
             let app = await open(services, free: 10)
             for episode in items { app.enqueue(episode, next: false) }
             await app.prepareTrip(queue, episodes: items)
+            XCTAssertFalse(app.isPreparingTrip(queue))
             let summary = app.tripSummary(items)
             XCTAssertTrue(summary.needsSpace(10))
             XCTAssertEqual(summary.remainingBytes, 96_000_000)
@@ -241,7 +464,7 @@ final class TripPreparationTests: XCTestCase {
         await app.prepareTrip(queue, episodes: items)
         XCTAssertEqual(services.fixtures?.dispatched, [:])
         app.setOffline(false)
-        let shortcut = try await app.tripWindow(for: uncached, limit: 1, refreshIfEmpty: false)
+        let shortcut = try await app.tripWindow(for: uncached, limit: 1, policy: .cachedOnly)
         XCTAssertTrue(shortcut.isEmpty)
         XCTAssertEqual(services.fixtures?.dispatched, [:])
         let refreshed = try await app.tripWindow(for: uncached, limit: 1)

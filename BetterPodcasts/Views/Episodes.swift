@@ -412,7 +412,7 @@ struct EpisodeMenu: View {
                 else { Label("Save Episode", systemImage: "bookmark") }
             }
             Menu {
-                Button { presentation.name = .create(episode) } label: {
+                Button { presentation.present(.name(.create(episode))) } label: {
                     Label("New Playlist", systemImage: "plus")
                 }
                 ForEach(app.library.playlists) { list in
