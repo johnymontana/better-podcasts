@@ -161,6 +161,22 @@ final class FixtureServices: Sendable {
         waitingForFollow = nil
     }
 
+    // Hold the first confirmed queue until Cancel, across sheet dismissal.
+    @MainActor private var holdQueue = ProcessInfo.processInfo.environment["BP_TEST_DOWNLOAD"] == "before-transfer"
+    @MainActor private var queueWaiter: CheckedContinuation<Void, Never>?
+
+    @MainActor func waitForQueueCancellation() async {
+        guard holdQueue else { return }
+        holdQueue = false
+        await withCheckedContinuation { queueWaiter = $0 }
+    }
+
+    @MainActor func releaseQueue() {
+        holdQueue = false
+        queueWaiter?.resume()
+        queueWaiter = nil
+    }
+
     private func record(_ service: Service) throws {
         starts.withLock { $0[service, default: 0] += 1 }
         if forbidRequests { throw deny(service) }

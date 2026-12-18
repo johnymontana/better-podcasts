@@ -132,7 +132,7 @@ struct SearchView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 18))
         controls {
-            Button { presentation.filters = session } label: {
+            Button { presentation.present(.filters(session)) } label: {
                 Label("Filters", systemImage: "slider.horizontal.3")
                     .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
             }
