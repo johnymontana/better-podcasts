@@ -93,9 +93,9 @@ final class TripDraft {
         case failed(String)
         case ready(TripSelection)
 
-        var episodes: [Episode] {
-            if case .ready(let selection) = self { return selection.episodes }
-            return []
+        var selection: TripSelection? {
+            if case .ready(let selection) = self { return selection }
+            return nil
         }
     }
 
@@ -108,6 +108,13 @@ final class TripDraft {
     private var result: (request: Request, state: State)?
     private var retryID: UUID?
     private var activeRead: UUID?
+    private var consumedRetry: UUID?
+
+    private func cached(_ request: Request) -> State? {
+        guard let result, result.request.window == request.window else { return nil }
+        if let selection = result.state.selection, !selection.episodes.isEmpty { return result.state }
+        return result.request == request ? result.state : nil
+    }
 
     private func source(in app: AppModel) -> TripSelection.Source? {
         let pin = pin(in: app.library)
@@ -131,8 +138,8 @@ final class TripDraft {
     func state(in app: AppModel) -> State {
         guard let source = source(in: app) else { return .failed("Choose a show or playlist.") }
         if case .preview = source {
-            guard let result, result.request == request(in: app) else { return .loading }
-            return result.state
+            guard let request = request(in: app) else { return .loading }
+            return cached(request) ?? .loading
         }
         guard let selection = TripSelection.local(source, in: app.library) else {
             return .failed("Some episodes are missing. Review the selection in Library.")
@@ -144,18 +151,15 @@ final class TripDraft {
 
     func load(_ request: Request?, in app: AppModel, policy: AppModel.EmptyWindowPolicy) async {
         guard let request, request == self.request(in: app), !Task.isCancelled else { return }
-        if result?.request == request { return }
-        if let result, result.request.window == request.window,
-           case .ready(let selection) = result.state, !selection.episodes.isEmpty {
-            self.result = (request, result.state)
-            return
-        }
+        guard cached(request) == nil else { return }
         let read = UUID()
         activeRead = read
         let state: State
         do {
             guard let show = app.shows[request.window.showID] else { throw CocoaError(.fileNoSuchFile) }
-            let refresh = request.retry != nil && request.retry != result?.request.retry
+            // Claim the tap before suspension, even if the view disappears during refresh.
+            let refresh = request.retry != nil && request.retry != consumedRetry
+            consumedRetry = request.retry
             let items = try await app.tripWindow(for: show, limit: request.window.limit,
                                                  policy: refresh ? .refreshIfEmpty : policy)
             state = .ready(items)
@@ -296,12 +300,12 @@ extension AppModel {
 
     func tripWindow(for show: Podcast, limit: Int,
                     policy emptyWindow: EmptyWindowPolicy = .refreshIfEmpty) async throws -> TripSelection {
+        guard Trip.windows.contains(limit) else { throw CocoaError(.fileReadUnknown) }
         func read() async throws -> TripSelection {
-            let page = try await readListings { try await $0.tripWindow(showID: show.id, limit: limit) }
-            guard case .preview(let window) = page.source, window.publication == listingVersion else {
-                throw EpisodeRepository.ExpiredCursor()
-            }
-            return page
+            let page = try await readListings { try await $0.newestEpisodes(showID: show.id, limit: limit) }
+            guard page.publication == listingVersion else { throw EpisodeRepository.ExpiredCursor() }
+            let window = TripWindow(showID: show.id, limit: limit, publication: page.publication)
+            return TripSelection(source: .preview(window), episodes: page.episodes)
         }
 
         let cached = try await read()

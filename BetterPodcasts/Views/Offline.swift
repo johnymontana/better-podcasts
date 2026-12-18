@@ -150,7 +150,7 @@ struct TripSheet: View {
 
 private struct NotesPreparation: View {
     @Environment(AppModel.self) private var app
-    let episodes: [Episode]
+    let selection: TripSelection?
 
     var body: some View {
         let progress = app.indexProgress
@@ -168,12 +168,14 @@ private struct NotesPreparation: View {
             }
             if let message = app.indexMessage { Text(message) }
             if !running && progress?.complete != false {
-                Text("Optional. Start with this selection, downloads and saved episodes. Search stays available.")
-                    .foregroundStyle(Color.mutedInk)
-                Button("Prepare notes") { app.prepareNotes(for: episodes) }
-                    .accessibilityLabel("Prepare notes now")
-                    .disabled(app.search == nil)
-                    .frame(minHeight: 44)
+                if let selection {
+                    Text("Optional. Start with this selection, downloads and saved episodes. Search stays available.")
+                        .foregroundStyle(Color.mutedInk)
+                    Button("Prepare notes") { app.prepareNotes(for: selection.episodes) }
+                        .accessibilityLabel("Prepare notes now")
+                        .disabled(app.search == nil)
+                        .frame(minHeight: 44)
+                }
             } else {
                 HStack(spacing: 24) {
                     if !running {
@@ -286,7 +288,7 @@ private struct TripPanel: View {
                     }))
                 }.frame(minHeight: 44)
             }
-            NotesPreparation(episodes: state.episodes)
+            NotesPreparation(selection: state.selection)
             if app.speech != nil { SpeechPreparation() }
         }
         .font(.reading(.subheadline))

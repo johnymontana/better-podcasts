@@ -140,6 +140,15 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         }
     }
 
+    func testDownloadFixtureOnlyDefaultsWhenSettingIsAbsent() throws {
+        typealias Mode = FixtureServices.Variant.DownloadMode
+        XCTAssertEqual(try Mode(setting: nil), .normal)
+        XCTAssertEqual(try Mode(setting: "before-transfer"), .beforeTransfer)
+        XCTAssertThrowsError(try Mode(setting: "before-tranfer")) { error in
+            XCTAssertTrue(error is Mode.InvalidMode)
+        }
+    }
+
     func testMediaRouteSettingsBelongToEachFixture() throws {
         let ordinary = try XCTUnwrap(testServices().fixtures)
         let variant = FixtureServices.Variant(environment: [

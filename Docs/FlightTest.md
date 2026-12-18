@@ -196,6 +196,7 @@ xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -only-testing:RelatedPodcastsTests/DownloadManifestTests/testMigrateManualDownloadAndRecheckMissingAudioAfterRestore \
   -only-testing:RelatedPodcastsTests/FixtureIsolationTests/testBaselineFeedsStayIsolated \
   -only-testing:RelatedPodcastsTests/TripPreparationTests \
+  -only-testing:RelatedPodcastsTests/TripDraftTests \
   -only-testing:RelatedPodcastsUITests/LibraryReopenTests \
   -only-testing:RelatedPodcastsUITests/CachedBrowseTests/testEarlyTapKeepsAcquiredOpenThroughPreparation \
   -only-testing:RelatedPodcastsUITests/TripJourneyTests/testPreparedQueueKeepsPausedDownloadAcrossStrictRelaunch test

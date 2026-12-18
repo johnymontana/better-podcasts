@@ -30,6 +30,16 @@ final class FixtureServices: Sendable {
         enum DownloadMode: String, Sendable {
             case normal, pages, hanging, partial, vanished
             case beforeTransfer = "before-transfer"
+
+            struct InvalidMode: LocalizedError {
+                var errorDescription: String? { "Unsupported BP_TEST_DOWNLOAD fixture mode." }
+            }
+
+            init(setting: String?) throws {
+                guard let setting else { self = .normal; return }
+                guard let mode = Self(rawValue: setting) else { throw InvalidMode() }
+                self = mode
+            }
         }
 
         let review: Review?
@@ -45,7 +55,8 @@ final class FixtureServices: Sendable {
             transcript = environment["BP_TEST_TRANSCRIPT"].flatMap(TranscriptFixture.init(rawValue:))
             forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
             adAudio = environment["BP_TEST_AUDIO"] == "ad"
-            download = environment["BP_TEST_DOWNLOAD"].flatMap(DownloadMode.init(rawValue:)) ?? .normal
+            do { download = try DownloadMode(setting: environment["BP_TEST_DOWNLOAD"]) }
+            catch { preconditionFailure(error.localizedDescription) }
             let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
             // Baseline uses its own generated listings but also exercises the pair discussion.
             review = isBaseline && requested?.isEpisodeReview == true ? nil : requested

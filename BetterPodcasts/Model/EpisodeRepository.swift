@@ -296,13 +296,12 @@ struct EpisodeRepository: Sendable {
     )
 
     // The global publication is distinct from a show's pagination cursor.
-    func tripWindow(showID: String, limit: Int) async throws -> TripSelection {
-        guard Trip.windows.contains(limit) else { throw CocoaError(.fileReadUnknown) }
-        return try await store.db.read { tx in
-            let window = TripWindow(showID: showID, limit: limit, publication: try LibraryStore.Revision(in: tx))
+    func newestEpisodes(showID: String, limit: Int) async throws
+        -> (publication: LibraryStore.Revision, episodes: [Episode]) {
+        try await store.db.read { tx in
+            let publication = try LibraryStore.Revision(in: tx)
             let selection = try Self.showSelection(showID, filter: ShowFilter(), in: tx)
-            let items = try selection.read(in: tx, after: nil, count: limit)
-            return TripSelection(source: .preview(window), episodes: items)
+            return (publication, try selection.read(in: tx, after: nil, count: limit))
         }
     }
 

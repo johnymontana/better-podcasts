@@ -160,11 +160,14 @@ xcodebuild -project RelatedPodcasts.xcodeproj -scheme RelatedPodcasts \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test \
   -only-testing:RelatedPodcastsTests/TripPreparationTests \
+  -only-testing:RelatedPodcastsTests/TripDraftTests \
   -only-testing:RelatedPodcastsUITests/TripJourneyTests
 ~~~
 
-Repeat on iPad. Require both selectors to run at least one test and pass.
-The [unit tests](../BetterPodcastsTests/TripPreparationTests.swift) inject
+Repeat on iPad. Require each selector to run at least one test and pass.
+The [draft tests](../BetterPodcastsTests/TripDraftTests.swift) check preview
+changes, retry, confirmation and rollback. The
+[pin tests](../BetterPodcastsTests/TripPreparationTests.swift) inject
 capacity, time and transfers. They stop after a final unpin commits and
 reopen twice to check recovery. The [UI tests](../BetterPodcastsUITests/TripJourneyTests.swift)
 use a new `BP_TEST_LIBRARY` UUID per journey. With `BP_TEST_MODE=fixtures`, use
