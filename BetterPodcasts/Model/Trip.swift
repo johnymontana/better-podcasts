@@ -132,14 +132,17 @@ final class TripDraft {
 
     func request(in app: AppModel) -> Request? {
         guard case .preview(let window) = source(in: app) else { return nil }
-        return Request(window: window, online: app.policy.allowsNetwork, retry: retryID)
+        return request(for: window, in: app)
+    }
+
+    private func request(for window: TripWindow, in app: AppModel) -> Request {
+        Request(window: window, online: app.policy.allowsNetwork, retry: retryID)
     }
 
     func state(in app: AppModel) -> State {
         guard let source = source(in: app) else { return .failed("Choose a show or playlist.") }
-        if case .preview = source {
-            guard let request = request(in: app) else { return .loading }
-            return cached(request) ?? .loading
+        if case .preview(let window) = source {
+            return cached(request(for: window, in: app)) ?? .loading
         }
         guard let selection = TripSelection.local(source, in: app.library) else {
             return .failed("Some episodes are missing. Review the selection in Library.")
