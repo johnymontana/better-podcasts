@@ -145,7 +145,8 @@ extension XCTestCase {
     func createPlaylist(_ app: XCUIApplication, named name: String) {
         selectTab("Library", in: app)
         tap(app.buttons["Playlists"], in: app)
-        app.buttons["New Playlist"].tap()
+        let playlists = app.scrollViews["playlists.scroll"]
+        tap(playlists.buttons["New Playlist"], in: playlists)
         let alert = app.alerts.firstMatch
         alert.textFields.firstMatch.typeText(name)
         alert.buttons["Create"].tap()
@@ -302,7 +303,7 @@ extension XCTestCase {
     }
 
     func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement? = nil) {
-        let overlay = UIDevice.current.userInterfaceIdiom == .pad && app.buttons["Show Sidebar"].exists
+        let wasHidden = UIDevice.current.userInterfaceIdiom == .pad && app.buttons["Show Sidebar"].exists
         let tab = self.destination(title, in: app)
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
         if !tab.isSelected {
@@ -310,9 +311,10 @@ extension XCTestCase {
                 tab.wait(for: \.isSelected, toEqual: true, timeout: timeout)
             }
         }
-        // In portrait the sidebar floats over the shelf until explicitly dismissed.
-        if overlay, tab.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        // Restore the original layout. A balanced split can keep the sidebar
+        // beside the content even in portrait, so tapping the detail is unsafe.
+        if wasHidden, tab.isHittable {
+            app.buttons["Hide Sidebar"].firstMatch.tap()
             XCTAssertTrue(app.buttons["Show Sidebar"].waitForExistence(timeout: 5))
         }
         if let destination { XCTAssertTrue(destination.waitForExistence(timeout: 10)) }
