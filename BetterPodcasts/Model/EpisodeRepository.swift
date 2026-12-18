@@ -295,6 +295,17 @@ struct EpisodeRepository: Sendable {
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
 
+    // The global publication is distinct from a show's pagination cursor.
+    func tripWindow(showID: String, limit: Int) async throws -> TripSelection {
+        guard Trip.windows.contains(limit) else { throw CocoaError(.fileReadUnknown) }
+        return try await store.db.read { tx in
+            let window = TripWindow(showID: showID, limit: limit, publication: try LibraryStore.Revision(in: tx))
+            let selection = try Self.showSelection(showID, filter: ShowFilter(), in: tx)
+            let items = try selection.read(in: tx, after: nil, count: limit)
+            return TripSelection(source: .preview(window), episodes: items)
+        }
+    }
+
     func page(showID: String, filter: ShowFilter = ShowFilter(),
               after: Cursor? = nil, limit: Int = 30) async throws -> Page {
         try await page(scope: .show(showID, filter), after: after, limit: limit)

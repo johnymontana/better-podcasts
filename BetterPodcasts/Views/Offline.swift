@@ -203,57 +203,42 @@ private struct TripPanel: View {
     @Environment(\.scenePhase) private var phase
     let draft: TripDraft
     let policy: AppModel.EmptyWindowPolicy
-    @State private var preview: TripSelection?
-    @State private var previewError: String?
     @State private var free: Int64?
     @State private var covers: Int?
-    @State private var loading = false
-    @State private var reload = UUID()
-    @State private var requestedRefresh = false
     @State private var statusVisible = false
 
     private var pin: DownloadManifest.Pin { draft.pin(in: app.library) }
     private var preparing: Bool { app.isPreparingTrip(pin) }
     private var plan: Trip? { app.library.trip(pin) }
     private var limit: Int { draft.limit(in: app.library) }
-    private var selection: TripSelection {
-        if case .playlist(let id) = pin, let list = app.library.playlist(id) {
-            return .library(app.library.episodes(in: list))
-        }
-        if draft.window == nil, let plan {
-            return .library(plan.episodeIDs.compactMap { app.library.records[$0]?.episode })
-        }
-        return preview ?? .library([])
-    }
 
     var body: some View {
-        let selected = selection
-        let episodes = selected.episodes
-        let summary = app.tripSummary(episodes)
+        let request = draft.request(in: app)
+        let state = draft.state(in: app)
         VStack(alignment: .leading, spacing: 10) {
             if case .show = pin {
-                Stepper("Newest episodes · \(limit)", value: Binding(get: { limit }, set: {
-                    preview = nil
-                    draft.window = $0
-                }), in: Trip.windows)
+                Stepper("Newest episodes · \(limit)", value: Binding(get: { limit }, set: { draft.window = $0 }),
+                        in: Trip.windows)
                 if draft.window == nil && plan != nil {
                     Button("Preview latest episodes") { draft.window = limit }
                 }
             }
-            if let previewError {
-                Text(previewError)
-                Button("Try again") { requestedRefresh = true; reload = UUID() }
-            }
-            if loading {
+            switch state {
+            case .loading:
                 ProgressView("Checking episodes…")
-            } else if episodes.isEmpty && previewError == nil {
+            case .failed(let message):
+                Text(message)
+                if request != nil { Button("Try again", action: draft.retry) }
+            case .ready(let selected) where selected.episodes.isEmpty:
                 if case .show = pin {
                     Text(app.policy.allowsNetwork ? "No episodes available." : "No cached episodes. Turn off Offline mode to refresh.")
-                    if app.policy.allowsNetwork { Button("Try again") { requestedRefresh = true; reload = UUID() } }
+                    if app.policy.allowsNetwork { Button("Try again", action: draft.retry) }
                 } else {
                     Text("Add an episode or choose another playlist.").foregroundStyle(Color.mutedInk)
                 }
-            } else if !episodes.isEmpty {
+            case .ready(let selected):
+                let episodes = selected.episodes
+                let summary = app.tripSummary(episodes)
                 progress(summary, selection: episodes.map(\.id))
                 Text(space(summary)).foregroundStyle(Color.mutedInk)
                 if !summary.missing.isEmpty {
@@ -301,22 +286,13 @@ private struct TripPanel: View {
                     }))
                 }.frame(minHeight: 44)
             }
-            NotesPreparation(episodes: episodes)
+            NotesPreparation(episodes: state.episodes)
             if app.speech != nil { SpeechPreparation() }
         }
         .font(.reading(.subheadline))
         .fixedSize(horizontal: false, vertical: true)
         .task(id: phase) { if phase == .active { free = await app.capacity() } }
-        .task(id: reload) { await loadWindow() }
-        .onChange(of: draft.window) {
-            preview = nil
-            reload = UUID()
-        }
-        .onChange(of: app.listingVersion) {
-            if case .preview(_, let version) = preview, version != app.listingVersion { reload = UUID() }
-        }
-        .onChange(of: app.policy.allowsNetwork) { reload = UUID() }
-        .onChange(of: plan?.window) { if plan == nil { reload = UUID() } }
+        .task(id: request) { await draft.load(request, in: app, policy: policy) }
     }
 
     private func progress(_ summary: TripSummary, selection: [String]) -> some View {
@@ -407,27 +383,6 @@ private struct TripPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .primaryAction()
-        }
-    }
-
-    private func loadWindow() async {
-        previewError = nil
-        loading = false
-        guard case .show(let id) = pin, let show = app.shows[id], draft.window != nil || plan == nil else { return }
-        loading = true
-        let refresh = requestedRefresh ? .refreshIfEmpty : policy
-        requestedRefresh = false
-        let publication = app.listingVersion
-        defer { if !Task.isCancelled { loading = false } }
-        do {
-            let items = try await app.tripWindow(for: show, limit: limit, policy: refresh)
-            try Task.checkCancellation()
-            preview = items
-        } catch is CancellationError {
-            if !Task.isCancelled && publication != app.listingVersion { reload = UUID() }
-        } catch {
-            guard !Task.isCancelled else { return }
-            previewError = (error as? AppModel.TripRefreshFailure)?.message ?? "Couldn’t read episodes. Try again."
         }
     }
 }

@@ -47,7 +47,7 @@ final class TripPreparationTests: XCTestCase {
         await app.load()
         capacity.armed = true
         app.enqueue(first, next: false)
-        let start = app.tripDraft.preparation(for: .library([first]), in: app)
+        let start = app.tripDraft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
         let operation = Task { await start() }
         defer { capacity.release() }
         guard try await waitUntil("Capacity check never started", { capacity.calls == 1 }) else { return }
@@ -74,7 +74,7 @@ final class TripPreparationTests: XCTestCase {
         XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
 
         app.tripDraft.choice = queue
-        let retry = app.tripDraft.preparation(for: .library([first]), in: app)
+        let retry = app.tripDraft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
         await retry()
         XCTAssertFalse(app.isPreparingTrip(queue))
         XCTAssertEqual(app.library.trip(queue)?.skipped, [])
@@ -94,7 +94,7 @@ final class TripPreparationTests: XCTestCase {
         defer { operation.cancel() }
         guard try await waitUntil("Queue never reached the hold", { held.fixtures?.heldQueue == true }) else { return }
         XCTAssertTrue(app.isPreparingTrip(queue))
-        XCTAssertFalse(try XCTUnwrap(other.fixtures).variant.holdBeforeTransfer)
+        XCTAssertEqual(try XCTUnwrap(other.fixtures).variant.download, .normal)
         let independent = await open(other)
         await prepareTwoEpisodeQueue(independent)
         XCTAssertEqual(other.fixtures?.dispatched[.backgroundTransfer], 2)
@@ -105,6 +105,73 @@ final class TripPreparationTests: XCTestCase {
         XCTAssertNil(held.fixtures?.dispatched[.backgroundTransfer])
         await app.prepareTrip(queue, episodes: [first])
         XCTAssertEqual(held.fixtures?.dispatched[.backgroundTransfer], 1)
+    }
+
+    private func preview(_ items: [Episode], limit: Int, in app: AppModel) throws -> TripSelection {
+        let window = TripWindow(showID: first.showID, limit: limit, publication: try XCTUnwrap(app.listingVersion))
+        return TripSelection(source: .preview(window), episodes: items)
+    }
+
+    func testDownloadedQueueDoesNotHoldACompletedPreparation() async throws {
+        let services = offlineServices(download: "before-transfer")
+        let app = await open(services)
+        app.enqueue(first, next: false)
+        app.download(first)
+        await app.downloads.waitForIdle()
+        XCTAssertNotNil(app.downloads.localURL(for: first))
+        let operation = Task { await app.prepareTrip(queue, episodes: [first]) }
+        defer { operation.cancel() }
+        try await waitUntil { app.library.trip(self.queue) != nil && !app.isPreparingTrip(self.queue) }
+        XCTAssertFalse(try XCTUnwrap(services.fixtures).heldQueue)
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
+    }
+
+    func testRecordingCorrectionInvalidatesReviewAndPendingTransfer() async throws {
+        let services = offlineServices()
+        let capacity = HeldCapacity()
+        let app = AppModel(services: services, capacity: { await capacity.check() })
+        await app.load()
+        app.enqueue(first, next: false)
+        guard case .ready(let selection) = app.tripDraft.state(in: app) else { return XCTFail("Missing queue") }
+        let confirm = app.tripDraft.preparation(for: selection, in: app)
+        let correction = Episode(id: first.id, showID: first.showID, title: first.title, summary: "",
+                                 audioURL: URL(string: "https://fixtures.invalid/revised.m4a")!,
+                                 published: first.published, duration: first.duration)
+        app.library.records[first.id]?.episode = correction
+        await confirm()
+        XCTAssertNotNil(app.error)
+        XCTAssertNil(app.library.trip(queue))
+        app.error = nil
+        app.library.records[first.id]?.episode = first
+        capacity.armed = true
+        let operation = Task { await confirm() }
+        defer { capacity.release() }
+        guard try await waitUntil("Missing capacity check", { capacity.calls == 1 }) else { return }
+        app.library.records[first.id]?.episode = correction
+        capacity.release()
+        await operation.value
+        XCTAssertNil(services.fixtures?.dispatched[.backgroundTransfer])
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        await app.checkpoint()
+    }
+
+    func testWindowSizeChangeBeforeReviewRejectsPreviousPreview() async throws {
+        let app = await open(offlineServices())
+        let draft = TripDraft(choice: .show(first.showID))
+        draft.window = 1
+        let request = draft.request(in: app)
+        await draft.load(request, in: app, policy: .cachedOnly)
+        guard case .ready(let single) = draft.state(in: app) else { return XCTFail("Missing preview") }
+        XCTAssertEqual(single.episodes.count, 1)
+        draft.window = 2
+        guard case .loading = draft.state(in: app) else { return XCTFail("Stale preview visible") }
+        await draft.preparation(for: single, in: app)()
+        XCTAssertNotNil(app.error)
+        XCTAssertNil(app.library.trip(.show(first.showID)))
+        await draft.load(request, in: app, policy: .cachedOnly)
+        XCTAssertTrue(draft.state(in: app).episodes.isEmpty)
+        await draft.load(draft.request(in: app), in: app, policy: .cachedOnly)
+        XCTAssertFalse(draft.state(in: app).episodes.isEmpty)
     }
 
     func testShowPreviewExpiresBeforeOpeningTheConfirmation() async throws {
@@ -140,7 +207,7 @@ final class TripPreparationTests: XCTestCase {
         let previous = try XCTUnwrap(app.library.trip(pin))
         let draft = TripDraft(choice: pin)
         draft.window = 2
-        let selection = TripSelection.preview([first, second], publication: try XCTUnwrap(app.listingVersion))
+        let selection = try preview([first, second], limit: 2, in: app)
         let confirm = draft.preparation(for: selection, in: app)
         let store = try XCTUnwrap(app.episodes?.store)
         try await store.db.write("CREATE CONSTRAINT fail_name FOR (l:Playlist) REQUIRE l.name IS UNIQUE")
@@ -158,6 +225,27 @@ final class TripPreparationTests: XCTestCase {
         await confirm()
         XCTAssertNil(draft.window)
         XCTAssertEqual(app.library.trip(pin)?.window, 2)
+    }
+
+    func testFailedPreviewRetryDoesNotExposeStaleEpisodesOrRepeatRequests() async throws {
+        var services = offlineServices()
+        services.fixtures = FixtureServices(variant: .init(environment: ["BP_TEST_FEED": "offline"]))
+        let app = await open(services)
+        let draft = TripDraft(choice: .show(first.showID))
+        await draft.load(draft.request(in: app), in: app, policy: .cachedOnly)
+        XCTAssertFalse(draft.state(in: app).episodes.isEmpty)
+        draft.choice = .show("394775318")
+        await draft.load(draft.request(in: app), in: app, policy: .cachedOnly)
+        XCTAssertTrue(draft.state(in: app).episodes.isEmpty)
+        XCTAssertNil(services.fixtures?.dispatched[.feed])
+        draft.retry()
+        let request = draft.request(in: app)
+        await draft.load(request, in: app, policy: .cachedOnly)
+        guard case .failed(let message) = draft.state(in: app) else { return XCTFail("Missing failure") }
+        XCTAssertFalse(message.isEmpty)
+        XCTAssertTrue(draft.state(in: app).episodes.isEmpty)
+        await draft.load(request, in: app, policy: .cachedOnly)
+        XCTAssertEqual(services.fixtures?.dispatched[.feed], 1)
     }
 
     func testFailedRefreshDoesNotReportAnEmptyWindow() async throws {
@@ -183,7 +271,7 @@ final class TripPreparationTests: XCTestCase {
         let show = DownloadManifest.Pin.show(first.showID)
         app.enqueue(first, next: false)
         XCTAssertEqual(draft.pin(in: app.library), queue)
-        let original = draft.preparation(for: .library([first]), in: app)
+        let original = draft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
         app.tripDraft.choice = show
         app.tripDraft.choice = nil
         await original()
@@ -193,7 +281,7 @@ final class TripPreparationTests: XCTestCase {
         app.error = nil
         app.tripDraft.choice = queue
         XCTAssertEqual(draft.pin(in: app.library), queue)
-        let explicit = draft.preparation(for: .library([first]), in: app)
+        let explicit = draft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
         app.enqueue(second, next: false)
         await explicit()
         XCTAssertNotNil(app.error)
@@ -202,19 +290,19 @@ final class TripPreparationTests: XCTestCase {
         app.error = nil
         app.tripDraft.choice = show
         draft.window = 2
-        let preview = draft.preparation(
-            for: .preview([first, second], publication: try XCTUnwrap(app.listingVersion)), in: app
+        let pendingPreview = draft.preparation(
+            for: try preview([first, second], limit: 2, in: app), in: app
         )
         draft.window = 1
         draft.window = 2
-        await preview()
+        await pendingPreview()
         XCTAssertNotNil(app.error)
         XCTAssertEqual(draft.window, 2)
         XCTAssertTrue(app.library.trips.isEmpty)
 
         app.error = nil
         let beforeRefresh = draft.preparation(
-            for: .preview([first], publication: try XCTUnwrap(app.listingVersion)), in: app
+            for: try preview([first], limit: 2, in: app), in: app
         )
         _ = try await app.refresh(XCTUnwrap(app.shows[first.showID]), manual: true)
         await beforeRefresh()
@@ -223,7 +311,7 @@ final class TripPreparationTests: XCTestCase {
 
         app.error = nil
         let beforeOtherConfirmation = draft.preparation(
-            for: .preview([first, second], publication: try XCTUnwrap(app.listingVersion)), in: app
+            for: try preview([first, second], limit: 2, in: app), in: app
         )
         app.setOffline(true)
         try await waitUntilOffline(app)
@@ -250,7 +338,7 @@ final class TripPreparationTests: XCTestCase {
             app.tripDraft.choice = show
             shared.window = 1
             let start = shared.preparation(
-                for: .preview([first], publication: try XCTUnwrap(app.listingVersion)), in: app
+                for: try preview([first], limit: 1, in: app), in: app
             )
             let operation = Task { await start() }
             defer { capacity.release() }
@@ -272,7 +360,7 @@ final class TripPreparationTests: XCTestCase {
             XCTAssertNotNil(app.downloads.localURL(for: first))
 
             let confirmSheet = sheet.preparation(
-                for: .preview([first, second], publication: try XCTUnwrap(app.listingVersion)), in: app
+                for: try preview([first, second], limit: 2, in: app), in: app
             )
             app.tripDraft.choice = queue
             await confirmSheet()

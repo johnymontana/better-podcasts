@@ -820,21 +820,30 @@ final class AppModel {
         guard !saveFailed, saved.trip(pin) == plan else { return false }
         await downloads.waitForIdle()
         let free = await capacity()
-        #if DEBUG
-        await services.fixtures?.beforeTransfer(of: plan) { self.library }
-        #endif
         let summary = tripSummary(items)
         guard !summary.needsSpace(free) else {
             await answers.clearSummaries()
             return true
         }
         for episode in summary.missing {
-            guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { break }
-            guard let item = downloads.manifest[episode.id], item.pins.contains(pin), item.state != .pending else { continue }
+            #if DEBUG
+            await services.fixtures?.beforeTransfer(pin: pin, queueID: library.queue.id) {
+                self.canTransfer(episode, for: plan)
+            }
+            #endif
+            guard canTransfer(episode, for: plan) else { continue }
             downloads.start(episode, pin: pin)
             await downloads.waitForIdle()
         }
         return true
+    }
+
+    private func canTransfer(_ episode: Episode, for plan: Trip) -> Bool {
+        guard !Task.isCancelled, !saveFailed, policy.allowsNetwork, library.trip(plan.pin) == plan,
+              library.records[episode.id]?.episode.audioURL == episode.audioURL,
+              let item = downloads.manifest[episode.id], item.pins.contains(plan.pin),
+              item.state != .pending else { return false }
+        return downloads.localURL(for: episode) == nil
     }
 
     func confirmDownload(_ episode: Episode) {

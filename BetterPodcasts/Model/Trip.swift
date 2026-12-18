@@ -22,14 +22,40 @@ struct Trip: Codable, Equatable, Sendable {
     static let windows = 1...20
 }
 
-/// A library selection follows a confirmed pin. A preview belongs to the publication that supplied it.
-enum TripSelection: Equatable, Sendable {
-    case library([Episode])
-    case preview([Episode], publication: LibraryStore.Revision)
+struct TripWindow: Equatable, Sendable {
+    let showID: String
+    let limit: Int
+    let publication: LibraryStore.Revision
+}
 
-    var episodes: [Episode] {
-        switch self {
-        case .library(let items), .preview(let items, _): items
+struct TripSelection: Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        case playlist(Playlist)
+        case pinned(Trip)
+        case preview(TripWindow)
+    }
+
+    let source: Source
+    let episodes: [Episode]
+
+    // Use the same ordered records for the preview and the final confirmation.
+    static func local(_ source: Source, in library: Library) -> TripSelection? {
+        let ids: [String]
+        switch source {
+        case .playlist(let list): ids = list.episodeIDs
+        case .pinned(let plan): ids = plan.episodeIDs
+        case .preview: return nil
+        }
+        let items = ids.compactMap { library.records[$0]?.episode }
+        guard items.count == ids.count else { return nil }
+        return TripSelection(source: source, episodes: items)
+    }
+
+    func matchesRecordings(in library: Library) -> Bool {
+        guard case .preview = source else { return self == Self.local(source, in: library) }
+        return episodes.allSatisfy { episode in
+            guard let record = library.records[episode.id] else { return true }
+            return record.episode.audioURL == episode.audioURL
         }
     }
 }
@@ -48,7 +74,9 @@ final class TripDraft {
     var window: Int? {
         didSet { if window != oldValue { revision = UUID() } }
     }
-    private var revision = UUID()
+    private var revision = UUID() {
+        didSet { retryID = nil }
+    }
 
     init(choice: DownloadManifest.Pin? = nil) { self.choice = choice }
 
@@ -58,6 +86,87 @@ final class TripDraft {
 
     func limit(in library: Library) -> Int {
         window ?? library.trip(pin(in: library))?.window ?? 5
+    }
+
+    enum State {
+        case loading
+        case failed(String)
+        case ready(TripSelection)
+
+        var episodes: [Episode] {
+            if case .ready(let selection) = self { return selection.episodes }
+            return []
+        }
+    }
+
+    struct Request: Equatable {
+        let window: TripWindow
+        let online: Bool
+        let retry: UUID?
+    }
+
+    private var result: (request: Request, state: State)?
+    private var retryID: UUID?
+    private var activeRead: UUID?
+
+    private func source(in app: AppModel) -> TripSelection.Source? {
+        let pin = pin(in: app.library)
+        switch pin {
+        case .playlist(let id):
+            return app.library.playlist(id).map(TripSelection.Source.playlist)
+        case .show(let id):
+            if window == nil, let trip = app.library.trip(pin) { return .pinned(trip) }
+            guard let publication = app.listingVersion else { return nil }
+            return .preview(TripWindow(showID: id, limit: limit(in: app.library), publication: publication))
+        case .manual:
+            return nil
+        }
+    }
+
+    func request(in app: AppModel) -> Request? {
+        guard case .preview(let window) = source(in: app) else { return nil }
+        return Request(window: window, online: app.policy.allowsNetwork, retry: retryID)
+    }
+
+    func state(in app: AppModel) -> State {
+        guard let source = source(in: app) else { return .failed("Choose a show or playlist.") }
+        if case .preview = source {
+            guard let result, result.request == request(in: app) else { return .loading }
+            return result.state
+        }
+        guard let selection = TripSelection.local(source, in: app.library) else {
+            return .failed("Some episodes are missing. Review the selection in Library.")
+        }
+        return .ready(selection)
+    }
+
+    func retry() { retryID = UUID() }
+
+    func load(_ request: Request?, in app: AppModel, policy: AppModel.EmptyWindowPolicy) async {
+        guard let request, request == self.request(in: app), !Task.isCancelled else { return }
+        if result?.request == request { return }
+        if let result, result.request.window == request.window,
+           case .ready(let selection) = result.state, !selection.episodes.isEmpty {
+            self.result = (request, result.state)
+            return
+        }
+        let read = UUID()
+        activeRead = read
+        let state: State
+        do {
+            guard let show = app.shows[request.window.showID] else { throw CocoaError(.fileNoSuchFile) }
+            let refresh = request.retry != nil && request.retry != result?.request.retry
+            let items = try await app.tripWindow(for: show, limit: request.window.limit,
+                                                 policy: refresh ? .refreshIfEmpty : policy)
+            state = .ready(items)
+        } catch let failure as AppModel.TripRefreshFailure {
+            state = .failed(failure.message)
+        } catch {
+            state = .failed("Couldn’t read episodes. Try again.")
+        }
+        // A refresh can publish a new listing. Its task will read the new window.
+        guard !Task.isCancelled, activeRead == read, request == self.request(in: app) else { return }
+        result = (request, state)
     }
 
     // Capture the reviewed values before showing the alert. An edit followed by
@@ -70,17 +179,8 @@ final class TripDraft {
         let token = revision
         let current = { self.revision == token && self.pin(in: app.library) == pin }
         return { [self] in
-            let unchanged = switch (pin, selection) {
-            case (.playlist(let id), .library):
-                app.library.playlist(id)?.episodeIDs == episodes.map(\.id)
-            case (.show, .library):
-                window == nil && previous?.episodeIDs == episodes.map(\.id)
-            case (.show, .preview(_, let publication)):
-                publication == app.listingVersion && (window != nil || previous == nil)
-            default:
-                false
-            }
-            guard current(), unchanged, previous == app.library.trip(pin) else {
+            guard current(), previous == app.library.trip(pin), selection.source == source(in: app),
+                  selection.matchesRecordings(in: app.library) else {
                 app.error = "This trip changed. Review it before preparing it again."
                 return
             }
@@ -197,11 +297,11 @@ extension AppModel {
     func tripWindow(for show: Podcast, limit: Int,
                     policy emptyWindow: EmptyWindowPolicy = .refreshIfEmpty) async throws -> TripSelection {
         func read() async throws -> TripSelection {
-            guard Trip.windows.contains(limit), let publication = listingVersion else {
-                throw CocoaError(.fileReadUnknown)
+            let page = try await readListings { try await $0.tripWindow(showID: show.id, limit: limit) }
+            guard case .preview(let window) = page.source, window.publication == listingVersion else {
+                throw EpisodeRepository.ExpiredCursor()
             }
-            let page = try await readListings { try await $0.page(showID: show.id, limit: limit) }
-            return .preview(page.episodes, publication: publication)
+            return page
         }
 
         let cached = try await read()

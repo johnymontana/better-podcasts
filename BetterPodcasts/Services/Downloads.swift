@@ -316,7 +316,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             item.pins.insert(pin)
             #if DEBUG
             if let fixtures = services.fixtures {
-                if fixtures.holdTransfers {
+                if fixtures.variant.download == .hanging {
                     let task = FixtureTransfer(id: fixtures.transfers.count + 1)
                     fixtures.transfers.append(task)
                     try await begin(task, episode: episode, item: item)

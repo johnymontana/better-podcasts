@@ -12,7 +12,7 @@ extension AppServices {
             await policy.setOffline(true)
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fixtures?.variant.downloadedPages == true, !FileManager.default.fileExists(atPath: url.path) {
+        if fixtures?.variant.download == .pages, !FileManager.default.fileExists(atPath: url.path) {
             // Restore a real file per record through the normal download reconciliation.
             guard let clip = Bundle.main.url(forResource: "FixtureClip", withExtension: "m4a")
             else { throw CocoaError(.fileNoSuchFile) }
