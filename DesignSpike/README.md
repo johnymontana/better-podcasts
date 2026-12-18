@@ -1,6 +1,6 @@
 # Related Podcasts · Postcard
 
-Postcard is an interactive SwiftUI study of the [nine listener stories](UserStories.md). Try the first-run shelf, resume a paused episode or follow the evidence behind a recommendation.
+Postcard is the interactive SwiftUI study for [Related Podcasts](../README.md). Compare the [nine listener stories](UserStories.md) with the [production screens](../Docs/Showcase/README.md). Try the first-run shelf, resume a paused episode or follow the evidence behind a recommendation.
 
 <p>
   <img src="Previews/first-run.png" width="31%" alt="Home with initials, an empty queue and no player">

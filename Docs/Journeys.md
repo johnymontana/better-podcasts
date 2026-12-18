@@ -1,5 +1,8 @@
 # Related Podcasts on iPhone and iPad
 
+For a visual introduction, start with the [guided screenshot tour](Showcase/README.md).
+Use this page to compare the nine production journeys with Postcard, including failure states and accessibility checks.
+
 **December 16–17, 2026 · Xcode 27.3 · iOS 26.5 Simulator.** Compare the [Postcard walkthroughs](../DesignSpike/Walkthrough.md) and [listener stories](../DesignSpike/UserStories.md) with these captures from the production `RelatedPodcasts` scheme. Use the [player guide](PlayerGuide.md) to try the routes. All screens below use isolated Debug test libraries. Solid covers, short recordings, transcripts, listening activity, credits and model responses are fixtures. The reviewed pair and the answers-off checks use real post links with comment text withheld.
 
 The phone and tablet columns report separate observations. Unless marked Dark or large, the captures show Light at default type. Pro 13 means iPad Pro 13-inch (M5), Air 11 means iPad Air 11-inch (M4) and mini means iPad mini (A17 Pro). The [design study](../DesignSpike/README.md) simulates playback, file checks and search.

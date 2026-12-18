@@ -351,9 +351,12 @@ date,owner,model,os_build,assets,app_build,revision,corpus,condition,first_unloc
    to #5, refresh to #6 and playback to #15. Recheck the fix and record the
    maintainer's go/no-go in #18. Missing runs remain pending.
 
-### Discover, interrupted launch and local resume
+### Home, interrupted launch and local resume
 
-December 15, 2026 · **Pending** for #59, #60 and #50. No authorized test
+**Device evidence remains open under [#18](https://github.com/johnymontana/better-podcasts/issues/18).**
+The issue numbers below identify the original work. Measure the first tap on Home. Use the [Home comparison](#home-launch-comparison) for the simulator setup.
+
+On December 15, 2026, no authorized test
 hardware was connected and #18 had no matching redacted results. The **#18
 device tester** owns each row on the matrix above. Keep the signed Debug
 fixture separate from the release candidate and record both revisions.

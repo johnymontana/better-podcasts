@@ -9,8 +9,10 @@ Require all three check names on `main` for [issue #1](https://github.com/johnym
 | BetterPodcastsDesign walkthroughs | The separate [Postcard walkthroughs](../DesignSpike/Walkthrough/Walkthrough.swift) cover Home, recommendations, playback, Library, Offline and Search. |
 | Projects and ADRs | XcodeGen regeneration of both projects, [offline starter verification](../StarterCatalog/README.md#offline-verification) and validation of the [decision graph](adr-vault.md). |
 
-Keep these three status names when configuring protection. The schemes are
-`RelatedPodcasts` and `RelatedPodcastsDesign`. The [study check](../DesignSpike/Walkthrough.md)
+[PR #75](https://github.com/johnymontana/better-podcasts/pull/75) renamed the
+projects, schemes and test targets. Use `RelatedPodcasts` and
+`RelatedPodcastsDesign` with Xcode. Keep the three GitHub status names above
+when configuring branch protection. The [study check](../DesignSpike/Walkthrough.md)
 runs `RelatedPodcastsDesignUITests/Walkthrough`.
 
 The [single player job on PR #62](https://github.com/johnymontana/better-podcasts/actions/runs/49679948959/job/153028247386)
