@@ -1,25 +1,89 @@
 #if DEBUG
 import AVFoundation
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
-final class TripPreparationTests: XCTestCase {
-    private let first = Episode(id: "first", showID: "1050462261", title: "First", summary: "",
-                                audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
-                                published: Date(timeIntervalSince1970: 100), duration: 6_000)
-    private let second = Episode(id: "second", showID: "1050462261", title: "Second", summary: "",
-                                 audioURL: URL(string: "https://fixtures.invalid/clip.m4a")!,
-                                 published: nil, duration: 0)
-    private let queue = DownloadManifest.Pin.playlist("queue")
+final class TripPreparationTests: TripTestCase {
+    func testPreparationIsExclusivePerPinUntilCancellationDrains() async throws {
+        let services = offlineServices()
+        let capacity = HeldCapacity()
+        let app = AppModel(services: services, capacity: { await capacity.check() })
+        await app.load()
+        capacity.armed = true
+        app.enqueue(first, next: false)
+        let start = app.tripDraft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
+        let operation = Task { await start() }
+        defer { capacity.release() }
+        guard try await waitUntil("Capacity check never started", { capacity.calls == 1 }) else { return }
+        let original = try XCTUnwrap(app.library.trip(queue))
+        XCTAssertTrue(app.isPreparingTrip(queue))
+        XCTAssertNil(services.fixtures?.dispatched[.backgroundTransfer])
+        await app.prepareTrip(queue, episodes: [first])
+        XCTAssertEqual(app.library.trip(queue), original)
+        XCTAssertEqual(capacity.calls, 1)
 
-    private func open(_ services: AppServices, free: Int64 = 500_000_000,
-                      playback: Playback? = nil) async -> AppModel {
-        let model = AppModel(services: services, playback: playback,
-                             now: { Date(timeIntervalSince1970: 123) }, capacity: { free })
-        await model.load()
-        XCTAssertNil(model.startupError)
-        return model
+        let show = DownloadManifest.Pin.show(first.showID)
+        await app.prepareTrip(show, episodes: [second], window: 1)
+        XCTAssertFalse(app.isPreparingTrip(show))
+        XCTAssertNotNil(app.downloads.localURL(for: second))
+        XCTAssertTrue(app.isPreparingTrip(queue))
+        app.cancelTrip(queue)
+        await app.prepareTrip(queue, episodes: [first])
+        XCTAssertEqual(capacity.calls, 2)
+        XCTAssertEqual(app.library.trip(queue)?.skipped, [first.id])
+        capacity.release()
+        await operation.value
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertNil(app.downloads.localURL(for: first))
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
+
+        app.tripDraft.choice = queue
+        let retry = app.tripDraft.preparation(for: .init(source: .playlist(app.library.queue), episodes: [first]), in: app)
+        await retry()
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertEqual(app.library.trip(queue)?.skipped, [])
+        XCTAssertNotNil(app.downloads.localURL(for: first))
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 2)
+        await app.prepareTrip(queue, episodes: [second])
+        XCTAssertFalse(app.isPreparingTrip(queue))
+        XCTAssertEqual(capacity.calls, 3)
+    }
+
+    func testRemovingTheHeldQueueReleasesOnlyThatFixture() async throws {
+        let held = offlineServices(download: "before-transfer")
+        let other = offlineServices()
+        let app = await open(held)
+        app.enqueue(first, next: false)
+        let operation = Task { await app.prepareTrip(queue, episodes: [first]) }
+        defer { operation.cancel() }
+        guard try await waitUntil("Queue never reached the hold", { held.fixtures?.heldQueue == true }) else { return }
+        XCTAssertTrue(app.isPreparingTrip(queue))
+        XCTAssertEqual(try XCTUnwrap(other.fixtures).variant.download, .normal)
+        let independent = await open(other)
+        await prepareTwoEpisodeQueue(independent)
+        XCTAssertEqual(other.fixtures?.dispatched[.backgroundTransfer], 2)
+        app.unpin(queue)
+        guard try await waitUntil("Removed pin still held", { !app.isPreparingTrip(queue) }) else { return }
+        await app.checkpoint()
+        XCTAssertNil(app.library.trip(queue))
+        XCTAssertNil(held.fixtures?.dispatched[.backgroundTransfer])
+        await app.prepareTrip(queue, episodes: [first])
+        XCTAssertEqual(held.fixtures?.dispatched[.backgroundTransfer], 1)
+    }
+
+    func testDownloadedQueueDoesNotHoldACompletedPreparation() async throws {
+        let services = offlineServices(download: "before-transfer")
+        let app = await open(services)
+        app.enqueue(first, next: false)
+        app.download(first)
+        await app.downloads.waitForIdle()
+        XCTAssertNotNil(app.downloads.localURL(for: first))
+        let operation = Task { await app.prepareTrip(queue, episodes: [first]) }
+        defer { operation.cancel() }
+        try await waitUntil { app.library.trip(self.queue) != nil && !app.isPreparingTrip(self.queue) }
+        XCTAssertFalse(try XCTUnwrap(services.fixtures).heldQueue)
+        XCTAssertEqual(services.fixtures?.dispatched[.backgroundTransfer], 1)
     }
 
     func testDuplicateMembershipAndManualCopySurviveEitherListAndReopen() async throws {
@@ -69,7 +133,9 @@ final class TripPreparationTests: XCTestCase {
             XCTAssertEqual(app.downloads.manifest[first.id]?.pins, [show, queue])
             await app.prepareTrip(show, episodes: [first], window: 1)
             XCTAssertEqual(app.downloads.manifest[second.id]?.pins, [.playlist(id)])
+            app.tripDraft.choice = .playlist(id)
             app.deletePlaylist(id)
+            XCTAssertNil(app.tripDraft.choice)
             app.cancelTrip(show)
             await app.checkpoint()
             XCTAssertEqual(tasks.map(\.state), [.running, .completed])
@@ -92,6 +158,35 @@ final class TripPreparationTests: XCTestCase {
         app.enqueue(first, next: false)
         app.enqueue(second, next: false)
         await app.prepareTrip(queue, episodes: [first, second])
+    }
+
+    func testTripReadinessRequiresTheConfirmedSelectionAndEveryFile() async throws {
+        let app = await open(offlineServices())
+        let items = [first, second]
+        func ready(_ selection: [Episode]) -> Bool {
+            app.tripSummary(selection).isPrepared(for: app.library.trip(queue), previewing: false)
+        }
+        XCTAssertFalse(ready([]))
+        app.download(first)
+        await app.downloads.waitForIdle()
+        XCTAssertFalse(ready([first])) // A manual download isn't a confirmed trip.
+        XCTAssertFalse(ready(items))
+
+        await prepareTwoEpisodeQueue(app)
+        XCTAssertTrue(ready(items))
+        XCTAssertFalse(ready([second, first]))
+        XCTAssertFalse(ready([first]))
+        let show = DownloadManifest.Pin.show(first.showID)
+        await app.prepareTrip(show, episodes: items, window: 2)
+        let summary = app.tripSummary(items)
+        XCTAssertTrue(summary.isPrepared(for: app.library.trip(show), previewing: false))
+        XCTAssertFalse(summary.isPrepared(for: app.library.trip(show), previewing: true))
+        app.release(queue, for: first)
+        XCTAssertFalse(ready(items)) // Still available through other pins.
+        XCTAssertEqual(app.tripSummary(items).ready, items)
+        try FileManager.default.removeItem(at: XCTUnwrap(app.downloads.localURL(for: second)))
+        XCTAssertFalse(app.tripSummary(items).isPrepared(for: app.library.trip(show), previewing: false))
+        await app.checkpoint()
     }
 
     func testOnlyVerifiedUnfinishedAudioContributesRemainingTime() async throws {
@@ -173,6 +268,7 @@ final class TripPreparationTests: XCTestCase {
             let app = await open(services, free: 10)
             for episode in items { app.enqueue(episode, next: false) }
             await app.prepareTrip(queue, episodes: items)
+            XCTAssertFalse(app.isPreparingTrip(queue))
             let summary = app.tripSummary(items)
             XCTAssertTrue(summary.needsSpace(10))
             XCTAssertEqual(summary.remainingBytes, 96_000_000)
@@ -184,12 +280,15 @@ final class TripPreparationTests: XCTestCase {
         let app = await open(services)
         XCTAssertEqual(app.library.trip(queue)?.lastSync, Date(timeIntervalSince1970: 123))
         let uncached = try XCTUnwrap(app.shows["394775318"])
-        let missing = try await app.tripWindow(for: uncached, limit: 2)
+        let missing = try await app.tripWindow(for: uncached, limit: 2).episodes
         XCTAssertTrue(missing.isEmpty)
         await app.prepareTrip(queue, episodes: items)
         XCTAssertEqual(services.fixtures?.dispatched, [:])
         app.setOffline(false)
-        let refreshed = try await app.tripWindow(for: uncached, limit: 1)
+        let shortcut = try await app.tripWindow(for: uncached, limit: 1, policy: .cachedOnly).episodes
+        XCTAssertTrue(shortcut.isEmpty)
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+        let refreshed = try await app.tripWindow(for: uncached, limit: 1).episodes
         XCTAssertEqual(refreshed.count, 1)
         XCTAssertEqual(services.fixtures?.dispatched[.feed], 1)
         await app.prepareTrip(queue, episodes: items)

@@ -2,7 +2,7 @@
 import AVFoundation
 import MediaPlayer
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 extension XCTestCase {
     @MainActor

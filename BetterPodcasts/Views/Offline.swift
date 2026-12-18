@@ -1,54 +1,46 @@
 import SwiftUI
 
 struct DownloadsView: View {
-    var isTabRoot = true
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var width
-    @State private var choice: DownloadManifest.Pin?
-    @State private var choosingShow = false
+    @Environment(LibraryPresentation.self) private var presentation
 
     var body: some View {
         let records = app.library.records.values.map(\.episode)
             .filter { app.downloads.manifest[$0.id]?.pins.isEmpty == false }
             .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         let totals = app.tripSummary(records)
-        let pin = choice ?? .playlist(app.library.queue.id)
+        let pin = app.tripDraft.pin(in: app.library)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PostcardTitle(title: "Offline")
-                VStack(spacing: 0) {
-                    CoastArt().frame(height: width == .regular ? 208 : 107).clipped().accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 7) {
-                        readiness(totals)
-                        if totals.ready.isEmpty {
-                            NavigationLink {
-                                PlaylistView(id: app.library.queue.id)
-                                    .environment(\.cachedArtworkOnly, true)
-                            } label: {
-                                Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                                    .font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
-                            }
+                Horizon()
+                VStack(alignment: .leading, spacing: 7) {
+                    readiness(totals)
+                    if totals.ready.isEmpty {
+                        NavigationLink(value: LibraryRoute.playlist(app.library.queue.id)) {
+                            Label("View Up Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                .font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                         }
-                        Divider().padding(.vertical, 4)
-                        OfflineModeSection()
                     }
-                    .font(.subheadline)
-                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.foam)
-                }.clipShape(RoundedRectangle(cornerRadius: 24))
+                    Divider().padding(.vertical, 4)
+                    OfflineModeSection()
+                }
+                .font(.reading(.subheadline))
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.foam, in: RoundedRectangle(cornerRadius: 24))
                 VStack(alignment: .leading, spacing: 8) {
                     let title = heading("Prepare for a trip")
                     let selector = Menu {
                         ForEach([app.library.queue] + app.library.playlists) { list in
-                            Button(list.name) { choice = .playlist(list.id) }
+                            Button(list.name) { app.tripDraft.choice = .playlist(list.id) }
                         }
                         ForEach(app.library.trips.filter { $0.window != nil }, id: \.pin) { trip in
-                            Button(app.pinName(trip.pin)) { choice = trip.pin }
+                            Button(app.pinName(trip.pin)) { app.tripDraft.choice = trip.pin }
                         }
-                        Button("Shows") { choosingShow = true }
+                        Button("Shows") { presentation.present(.sheet(.choosingShow)) }
                     } label: {
                         HStack {
-                            Label(app.pinName(pin), systemImage: "music.note.list").font(.headline)
+                            Label(app.pinName(pin), systemImage: "music.note.list").font(.beach(.headline))
                             Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
                         }.frame(minHeight: 44)
                     }.accessibilityLabel("Prepare \(app.pinName(pin))")
@@ -56,7 +48,7 @@ struct DownloadsView: View {
                         HStack { title.fixedSize(); Spacer(); selector.fixedSize() }
                         VStack(alignment: .leading) { title; selector }
                     }
-                    TripPanel(pin: pin).id(pin)
+                    TripPanel(draft: app.tripDraft, policy: .cachedOnly).id(pin)
                 }
                 if !totals.missing.isEmpty {
                     heading(app.policy.allowsNetwork ? "Transfers and missing audio" : "Paused and missing audio")
@@ -66,7 +58,7 @@ struct DownloadsView: View {
                             if let progress = app.downloads.progress(for: episode) {
                                 ProgressView(value: progress).accessibilityLabel("Download \(episode.title)")
                             } else if let reason = app.downloads.manifest[episode.id]?.retry {
-                                Text(reason).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                Text(reason).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             }
                         }
                     }
@@ -74,7 +66,7 @@ struct DownloadsView: View {
                 heading("On this device")
                 if totals.ready.isEmpty {
                     Text("No downloads").foregroundStyle(Color.mutedInk)
-                    Text("Tap the download button on an episode to listen offline.").font(.subheadline)
+                    Text("Tap the download button on an episode to listen offline.").font(.reading(.subheadline))
                 }
                 LazyVStack(spacing: 16) {
                     ForEach(totals.ready) { EpisodeRow(episode: $0) }
@@ -83,17 +75,11 @@ struct DownloadsView: View {
             .foregroundStyle(Color.ink)
             .padding(20).frame(maxWidth: 780).frame(maxWidth: .infinity)
         }
+        .padding(.top, 4)
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(isTabRoot ? .hidden : .visible, for: .navigationBar)
-        .sheet(isPresented: $choosingShow) {
-            let selectedID: String? = if case .show(let id) = pin { id } else { nil }
-            ShowPicker(selectedID: selectedID, allowsNone: false) { id in
-                if let id { choice = .show(id) }
-            }
-        }
-        .onChange(of: app.library.playlists) {
-            if case .playlist(let id) = choice, app.library.playlist(id) == nil { choice = nil }
-        }
+        .navigationBarTitleDisplayMode(.inline)
+        .environment(\.cachedArtworkOnly, true)
+        .accessibilityIdentifier("offline.scroll")
     }
 
     private func readiness(_ totals: TripSummary) -> some View {
@@ -106,11 +92,16 @@ struct DownloadsView: View {
             } else {
                 Label(totals.allPlayed ? "All downloads played" : "Ready to play",
                       systemImage: totals.allPlayed ? "arrow.counterclockwise" : "checkmark.circle.fill")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                    .font(.beach(.subheadline)).foregroundStyle(Color.verified)
                 if totals.seconds > 0 {
-                    Text(totals.seconds.listeningTime).font(.beach(.largeTitle)).monospacedDigit()
+                    Text(totals.seconds.rounded(.up).clock).font(.code(.largeTitle))
+                        .accessibilityLabel("\(totals.seconds.spokenDuration) remaining")
                 }
-                Text("\(totals.ready.count) downloaded · \(totals.bytes.fileSize) · \(app.library.rate.formatted())×")
+                let info = "\(totals.ready.count) downloaded · \(totals.bytes.fileSize)"
+                let rate = app.library.rate.formatted()
+                Text("\(info) · \(rate)×")
+                    .foregroundStyle(Color.mutedInk)
+                    .accessibilityLabel("\(info) · \(rate) times speed")
                 if totals.unknownDurations > 0 { Text("Unknown duration · \(totals.unknownDurations)") }
             }
         }
@@ -125,42 +116,48 @@ struct DownloadsView: View {
 }
 
 struct TripButton: View {
-    @Environment(AppModel.self) private var app
-    @State private var showing = false
+    @Environment(LibraryPresentation.self) private var presentation
     let pin: DownloadManifest.Pin
 
     var body: some View {
-        Button { showing = true } label: {
+        Button { presentation.present(.sheet(.trip(TripDraft(choice: pin)))) } label: {
             Label("Make available offline", systemImage: "arrow.down.circle").frame(minHeight: 44)
         }
-        .sheet(isPresented: $showing) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        PostcardTitle(title: app.pinName(pin))
-                        TripPanel(pin: pin)
-                    }.padding(20).frame(maxWidth: 700)
-                }
-                .background(Color.sand.ignoresSafeArea())
-                .catalogDestinations(app)
-                .navigationTitle("Prepare for a trip").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { showing = false } }
-                .errorAlert(app)
+    }
+}
+
+struct TripSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let draft: TripDraft
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    PostcardTitle(title: app.pinName(draft.pin(in: app.library)))
+                    TripPanel(draft: draft, policy: .refreshIfEmpty)
+                }.padding(20).frame(maxWidth: 700)
             }
+            .background(Color.sand.ignoresSafeArea())
+            .catalogDestinations(app)
+            .navigationTitle("Prepare for a trip").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .errorAlert(app)
         }
     }
 }
 
 private struct NotesPreparation: View {
     @Environment(AppModel.self) private var app
-    let episodes: [Episode]
+    let selection: TripSelection?
 
     var body: some View {
         let progress = app.indexProgress
         let running = app.indexWork != nil && !app.transcribing
         VStack(alignment: .leading, spacing: 6) {
             Label("Notes for search", systemImage: "text.magnifyingglass")
-                .font(.headline).accessibilityAddTraits(.isHeader)
+                .font(.beach(.headline)).accessibilityAddTraits(.isHeader)
             if let progress, !progress.complete {
                 let count = "\(progress.cursor) of \(progress.total) notes"
                 ProgressView(value: Double(progress.cursor), total: Double(max(1, progress.total)))
@@ -171,12 +168,14 @@ private struct NotesPreparation: View {
             }
             if let message = app.indexMessage { Text(message) }
             if !running && progress?.complete != false {
-                Text("Optional. Start with this selection, downloads and saved episodes. Search stays available.")
-                    .foregroundStyle(Color.mutedInk)
-                Button("Prepare notes") { app.prepareNotes(for: episodes) }
-                    .accessibilityLabel("Prepare notes now")
-                    .disabled(app.search == nil)
-                    .frame(minHeight: 44)
+                if let selection {
+                    Text("Optional. Start with this selection, downloads and saved episodes. Search stays available.")
+                        .foregroundStyle(Color.mutedInk)
+                    Button("Prepare notes") { app.prepareNotes(for: selection.episodes) }
+                        .accessibilityLabel("Prepare notes now")
+                        .disabled(app.search == nil)
+                        .frame(minHeight: 44)
+                }
             } else {
                 HStack(spacing: 24) {
                     if !running {
@@ -200,53 +199,49 @@ private struct NotesPreparation: View {
 
 private struct TripPanel: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(LibraryPresentation.self) private var presentation
+    @Environment(\.activeDestination) private var activeDestination
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
-    let pin: DownloadManifest.Pin
-    @State private var window: Int?
-    @State private var preview: [Episode] = []
+    let draft: TripDraft
+    let policy: AppModel.EmptyWindowPolicy
     @State private var free: Int64?
     @State private var covers: Int?
-    @State private var loading = false
-    @State private var preparing = false
-    @State private var confirming = false
-    @State private var removing = false
-    @State private var reload = UUID()
+    @State private var statusVisible = false
 
+    private var pin: DownloadManifest.Pin { draft.pin(in: app.library) }
+    private var preparing: Bool { app.isPreparingTrip(pin) }
     private var plan: Trip? { app.library.trip(pin) }
-    private var limit: Int { window ?? plan?.window ?? 5 }
-    private var items: [Episode] {
-        if case .playlist(let id) = pin, let list = app.library.playlist(id) {
-            return app.library.episodes(in: list)
-        }
-        if window == nil, let plan { return plan.episodeIDs.compactMap { app.library.records[$0]?.episode } }
-        return preview
-    }
+    private var limit: Int { draft.limit(in: app.library) }
 
     var body: some View {
-        let episodes = items
-        let summary = app.tripSummary(episodes)
+        let request = draft.request(in: app)
+        let state = draft.state(in: app)
         VStack(alignment: .leading, spacing: 10) {
             if case .show = pin {
-                Stepper("Newest episodes · \(limit)", value: Binding(get: { limit }, set: {
-                    preview = []
-                    window = $0
-                }), in: Trip.windows)
-                if window == nil && plan != nil {
-                    Button("Preview latest episodes") { window = limit }
+                Stepper("Newest episodes · \(limit)", value: Binding(get: { limit }, set: { draft.window = $0 }),
+                        in: Trip.windows)
+                if draft.window == nil && plan != nil {
+                    Button("Preview latest episodes") { draft.window = limit }
                 }
             }
-            if loading {
+            switch state {
+            case .loading:
                 ProgressView("Checking episodes…")
-            } else if episodes.isEmpty {
+            case .failed(let message):
+                Text(message)
+                if request != nil { Button("Try again", action: draft.retry) }
+            case .ready(let selected) where selected.episodes.isEmpty:
                 if case .show = pin {
                     Text(app.policy.allowsNetwork ? "No episodes available." : "No cached episodes. Turn off Offline mode to refresh.")
-                    if app.policy.allowsNetwork { Button("Try again") { reload = UUID() } }
+                    if app.policy.allowsNetwork { Button("Try again", action: draft.retry) }
                 } else {
                     Text("Add an episode or choose another playlist.").foregroundStyle(Color.mutedInk)
                 }
-            } else {
-                progress(summary)
+            case .ready(let selected):
+                let episodes = selected.episodes
+                let summary = app.tripSummary(episodes)
+                progress(summary, selection: episodes.map(\.id))
                 Text(space(summary)).foregroundStyle(Color.mutedInk)
                 if !summary.missing.isEmpty {
                     MissingAudio(episodes: summary.missing).id(limit)
@@ -254,19 +249,19 @@ private struct TripPanel: View {
                 Text(app.policy.allowsNetwork ? "Wi-Fi or cellular as allowed by iOS." : "Offline mode is on. Transfers are paused.")
                 if summary.needsSpace(free) {
                     Label("Not enough space. Free storage and retry.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color.coral)
+                        .foregroundStyle(Color.ink)
                 }
                 if let plan {
                     Text("Last sync · \(plan.lastSync.formatted(date: .abbreviated, time: .shortened))")
                     if !plan.skipped.isEmpty { Text("Canceled · \(plan.skipped.count) skipped") }
                 }
-                actions(episodes, summary: summary)
+                actions(selected, summary: summary)
                 if plan != nil, case .playlist(let id) = pin, let list = app.library.playlist(id) {
                     PlaylistPlaybackControls(list: list)
                 }
                 let shows = Set(episodes.map(\.showID))
                 Text("\(covers ?? 0) of \(shows.count) covers cached. Audio plays without transcripts or speech models.")
-                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                     .task(id: shows) {
                         var count = 0
                         for id in shows {
@@ -277,38 +272,70 @@ private struct TripPanel: View {
                     }
                     .id(app.artworkRevision)
             }
-            if let plan {
-                Button("Remove pin", role: .destructive) { removing = true }.frame(minHeight: 44)
-                    .confirmationDialog("Remove the \(app.pinName(pin)) pin?", isPresented: $removing, titleVisibility: .visible) {
-                        Button("Remove pin", role: .destructive) { app.unpin(pin) }
-                    } message: { Text(retention(plan)) }
+            if preparing {
+                Button("Cancel preparation") { app.cancelTrip(pin) }.frame(minHeight: 44)
             }
-            NotesPreparation(episodes: episodes)
+            if let plan {
+                Button("Remove pin", role: .destructive) {
+                    presentation.present(.review(.init(
+                        title: "Remove the \(app.pinName(pin)) pin?", message: retention(plan), action: "Remove pin"
+                    ) { [app, pin] in
+                        guard app.library.trip(pin) == plan else {
+                            app.error = "This trip changed. Review it before removing its pin."
+                            return
+                        }
+                        app.unpin(pin)
+                    }))
+                }.frame(minHeight: 44)
+            }
+            NotesPreparation(selection: state.selection)
             if app.speech != nil { SpeechPreparation() }
         }
-        .font(.subheadline)
+        .font(.reading(.subheadline))
         .fixedSize(horizontal: false, vertical: true)
         .task(id: phase) { if phase == .active { free = await app.capacity() } }
-        .task(id: reload) { await loadWindow() }
-        .onChange(of: window) { reload = UUID() }
-        .onChange(of: app.policy.allowsNetwork) { reload = UUID() }
-        .onChange(of: plan?.window) { if plan == nil { reload = UUID() } }
+        .task(id: request) { await draft.load(request, in: app, policy: policy) }
     }
 
-    private func progress(_ summary: TripSummary) -> some View {
+    private func progress(_ summary: TripSummary, selection: [String]) -> some View {
         let ready = "\(summary.ready.count) of \(summary.count) ready"
-        let time = summary.allPlayed ? "All downloads played" :
-            (summary.seconds > 0 ? "\(summary.seconds.listeningTime) at \(app.library.rate.formatted())×" : "")
+        let prepared = summary.isPrepared(for: plan, previewing: draft.window != nil)
+        let rate = app.library.rate.formatted()
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits {
-                HStack { Text(ready).bold().fixedSize(); Spacer(); Text(time).fixedSize() }
-                VStack(alignment: .leading) { Text(ready).bold(); Text(time) }
+            layout {
+                Text(ready).font(.beach(.subheadline)).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                if summary.allPlayed {
+                    Text("All downloads played")
+                } else if summary.seconds > 0 {
+                    Text("\(summary.seconds.rounded(.up).clock) at \(rate)×")
+                        .font(.code(.subheadline)).foregroundStyle(Color.mutedInk)
+                        .accessibilityLabel("\(summary.seconds.spokenDuration) remaining at \(rate) times speed")
+                }
             }
             ProgressView(value: Double(summary.ready.count), total: Double(summary.count))
-                .accessibilityLabel("Available offline").accessibilityValue(ready)
-                .animation(reduceMotion ? nil : .easeInOut, value: summary.ready.count)
+                .tint(.lagoon)
+                .accessibilityIdentifier("Available offline")
+                .accessibilityLabel("Trip readiness").accessibilityValue(ready)
+            layout {
+                if prepared {
+                    Label("Available offline", systemImage: "checkmark.circle.fill")
+                        .font(.beach(.headline)).foregroundStyle(Color.verified)
+                        .accessibilityIdentifier("trip.ready")
+                }
+                Spacer(minLength: 0)
+                // Keep the row's height stable when it scrolls out of view.
+                TripFlair(selection: selection, ready: prepared)
+                    .transaction { transaction in
+                        if !statusVisible || !activeDestination { transaction.disablesAnimations = true }
+                    }
+            }
             if summary.unknownDurations > 0 { Text("Unknown duration · \(summary.unknownDurations)") }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: proxy.size)) == true
+        } action: { statusVisible = $0 }
     }
 
     private func space(_ summary: TripSummary) -> String {
@@ -327,60 +354,43 @@ private struct TripPanel: View {
     }
 
     @ViewBuilder
-    private func actions(_ episodes: [Episode], summary: TripSummary) -> some View {
-        let active = plan?.episodeIDs.contains { id in
-            let item = app.downloads.manifest[id]
-            return item?.state == .pending && item?.pins.contains(pin) == true
-        } == true
-        let changed = plan?.episodeIDs != episodes.map(\.id) || window != nil
-        if active || preparing {
-            Button("Cancel preparation") { app.cancelTrip(pin) }.frame(minHeight: 44)
-        }
+    private func actions(_ selection: TripSelection, summary: TripSummary) -> some View {
+        let episodes = selection.episodes
+        let changed = plan?.episodeIDs != episodes.map(\.id) || draft.window != nil
         if !app.policy.allowsNetwork && !summary.missing.isEmpty {
             Button("Turn off Offline mode") { app.setOffline(false) }
                 .disabled(app.policy.state == .stopping).frame(minHeight: 44)
-        } else if changed || (!active && (!summary.missing.isEmpty || plan?.skipped.isEmpty == false)) {
+        } else if !preparing && (changed || !summary.missing.isEmpty || plan?.skipped.isEmpty == false) {
             let title = changed ? "Make available offline" : "Retry missing items"
             Button {
-                if changed { confirming = true }
-                else { prepare(episodes) }
+                let prepare = draft.preparation(for: selection, in: app)
+                let start: () -> Void = {
+                    Task {
+                        await prepare()
+                        free = await app.capacity()
+                    }
+                }
+                if changed {
+                    let warning = plan.map { "\n" + retention($0) } ?? ""
+                    presentation.present(.review(.init(
+                        title: "Prepare \(app.pinName(pin))?",
+                        message: "\(summary.count) episodes · \(space(summary))\(warning)",
+                        action: "Prepare now", role: nil, confirm: start
+                    )))
+                } else {
+                    start()
+                }
             } label: {
                 Label(title, systemImage: "arrow.down.circle")
-                    .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
-            .disabled(preparing)
-            .confirmationDialog("Prepare \(app.pinName(pin))?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Prepare now") { prepare(episodes) }
-            } message: {
-                let warning = plan.map { "\n" + retention($0) } ?? ""
-                Text("\(summary.count) episodes · \(space(summary))\(warning)")
-            }
-        } else if summary.missing.isEmpty {
-            Label("Available offline", systemImage: "checkmark.circle.fill").foregroundStyle(Color.lagoon)
+            .primaryAction()
         }
     }
+}
 
-    private func prepare(_ episodes: [Episode]) {
-        let selected = window
-        let size: Int? = if case .show = pin { limit } else { nil }
-        preparing = true
-        Task {
-            await app.prepareTrip(pin, episodes: episodes, window: size)
-            free = await app.capacity()
-            preparing = false
-            if selected == window { window = nil }
-        }
-    }
-
-    private func loadWindow() async {
-        guard case .show(let id) = pin, let show = app.shows[id], window != nil || plan == nil else { return }
-        loading = true
-        let items = try? await app.tripWindow(for: show, limit: limit)
-        guard !Task.isCancelled else { return }
-        preview = items ?? []
-        loading = false
-    }
+struct OfflineEpisode: Hashable {
+    let id: String
 }
 
 private struct MissingAudio: View {
@@ -393,12 +403,10 @@ private struct MissingAudio: View {
         DisclosureGroup(isExpanded: showing) {
             ForEach(episodes) { episode in
                 let show = app.shows[episode.showID]?.title ?? "Unknown show"
-                NavigationLink {
-                    EpisodeView(id: episode.id).id(app.listingVersion).environment(\.cachedArtworkOnly, true)
-                } label: {
+                NavigationLink(value: OfflineEpisode(id: episode.id)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(episode.title).font(.headline).foregroundStyle(Color.ink)
+                            Text(episode.title).font(.beach(.headline)).foregroundStyle(Color.ink)
                             Text(show).foregroundStyle(Color.mutedInk)
                         }
                         .multilineTextAlignment(.leading)
@@ -411,7 +419,7 @@ private struct MissingAudio: View {
                 .accessibilityLabel("\(episode.title), \(show)")
             }
         } label: {
-            Text("Missing audio · \(episodes.count)").font(.headline)
+            Text("Missing audio · \(episodes.count)").font(.beach(.headline))
                 .foregroundStyle(Color.lagoon).frame(minHeight: 44)
         }
         .tint(.lagoon)
@@ -421,4 +429,10 @@ private struct MissingAudio: View {
 
 private extension Int64 {
     var fileSize: String { self == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: self, countStyle: .file) }
+}
+
+extension Double {
+    var spokenDuration: String {
+        Duration.seconds(rounded(.up)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
 }

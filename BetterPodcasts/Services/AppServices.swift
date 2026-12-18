@@ -44,17 +44,16 @@ struct AppServices: Sendable {
             let id = environment["BP_TEST_LIBRARY"].flatMap(UUID.init(uuidString:)) ?? UUID()
             let root = URL.temporaryDirectory.appending(component: id.uuidString, directoryHint: .isDirectory)
             databaseURL = root.appending(component: "BetterPodcasts.rl")
-            let downloads = environment["BP_TEST_DOWNLOAD"] == "vanished" ? "EmptyDownloads" : "Downloads"
+            let variant = FixtureServices.Variant(environment: environment)
+            let downloads = variant.download == .vanished ? "EmptyDownloads" : "Downloads"
             downloadsDirectory = root.appending(component: downloads, directoryHint: .isDirectory)
             artworkDirectory = root.appending(component: "Artwork", directoryHint: .isDirectory)
             sessionID = base + "." + id.uuidString
             let live = environment["BP_TEST_MODE"] == "live"
             let fixtures = live ? nil : FixtureServices(
-                variant: .init(environment: environment),
+                variant: variant,
                 failDiscussionRead: environment["BP_TEST_DISCUSSION_READ"] == "fail-once",
                 openFailures: environment["BP_TEST_OPEN"],
-                holdTransfers: environment["BP_TEST_DOWNLOAD"] == "hanging",
-                failSecondTransfer: environment["BP_TEST_DOWNLOAD"] == "partial",
                 forbidRequests: environment["BP_TEST_FORBID_REQUESTS"] == "1"
             )
             self.fixtures = fixtures

@@ -14,7 +14,7 @@ struct SpeechPreparation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(episode == nil ? "Speech language" : "On-device transcript", systemImage: "waveform")
-                .font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                .font(.beach(.headline)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             if active {
                 if app.speechProgress?.complete == true {
                     ProgressView("Preparing transcript for search…")
@@ -48,9 +48,9 @@ struct SpeechPreparation: View {
                             Button { app.transcribe(episode) } label: {
                                 Label(boundary == 0 ? "Transcribe on this device" : "Resume transcription",
                                       systemImage: "waveform")
-                                    .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 44)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                             }
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.action)
+                            .primaryAction()
                         }
                     }
                 }

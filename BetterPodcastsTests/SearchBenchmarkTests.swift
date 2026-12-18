@@ -1,6 +1,6 @@
 #if DEBUG
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 struct SearchBenchmark: Decodable {
     static let digest = "72384e1c4c350e970aa5465b59bcb110e5bff5b0740294c474e7752afb25cf74"

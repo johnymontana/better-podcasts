@@ -20,7 +20,7 @@ final class AnswerSettingsTests: XCTestCase {
         app.buttons["show.1050462261"].tap()
         tap(app.buttons["Download episode"].firstMatch, in: app)
         XCTAssertTrue(app.buttons["Remove download"].firstMatch.waitForExistence(timeout: 6))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         tap(app.buttons["Play Morning ferry"], in: app)
         let mini = app.buttons["Open player"]
@@ -103,7 +103,9 @@ final class AnswerSettingsTests: XCTestCase {
         let app = openDiscover(largeText: true, model: "disabled")
         app.buttons["Settings"].tap()
         tap(app.buttons["Clear summaries"], in: app)
-        XCTAssertTrue(app.staticTexts["Summaries cleared."].waitForExistence(timeout: 5))
+        let cleared = app.staticTexts["Summaries cleared."]
+        if !cleared.exists { app.swipeUp() }
+        XCTAssertTrue(cleared.waitForExistence(timeout: 5))
         capture("Clear summaries at accessibility large")
         app.buttons["Done"].tap()
         app.buttons["Search"].firstMatch.tap()
@@ -111,7 +113,10 @@ final class AnswerSettingsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Turn on Apple Intelligence in Settings, then check again."].exists)
         capture("Search with unavailable model")
         tap(app.buttons["Why do people like Acquired?"], in: app)
+        // The show’s initial link also says “Read discussion”. Wait for the local reply.
+        XCTAssertTrue(app.buttons["source.post.50877348"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Ask on this device"].exists)
+        capture("Discussion sources at accessibility large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
         tap(app.buttons["Read discussion"], in: app)
         XCTAssertTrue(app.navigationBars["Hacker News"].waitForExistence(timeout: 5))
     }
@@ -121,7 +126,7 @@ final class AnswerSettingsTests: XCTestCase {
 final class CitationJourneyTests: XCTestCase {
     func testReviewedReplyAndParentOffline() {
         let app = openDiscover(model: "extract")
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.buttons["Search"].firstMatch.tap()
         tap(app.buttons["Why do people like Acquired?"], in: app)
@@ -167,10 +172,10 @@ final class CitationJourneyTests: XCTestCase {
         tap(hit, in: app)
         let play = app.buttons["transcript.play.1"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertTrue(play.label.contains("Play from 0:13"))
+        XCTAssertTrue(play.label.contains("Play from 13 seconds"))
         XCTAssertFalse(app.buttons["Open player"].exists)
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
@@ -209,7 +214,7 @@ final class AnswerFallbackTests: XCTestCase {
     private func checkAcquiredQuestion(offline: Bool) {
         let app = openBaselineCatalog(largeText: false, discussion: "reviewed", model: "missing")
         if offline {
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             toggleOfflineMode(app, on: true)
             app.terminate()
             app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -315,7 +320,7 @@ final class AnswerFallbackTests: XCTestCase {
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Build a mix"].waitForNonExistence(timeout: 5))
 
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch, in: app)

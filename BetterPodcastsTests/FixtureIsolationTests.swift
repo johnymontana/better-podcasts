@@ -1,8 +1,9 @@
 #if DEBUG
 import AVFoundation
 import Relate
+import UIKit
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 final class FixtureIsolationTests: EpisodeSeedFixtures {
@@ -43,6 +44,18 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         XCTAssertTrue(AppServices(environment: environment).tripQueue.isEmpty)
     }
 
+    func testPostcardResourceRegistration() {
+        for name in ["PublicSans-Regular", "PublicSans-Bold", "FiraCode-Regular"] {
+            XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, name)
+        }
+        for notice in ["PublicSans-OFL", "FiraCode-OFL"] {
+            XCTAssertNotNil(Bundle.main.url(forResource: notice, withExtension: "txt"))
+        }
+        for image in ["archie-mascot", "archie-mascot-flair"] {
+            XCTAssertNotNil(UIImage(named: image))
+        }
+    }
+
     func testUnitHostAndLibraryIdentities() throws {
         let host = AppServices.current
         XCTAssertNotNil(host.databaseURL)
@@ -61,14 +74,14 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
         XCTAssertEqual(Set(all.map(\.artworkDirectory)).count, all.count)
         XCTAssertEqual(Set(all.map(\.pinnedArtworkDirectory)).count, all.count)
         XCTAssertEqual(Set(all.map(\.sessionID)).count, all.count)
-        first.preferences.set(true, forKey: "fixtureMarker")
+        first.preferences.set("dark", forKey: PostcardAppearance.key)
         let id = try XCTUnwrap(first.databaseURL?.deletingLastPathComponent().lastPathComponent)
         let relaunch = AppServices(environment: ["BP_TEST_LIBRARY": id])
         XCTAssertEqual(first.databaseURL, relaunch.databaseURL)
         XCTAssertEqual(first.sessionID, relaunch.sessionID)
-        XCTAssertTrue(relaunch.preferences.bool(forKey: "fixtureMarker"))
-        XCTAssertFalse(second.preferences.bool(forKey: "fixtureMarker"))
-        XCTAssertFalse(live.preferences.bool(forKey: "fixtureMarker"))
+        XCTAssertEqual(relaunch.preferences.string(forKey: PostcardAppearance.key), "dark")
+        XCTAssertNil(second.preferences.object(forKey: PostcardAppearance.key))
+        XCTAssertNil(live.preferences.object(forKey: PostcardAppearance.key))
     }
 
     func testInjectedReviewResourcesAndRoutesStayIsolated() async throws {
@@ -124,6 +137,15 @@ final class FixtureIsolationTests: EpisodeSeedFixtures {
             } catch FixtureServices.Service.artwork {}
             XCTAssertThrowsError(try spy.audio(from: audio, for: .playerItem))
             XCTAssertEqual(spy.blocked, [.feed: 1, .artwork: 1, .playerItem: 1])
+        }
+    }
+
+    func testDownloadFixtureOnlyDefaultsWhenSettingIsAbsent() throws {
+        typealias Mode = FixtureServices.Variant.DownloadMode
+        XCTAssertEqual(try Mode(setting: nil), .normal)
+        XCTAssertEqual(try Mode(setting: "before-transfer"), .beforeTransfer)
+        XCTAssertThrowsError(try Mode(setting: "before-tranfer")) { error in
+            XCTAssertTrue(error is Mode.InvalidMode)
         }
     }
 

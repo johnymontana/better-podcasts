@@ -2,8 +2,8 @@
 
 [1G · #7](https://github.com/johnymontana/better-podcasts/issues/7) protects
 [D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog) and
-[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) on the BetterPodcasts target.
-From [Discover](../DesignSpike/Previews/home.png) open Acquired, play the first local
+[L1](../DesignSpike/UserStories.md#l1-save-queue-and-resume) on the RelatedPodcasts target.
+From [Home](../DesignSpike/Previews/first-run.png) open Acquired, play the first local
 episode, tap the mini player and pause in [Now Playing](../DesignSpike/Previews/player.png).
 Use the first tappable show as the [two-second target](OfflineDiscovery.md) and a changing
 playback clock as the continuity check. The [Postcard mock](../DesignSpike/README.md)
@@ -17,16 +17,23 @@ commit and export the summary before changing revision or Xcode.
 
 ```sh
 out=$(mktemp -d)
-bash scripts/ci/test.sh BetterPodcasts "$out" baseline "iPhone 17"
-python3 scripts/ci/baselines.py "$out/BetterPodcasts.xcresult"
+bash scripts/ci/test.sh RelatedPodcasts "$out" baseline "iPhone 17"
+python3 scripts/ci/baselines.py "$out/RelatedPodcasts.xcresult" > "$out/after.json"
 ```
+
+For the pre-rename control, run the same lane at `6b3248d` on the same
+simulator before the current build. Use a separate output directory, scheme
+`BetterPodcasts`, bundle `BetterPodcasts.xcresult` and output `before.json`.
+Run each exporter **in its own checkout**. It reads the revision from Git
+and names that checkout’s Debug product. Keep other work off the measured
+simulator and unset `TEST_RUNNER_BP_RANKING_MATRIX` for both runs.
 
 The [scheduled job](../.github/workflows/baselines.yml) runs this weekly and on manual
 dispatch with iPhone 17 and iPad Pro 11-inch (M5), iOS 26.5, Xcode 26.6 on macOS 26.
 The normal PR scheme also runs these tests. To substitute an installed simulator,
 use the [production command](../AGENTS.md#build-and-verify) with both
-`-only-testing:BetterPodcastsTests/LaunchBaselineTests` and
-`-only-testing:BetterPodcastsUITests/LaunchBaselineUITests`. Expect three hosted
+`-only-testing:RelatedPodcastsTests/LaunchBaselineTests` and
+`-only-testing:RelatedPodcastsUITests/LaunchBaselineUITests`. Expect three hosted
 and one UI test, zero failures and no skips. The [exporter](../scripts/ci/baselines.py)
 requires every expected sample. Scheduled artifacts retain only a JSON summary for
 30 days. It contains the commit, toolchain, simulator model and OS, corpus names,
@@ -61,10 +68,11 @@ The six stand-ins preserve the benchmark size after the
   with `BP_TEST_MODE=baseline`, `BP_TEST_FEED=offline` and a new `BP_TEST_LIBRARY` UUID.
   **Fresh** starts with no store and measures to the hittable Acquired tile. Wait for
   publication separately. **Cold** terminates the process, keeping the 972-entry
-  library. **Warm** goes Home and reactivates the background process. Each of three
-  pairs starts the clock immediately before launch or activation and stops after
-  the same tile is hittable. Follow the player route after the final pair. These
-  upper bounds include XCTest startup, idle waits and accessibility queries.
+  library. **Warm** visits the system Home Screen and reactivates the background
+  process. For each of three pairs, start the clock immediately before launch
+  or activation and stop after the same tile is hittable. Follow the player route
+  after the final pair. These upper bounds include XCTest startup, idle waits
+  and accessibility queries.
   OS caches may be warm. Keep first unlock and reboot results separate.
 
 ## Measured simulator runs
@@ -253,6 +261,44 @@ an upgrade from the legacy schema.
 The [#18 hardware check](#hardware-run-sheet-for-18) remains open. Confirm
 actual touch latency on the oldest test phone before claiming the release target.
 
+### Home launch comparison
+
+December 16, 2026 · D1, L1 · Debug 1.0 (1) · Relate 1.6.0 · local Xcode
+27.3 (27C47) · iPhone 17 Simulator, iOS 26.5 (23F77). Both four-test lanes
+and their separate exports passed without skips. The runs used the same
+disposable simulator in sequence, with no other tests on it during timing.
+Each used a new library and the same version 2 workload. The first show
+moved from Discover to Home. The clock stopped when `show.1050462261`
+existed and was hittable. Both tests kept the `*_discover` metric names,
+opened Acquired, played a clip and paused in Now Playing.
+
+| Product and revision | Fresh ms | Cold ms | Cold mean ms | Sample variance ms² | Warm ms |
+| --- | ---: | --- | ---: | ---: | --- |
+| BetterPodcasts · `6b3248d` | 2,974 | 3,362 / 3,213 / 3,311 | 3,295.33 | 5,734.33 | 662 / 568 / 603 |
+| RelatedPodcasts · `1adf50a` | 3,585 | 3,072 / 3,066 / 3,130 | 3,089.33 | 1,249.33 | 245 / 238 / 362 |
+
+**All six cold checks exceeded 2,000 ms.** The mean fell 206 ms. The
+candidate missed by 1,072, 1,066 and 1,130 ms. Its warm mean fell from
+611 to 281.67 ms. Both hosted playback windows recorded zero stalls and
+zero measured lag during import and refresh (2,057 and 1,811 ms).
+
+The single fresh check rose 611 ms. XCTest recorded its first query for
+the show 2,763 ms after Launch on the control and confirmed the hit by
+2,974 ms. The candidate checked earlier at 2,278 ms, missed, then retried
+at 3,451 ms. The gap between queries leaves the actual ready time unknown.
+For cold launches the mean from Launch to the first query moved from
+2,788 to 2,771 ms, and the mean from that query to the metric fell from
+507 to 319 ms. These intervals include automation and waiting for idle.
+Host load and caches can affect both runs.
+
+[Home](../BetterPodcasts/Views/HomeView.swift) renders its shelf without
+a recommendation query. Only after the fresh metric did XCTest open
+[Discover](../BetterPodcasts/Views/BrowseView.swift) and wait for the
+dated snapshot. Its [optional pair](../BetterPodcasts/Views/Discussion.swift)
+loads in a separate task once a discussion revision exists. Repeat the
+first tap and collect an independent physical trace for #18 before
+assessing the two-second target.
+
 ## Hardware run sheet for #18
 
 [Release gate #18](https://github.com/johnymontana/better-podcasts/issues/18) stays
@@ -281,9 +327,9 @@ date,owner,model,os_build,assets,app_build,revision,corpus,condition,first_unloc
    on a fresh Release install before refreshing any feeds.
 2. Reboot, unlock once, enter Airplane Mode and measure the first launch separately.
    Verify the saved state and cached listing. Repeat the three cold and warm pairs.
-   Use a screen recording or Instruments App Launch to time launch through usable
-   Discover outside XCTest. Verify a real tap opens the show. Record any warm-up
-   separately and calculate sample variance with divisor n − 1.
+   Use a screen recording or Instruments App Launch to time launch through a
+   tappable show on Home outside XCTest. Verify a real tap opens the show.
+   Record any warm-up separately and calculate sample variance with divisor n − 1.
 3. Repeat separately with Instruments. Capture peak resident memory for the app
    process in Activity Monitor during launch, import, refresh and playback. Use
    Energy Log or Power Profiler over equal 60-second windows for idle, playback

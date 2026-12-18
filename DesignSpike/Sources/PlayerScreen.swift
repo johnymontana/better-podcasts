@@ -76,9 +76,9 @@ struct PlayerScreen: View {
                     .foregroundStyle(Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: ShowLink(name: episode.show)) {
+                StudyLink(route: .show(episode.show)) {
                     HStack(spacing: 5) {
-                        Text(episode.show).font(.body.weight(.medium))
+                        Text(episode.show).font(.reading(.body))
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }
                     .contentShape(Rectangle())
@@ -103,13 +103,13 @@ struct PlayerScreen: View {
     private var timeline: some View {
         VStack(spacing: 4) {
             TideScrubber(fraction: progress, duration: duration, scrub: $scrub, playing: demo.playing,
-                         value: "\(coastTime(Int(duration * progress))) of \(coastTime(Int(duration)))", seek: demo.seek)
+                         value: "\(spokenTime(Int(duration * progress))) of \(spokenTime(Int(duration)))", seek: demo.seek)
             HStack {
                 Text(coastTime(Int(duration * progress)))
                 Spacer()
                 Text("−" + coastTime(Int(duration * (1 - progress))))
             }
-            .font(.caption.monospacedDigit().weight(.medium))
+            .font(.code())
             .foregroundStyle(Color.mutedInk)
             .accessibilityHidden(true)
         }
@@ -151,12 +151,13 @@ struct PlayerScreen: View {
             } label: {
                 Image(systemName: demo.playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 27, weight: .bold))
-                    .foregroundStyle(Color.sand)
+                    .foregroundStyle(Color.actionInk)
                     .offset(x: demo.playing ? 0 : 2)
                     .frame(width: 72, height: 72)
-                    .background(Color.ink, in: Circle())
+                    .background(Color.action, in: Circle())
             }
             .accessibilityLabel(demo.playing ? "Pause" : "Play")
+            .accessibilityIdentifier("player.toggle")
             Spacer(minLength: 5)
             Button {
                 demo.seek(min(1, progress + 30 / duration))
@@ -209,20 +210,16 @@ struct PlayerScreen: View {
     private var footer: some View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            NavigationLink {
-                TranscriptScreen(episode: episode)
-            } label: {
+            StudyLink(route: .transcript(episode, "")) {
                 Label("Transcript", systemImage: "text.alignleft")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
             }
-            NavigationLink {
-                QueueScreen()
-            } label: {
+            StudyLink(route: .queue) {
                 Label("Up Next", systemImage: "list.bullet")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
-            }
+            }.accessibilityIdentifier("player.queue")
             Menu {
                 Picker("Audio output", selection: $route) {
                     ForEach(["This device", "AirPods", "Living room"], id: \.self) { Text($0).tag($0) }
@@ -235,7 +232,7 @@ struct PlayerScreen: View {
             .accessibilityLabel("Audio output")
             .accessibilityValue(route)
         }
-        .font(.subheadline.weight(.semibold))
+        .font(.beach(.subheadline))
     }
 }
 
@@ -298,20 +295,20 @@ struct TranscriptScreen: View {
                     Cover(episode: episode, size: 65).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(episode.title).font(.beach(.title2)).foregroundStyle(Color.ink)
-                        Text(episode.show).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(episode.show).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     }
                 }
                 if canRead {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(publisher ? "Sample publisher transcript · English" : "Sample on-device transcript · English")
-                            .font(.subheadline.weight(.medium))
+                            .font(.reading(.subheadline))
                         Label(saved ? "Text saved on this device" : "Text available online",
                               systemImage: saved ? "checkmark.circle.fill" : "cloud")
                             .foregroundStyle(Color.lagoon)
                         Text(hasAudio ? "Tap a passage to play from that point." :
                                 "Reading only. Download the audio to jump to a passage.")
                     }
-                    .font(.footnote)
+                    .font(.reading(.footnote))
                     .foregroundStyle(Color.mutedInk)
                     Divider()
                     passages
@@ -370,12 +367,13 @@ struct TranscriptScreen: View {
                     if hasAudio {
                         Image(systemName: selected && demo.playing ? "waveform" : "play.circle.fill")
                     }
-                    Text(coastTime(cue.time)).monospacedDigit()
+                    Text(coastTime(cue.time)).font(.code(.subheadline))
+                        .accessibilityLabel(spokenTime(cue.time))
                 }
-                .font(.subheadline.bold())
+                .font(.beach(.subheadline))
                 .foregroundStyle(hasAudio ? Color.lagoon : Color.mutedInk)
-                Text(cue.highlighting(term))
-                    .font(.body).lineSpacing(5)
+                Text(cue.highlighting(term, selected: selected))
+                    .font(.reading(.body)).lineSpacing(5)
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Color.ink)
             }
@@ -392,7 +390,8 @@ struct TranscriptScreen: View {
                     demo.seek(Double(cue.time) / Double(max(episode.minutes * 60, 1)))
                 } label: { label }
                 .buttonStyle(.plain)
-                .accessibilityHint("Play from \(coastTime(cue.time))")
+                .accessibilityIdentifier("cue.\(cue.time)")
+                .accessibilityHint("Play from \(spokenTime(cue.time))")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             } else {
                 label.textSelection(.enabled)
@@ -431,11 +430,15 @@ struct TranscriptScreen: View {
             self.text = text
         }
 
-        func highlighting(_ term: String) -> AttributedString {
+        func highlighting(_ term: String, selected: Bool) -> AttributedString {
             var string = AttributedString(text)
             if !term.isEmpty, let match = string.range(of: term, options: [.diacriticInsensitive, .caseInsensitive]) {
-                string[match].backgroundColor = Color.sun
-                string[match].foregroundColor = Color.black
+                if selected {
+                    string[match].backgroundColor = Color.sun
+                    string[match].foregroundColor = Color.navy
+                } else {
+                    string[match].underlineStyle = .single
+                }
             }
             return string
         }
@@ -450,14 +453,16 @@ struct QueueScreen: View {
 
     var body: some View {
         List {
-            Section("Now playing") {
-                HStack(spacing: 14) {
-                    Cover(episode: demo.current, size: 54).accessibilityHidden(true)
-                    info(demo.current)
-                    Image(systemName: demo.playing ? "waveform" : "pause.fill")
-                        .foregroundStyle(Color.lagoon).accessibilityLabel(demo.playing ? "Playing" : "Paused")
+            if demo.hasPlayer {
+                Section("Now playing") {
+                    HStack(spacing: 14) {
+                        Cover(episode: demo.current, size: 54).accessibilityHidden(true)
+                        info(demo.current)
+                        Image(systemName: demo.playing ? "waveform" : "pause.fill")
+                            .foregroundStyle(Color.lagoon).accessibilityLabel(demo.playing ? "Playing" : "Paused")
+                    }
+                    .listRowBackground(Color.seaGlass)
                 }
-                .listRowBackground(Color.seaGlass)
             }
             if demo.queue.isEmpty {
                 ContentUnavailableView("Nothing up next", systemImage: "list.bullet",
@@ -478,7 +483,7 @@ struct QueueScreen: View {
                                 Cover(episode: ep, size: 48).accessibilityHidden(true)
                                 info(ep)
                                 Image(systemName: demo.offline && !demo.isLocal(ep) ? "wifi.slash" : "play.fill")
-                                    .font(.subheadline).foregroundStyle(Color.lagoon)
+                                    .font(.reading(.subheadline)).foregroundStyle(Color.lagoon)
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
@@ -512,10 +517,10 @@ struct QueueScreen: View {
 
     private func info(_ ep: Episode) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(ep.title).font(.headline).foregroundStyle(Color.ink)
-            Text(ep.show).font(.subheadline).foregroundStyle(Color.mutedInk)
+            Text(ep.title).font(.beach(.headline)).foregroundStyle(Color.ink)
+            Text(ep.show).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             if !demo.isLocal(ep) && demo.offline {
-                Text("Download needed").font(.caption.weight(.medium)).foregroundStyle(Color.mutedInk)
+                Text("Download needed").font(.reading(.caption)).foregroundStyle(Color.mutedInk)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

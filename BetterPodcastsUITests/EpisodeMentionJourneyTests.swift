@@ -52,7 +52,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        tap(app.buttons["Offline"].firstMatch, in: app)
+        openOffline(app)
         checkOfflineMode(app, on: true)
         app.buttons["Library"].firstMatch.tap()
         library("Up Next")
@@ -90,6 +90,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         tap(app.buttons["Episodes mentioned on HN"], in: app)
         XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].waitForExistence(timeout: 8))
         tap(night, in: app)
@@ -138,19 +139,32 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         XCTAssertTrue(trip.waitForExistence(timeout: 8))
         XCTAssertTrue(trip.label.contains("First trip of the day"))
         tap(app.buttons["show.atlas"], in: app)
-        let field = app.textFields["Search episodes"]
-        tap(field, in: app)
+        let show = app.scrollViews["show.scroll"]
+        func tapInShow(_ control: XCUIElement) {
+            XCTAssertTrue(control.waitForExistence(timeout: 2))
+            for _ in 0..<3 where !control.isHittable {
+                let viewport = show.frame
+                let distance = control.frame.midY - viewport.midY
+                // Keep the short drag inside the show from dragContent's 80% starting point.
+                let limit = viewport.height * 0.15
+                dragContent(in: show, by: max(-limit, min(distance, limit)))
+            }
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 2))
+            control.tap()
+        }
+        let field = show.textFields["Search episodes"]
+        tapInShow(field)
         field.typeText("Night\n")
-        XCTAssertTrue(app.buttons[atlasNight].waitForExistence(timeout: 5))
-        app.swipeDown()
-        tap(app.buttons["Try again"], in: app)
-        XCTAssertTrue(app.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
+        XCTAssertTrue(show.buttons[atlasNight].waitForExistence(timeout: 5))
+        tapInShow(show.buttons["Try again"])
+        XCTAssertTrue(show.staticTexts["No matching episodes"].waitForExistence(timeout: 8))
         XCTAssertEqual(field.value as? String, "Night")
-        XCTAssertFalse(app.buttons[atlasNight].exists)
-        XCTAssertFalse(app.buttons["Play Night crossing"].exists)
+        XCTAssertFalse(show.buttons[atlasNight].exists)
+        XCTAssertFalse(show.buttons["Play Night crossing"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(trip.waitForExistence(timeout: 5))
         XCTAssertTrue(trip.label.contains("Episode from 2025-01-02"))
@@ -215,11 +229,13 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         let app = openDiscover(feed: "normal", discussion: "episodes")
         let lights = app.buttons[atlasLights]
         let collection = app.buttons["Episodes mentioned on HN"]
-        let publisher = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'")).firstMatch
+        let show = app.scrollViews["show.scroll"]
+        let publishers = show.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Publisher ·'"))
+        let publisher = publishers.firstMatch
         tap(collection, in: app)
         tap(lights, in: app)
         XCTAssertTrue(app.staticTexts["Lights at the harbor"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: false)
         app.buttons["Discover"].firstMatch.tap()
         tap(app.buttons["Atlas"], in: app)
@@ -237,6 +253,7 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         app.launchEnvironment["BP_TEST_DISCUSSION"] = "withdrawal"
         app.launchEnvironment["BP_TEST_DISCUSSION_READ"] = "fail-once"
         app.launch()
+        showDiscover(app)
         tap(collection, in: app)
         XCTAssertTrue(app.staticTexts["Couldn’t prepare the local discussion."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Showing the last reviewed results."].exists)
@@ -257,8 +274,13 @@ final class EpisodeMentionJourneyTests: XCTestCase {
         XCTAssertTrue(fallback.label.contains("Show only"))
         XCTAssertFalse(app.buttons["discussion.source.3"].exists)
         tap(app.buttons["Atlas"], in: app)
-        app.pullToRefreshShow()
+        XCTAssertTrue(show.staticTexts["Atlas"].waitForExistence(timeout: 5))
         XCTAssertTrue(publisher.waitForExistence(timeout: 5))
+        // The cached label can show the same minute as the new check.
+        let previous = publisher.identifier
+        app.pullToRefreshShow()
+        let updated = publishers.matching(NSPredicate(format: "identifier != %@", previous)).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(fallback.waitForExistence(timeout: 5))
         XCTAssertTrue(fallback.label.contains("Show only"))
@@ -274,28 +296,31 @@ final class EpisodeMentionJourneyTests: XCTestCase {
     func testLabelsAtAccessibilityLarge() {
         let app = openDiscover(largeText: true, discussion: "episodes", forbidRequests: true)
         tap(app.buttons["Episodes mentioned on HN"], in: app)
-        let lights = app.buttons[atlasLights]
+        // On wide iPad the same listings also appear in Discover beside this collection.
+        let collection = app.scrollViews.containing(.staticText, identifier: "Confirmed mentions").firstMatch
+        let lights = collection.buttons[atlasLights]
         XCTAssertTrue(lights.waitForExistence(timeout: 8))
         XCTAssertTrue(lights.label.contains("Listing only"))
         capture("Stacked episode actions")
-        let possible = app.buttons[atlasNight]
-        for _ in 0..<8 where !possible.isHittable { app.swipeUp() }
+        let possible = collection.buttons[atlasNight]
+        for _ in 0..<8 where !possible.isHittable { collection.swipeUp() }
         XCTAssertTrue(possible.isHittable)
         XCTAssertTrue(possible.label.contains("Possible match"))
         XCTAssertFalse(app.buttons["More episodes"].exists)
-        for _ in 0..<8 where !lights.isHittable { app.swipeDown() }
-        tap(lights, in: app)
+        for _ in 0..<8 where !lights.isHittable { collection.swipeDown() }
+        tap(lights, in: collection)
         let source = app.buttons["discussion.source.3"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertTrue(source.label.contains("Possible match"))
         XCTAssertTrue(source.label.contains("Item 3"))
         XCTAssertTrue(source.label.contains("The guest appeared twice."))
-        app.swipeUp()
+        app.scrollViews["episode.scroll"].swipeUp()
         capture("Sources at Accessibility Large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
-        tap(source, in: app)
-        XCTAssertTrue(app.buttons["parent.2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(lights.label.contains("Possible match"))
-        XCTAssertFalse(lights.label.contains("This episode"))
+        tap(source, in: app.scrollViews["episode.scroll"])
+        let reply = app.scrollViews.containing(.button, identifier: "parent.2").firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.buttons[atlasLights].label.contains("Possible match"))
+        XCTAssertFalse(reply.buttons[atlasLights].label.contains("This episode"))
         capture("Reply at Accessibility Large")
     }
 }

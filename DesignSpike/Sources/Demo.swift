@@ -65,19 +65,23 @@ struct Mix: Identifiable, Hashable {
     var episodes: [Episode]
 }
 
-struct ShowLink: Hashable { let name: String }
+enum Route: Hashable {
+    case catalog, mentions, show(String), episode(Episode), evidence, thread(String), post(Int)
+    case offline, queue, saved, history, playlist(UUID), guests(Bool), transcript(Episode, String)
+}
 
 @Observable @MainActor
 final class Demo {
     let episodes = Episode.samples
     var shows: [Episode] {
         var seen = Set<String>()
-        return episodes.filter { seen.insert($0.show).inserted }
+        let featured = [episodes[0], episodes[4], episodes[3]]
+        return (featured + episodes).filter { seen.insert($0.show).inserted }
     }
     var current = Episode.samples[0]
     var playing = false
     var rate = 1.0
-    var queue = [Episode.samples[1], Episode.samples[2], Episode.samples[4]]
+    var queue = [Episode.samples[1], Episode.samples[5], Episode.samples[2]]
     var playlists = [
         Mix(name: "Island hopping", episodes: [1, 2, 3, 6, 10].map { Episode.samples[$0] }),
         Mix(name: "Money moves", episodes: [5, 8, 0].map { Episode.samples[$0] })
@@ -88,17 +92,77 @@ final class Demo {
     var downloads: Set = ["visa", "beach", "cards", "tide", "port", "banks", "rome", "coins"]
     var progress: [String: Double] = ["visa": 0.32, "port": 0.43, "sea": 0.24]
     var offline = false
-    var intelligence = true
+    var intelligence = false
     var transcripts: Set = ["visa", "beach", "sea", "tide"]
     var sleep = "Off"
     var showPlayer = false
     var showMix = false
     var budget = 90
     var missing: Episode?
-    var notice: String?
+    var showSettings = false
+    var destination = Destination.home
+    var paths: [Destination: [Route]] = [:]
+    var chosenTrip: UUID?
+    var query = ""
+    var localOnly = false
+    var searchPosition: String?
+    var shelfPositions: [Destination: String] = [:]
+    var topic = "All topics"
+    var downloadsOnly = false
+    let firstRun: Bool
+    var hasPlayer = true
+
+    // Read the launch fixture once. Rebuilding a column never replays a push or opens a sheet.
+    init(preview: String? = UserDefaults.standard.string(forKey: "preview")) {
+        firstRun = preview == "first-run"
+        switch preview {
+        case "first-run":
+            hasPlayer = false
+            queue = []
+            playlists = []
+            saved = []
+            follows = []
+            history = []
+            downloads = []
+            progress = [:]
+            transcripts = []
+        case "settings": showSettings = true
+        case "discover": destination = .discover
+        case "library": destination = .library
+        case "offline":
+            downloads = ["visa", "beach", "cards"]
+            paths[.home] = [.offline]
+        case "search": destination = .search
+        case "player": showPlayer = true
+        case "mix":
+            destination = .library
+            downloads = ["visa", "beach", "cards", "tide"]
+            showMix = true
+        case "show": paths[.home] = [.show("Acquired")]
+        case "episode": paths[.home] = [.episode(current)]
+        case "thread": paths[.home] = [.thread("Acquired")]
+        case "transcript": paths[.home] = [.transcript(current, "")]
+        default: break // Home with a paused recording.
+        }
+    }
+
+    var downloadSummary: String {
+        downloads.isEmpty ? "No audio downloaded" :
+            downloads.count == 1 ? "1 download" : "\(downloads.count) downloads"
+    }
+
+    subscript(path tab: Destination) -> [Route] {
+        get { paths[tab, default: []] }
+        set { paths[tab] = newValue }
+    }
+
+    func push(_ route: Route) {
+        if paths[destination]?.last != route { paths[destination, default: []].append(route) }
+    }
 
     func play(_ episode: Episode) {
         guard !offline || isLocal(episode) else { missing = episode; return }
+        hasPlayer = true
         current = episode
         if progress[episode.id] == 1 { progress[episode.id] = 0 }
         queue.removeAll { $0 == episode }

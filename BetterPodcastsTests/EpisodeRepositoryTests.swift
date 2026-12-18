@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 class EpisodeFixtureTests: EpisodeSeedFixtures {
     let show = "1050462261"
@@ -251,6 +251,48 @@ final class EpisodeRepositoryTests: EpisodeFixtureTests {
         app.markPlayed(items[40])
         XCTAssertEqual(lookup(), initial)
         await app.checkpoint()
+    }
+
+    @MainActor
+    func testDownloadedShowRevalidatesLoadedPagesAndRestartsAfterFileLoss() async throws {
+        let app = AppModel(services: offlineServices(download: "pages"))
+        app.setOffline(true)
+        await app.load()
+        let listing = ShowListing()
+        func lookup() -> ShowListing.Lookup {
+            app.showLookup(show, title: "ferry", oldestFirst: true, unplayed: true, localOnly: true)
+        }
+        let input = lookup()
+        let ids = (1...65).map { "ferry-\($0)" }
+        XCTAssertEqual(input.audio?.count, ids.count)
+        await listing.load(input, in: app)
+        let first = try XCTUnwrap(listing.result(for: input))
+        XCTAssertEqual(first.episodes.count, 30)
+        await listing.append(first, in: app)
+        let second = try XCTUnwrap(listing.result(for: input))
+        XCTAssertEqual(second.episodes.map(\.id), Array(ids.prefix(60)))
+        let cursor = try XCTUnwrap(second.next)
+
+        listing.cancel()
+        await listing.load(lookup(), in: app)
+        let restored = try XCTUnwrap(listing.result(for: input))
+        XCTAssertEqual(restored.episodes.map(\.id), second.episodes.map(\.id))
+        XCTAssertEqual(restored.next, cursor)
+        await listing.append(restored, in: app)
+        let last = try XCTUnwrap(listing.result(for: input))
+        XCTAssertEqual(last.episodes.map(\.id), ids)
+        XCTAssertNil(last.next)
+
+        // No manifest update until the next file check.
+        let file = try XCTUnwrap(app.downloads.localURL(for: first.episodes[0]))
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(lookup(), input)
+        await listing.load(input, in: app)
+        let changed = try XCTUnwrap(listing.result(for: input))
+        XCTAssertEqual(changed.episodes.map(\.id), Array(ids.dropFirst().prefix(30)))
+        XCTAssertNotEqual(changed.next, first.next)
+        await app.downloads.waitForIdle()
+        XCTAssertEqual(lookup().audio?.count, 64)
     }
 
     func testShowFiltersAndBothDirectionsCoverThreeStablePages() async throws {

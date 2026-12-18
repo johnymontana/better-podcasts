@@ -369,8 +369,11 @@ struct DiscussionRepository: Sendable {
         let supporters: [Supporter]
     }
 
-    func recommendations(for showID: String) async throws -> [Recommendation] {
-        try await store.db.read { try Self.recommendations(for: showID, in: $0, offset: 0, limit: 10) }
+    func recommendations(for showID: String, at revision: LibraryStore.Revision? = nil) async throws -> [Recommendation] {
+        try await store.db.read { tx in
+            if let revision, try LibraryStore.Revision(in: tx) != revision { throw EpisodeRepository.ExpiredCursor() }
+            return try Self.recommendations(for: showID, in: tx, offset: 0, limit: 10)
+        }
     }
 
     static func recommendations(for showID: String, in tx: Transaction, offset: Int, limit: Int) throws -> [Recommendation] {

@@ -2,7 +2,7 @@
 import AVFoundation
 import Speech
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 final class SpeechJobTests: XCTestCase {

@@ -19,7 +19,8 @@ final class LaunchBaselineUITests: XCTestCase {
         }
 
         discover("fresh_discover", launch: app.launch)
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        let restingFrame = show.frame
+        waitForSnapshot(app)
         for _ in 0..<3 {
             app.terminate()
             discover("cold_discover", launch: app.launch)
@@ -27,11 +28,13 @@ final class LaunchBaselineUITests: XCTestCase {
             XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
             discover("warm_discover", launch: app.activate)
         }
+        // During reactivation XCTest can report a hittable tile while iOS
+        // is still scaling Home into place. Wait for its resting frame.
+        XCTAssertTrue(show.frame == restingFrame || show.wait(for: \.frame, toEqual: restingFrame, timeout: 5))
         show.tap()
-        let play = app.buttons["Play Local episode 1"]
-        revealFirstEpisode(play, in: app)
-        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        play.tap()
+        let details = app.scrollViews["show.scroll"]
+        XCTAssertTrue(details.staticTexts["Acquired"].waitForExistence(timeout: 5))
+        tapShowControl(details.buttons["Play Local episode 1"], in: app)
         waitForMiniPlayer(app).tap()
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
         let toggle = app.buttons["Player play or pause"]

@@ -58,7 +58,7 @@ struct GuestLink: View {
     var topicID: String?
 
     var body: some View {
-        NavigationLink(value: GuestRoute(id: guest.id, topicID: topicID)) {
+        DestinationLink(value: GuestRoute(id: guest.id, topicID: topicID)) {
             HStack(spacing: 14) {
                 if !size.isAccessibilitySize {
                     ZStack {
@@ -74,10 +74,10 @@ struct GuestLink: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if spotlight {
                         Text("Guest spotlight").textCase(.uppercase)
-                            .font(.caption2.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                            .font(.beach(.caption2)).tracking(1.2).foregroundStyle(Color.lagoon)
                     }
                     Text(guest.name).font(.beach(.title3))
-                    Text("\(guest.shows.count) followed shows").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text("\(guest.shows.count) followed shows").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
@@ -139,7 +139,7 @@ struct GuestsView: View {
         ForEach(guest.shows, id: \.self) { id in
             if let show = app.shows[id] {
                 Divider()
-                NavigationLink(value: DetailRoute(show)) {
+                NavigationLink(value: DetailRoute(ShowSession(show))) {
                     HStack {
                         Text(show.title).font(.beach(.title2))
                         Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)
@@ -152,7 +152,7 @@ struct GuestsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Guest · \(item.credit.name)", systemImage: "person.crop.circle")
                         if let profile = item.credit.profile { Text(verbatim: profile) }
-                    }.font(.footnote).foregroundStyle(Color.mutedInk)
+                    }.font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
             }
         }

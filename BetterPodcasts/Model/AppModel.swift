@@ -26,12 +26,16 @@ final class AppModel {
                 library.playlists != oldValue.playlists || library.currentID != oldValue.currentID {
                 library.pruneTrips()
             }
+            if case .playlist(let id) = tripDraft.choice, library.playlist(id) == nil { tripDraft.choice = nil }
             if store != nil { scheduleSave() }
         }
     }
     private(set) var startupError: (category: LibraryStore.OpenFailure, repeated: Bool)?
     var error: String?
     var showingPlayer = false
+    // One draft per listening session, shared by Offline and mix recovery.
+    let tripDraft = TripDraft()
+    private var preparingTrips = Set<DownloadManifest.Pin>()
     var fetchingLatest: String?
     private(set) var episodes: EpisodeRepository?
     private(set) var transcripts: TranscriptRepository?
@@ -779,17 +783,28 @@ final class AppModel {
         if !played { library.records[episode.id]?.lastPlayed = Date.now.timeIntervalSince1970 }
     }
 
-    func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async {
-        guard !episodes.isEmpty else { return }
+    func isPreparingTrip(_ pin: DownloadManifest.Pin) -> Bool {
+        if preparingTrips.contains(pin) { return true }
+        return library.trip(pin)?.episodeIDs.contains { id in
+            guard let item = downloads.manifest[id] else { return false }
+            return item.state == .pending && item.pins.contains(pin)
+        } == true
+    }
+
+    // Success means the pin was saved. Audio transfers may still be pending or paused.
+    @discardableResult
+    func prepareTrip(_ pin: DownloadManifest.Pin, episodes: [Episode], window: Int? = nil) async -> Bool {
+        guard !saveFailed, !episodes.isEmpty, preparingTrips.insert(pin).inserted else { return false }
+        defer { preparingTrips.remove(pin) }
         var seen = Set<String>()
         let items = episodes.filter { seen.insert($0.id).inserted }
         switch pin {
-        case .manual: return
+        case .manual: return false
         case .playlist(let id):
-            guard library.playlist(id)?.episodeIDs == items.map(\.id) else { return }
+            guard library.playlist(id)?.episodeIDs == items.map(\.id) else { return false }
         case .show(let id):
             guard let window, Trip.windows.contains(window), items.count <= window,
-                  items.allSatisfy({ $0.showID == id }) else { return }
+                  items.allSatisfy({ $0.showID == id }) else { return false }
         }
         var plan = Trip(pin: pin, episodeIDs: items.map(\.id), window: window, lastSync: now())
         if pin == .playlist(library.queue.id), let current = library.currentID,
@@ -802,19 +817,33 @@ final class AppModel {
         next.trips.append(plan)
         library = next
         await saving?.value
+        guard !saveFailed, saved.trip(pin) == plan else { return false }
         await downloads.waitForIdle()
         let free = await capacity()
         let summary = tripSummary(items)
         guard !summary.needsSpace(free) else {
             await answers.clearSummaries()
-            return
+            return true
         }
         for episode in summary.missing {
-            guard !saveFailed, policy.allowsNetwork, library.trip(pin) == plan, !Task.isCancelled else { return }
-            guard let item = downloads.manifest[episode.id], item.pins.contains(pin), item.state != .pending else { continue }
+            #if DEBUG
+            await services.fixtures?.beforeTransfer(pin: pin, queueID: library.queue.id) {
+                self.canTransfer(episode, for: plan)
+            }
+            #endif
+            guard canTransfer(episode, for: plan) else { continue }
             downloads.start(episode, pin: pin)
             await downloads.waitForIdle()
         }
+        return true
+    }
+
+    private func canTransfer(_ episode: Episode, for plan: Trip) -> Bool {
+        guard !Task.isCancelled, !saveFailed, policy.allowsNetwork, library.trip(plan.pin) == plan,
+              library.records[episode.id]?.episode.audioURL == episode.audioURL,
+              let item = downloads.manifest[episode.id], item.pins.contains(plan.pin),
+              item.state != .pending else { return false }
+        return downloads.localURL(for: episode) == nil
     }
 
     func confirmDownload(_ episode: Episode) {

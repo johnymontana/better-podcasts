@@ -14,12 +14,12 @@ struct AnswerPreference: View {
                 checking = $0
             })) {
                 Label("On-device answers", systemImage: "sparkles")
-                    .font(searchTerm == nil ? .headline : .subheadline.bold())
+                    .font(.beach(searchTerm == nil ? .headline : .subheadline))
             }
-            .tint(Color.lagoon)
+            .tint(nil)
             if searchTerm == nil || searchTerm?.hasSuffix("?") == true || checking {
                 Text(message)
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     .fixedSize(horizontal: false, vertical: true)
                 if answers.enabled, answers.readiness != .ready {
                     Button("Check again") { answers.refresh() }
@@ -74,9 +74,9 @@ struct AnswerPrompt: View {
                     } label: {
                         Label(answers.state == .working ? "Cancel answer" : "Ask on this device",
                               systemImage: answers.state == .working ? "xmark.circle" : "sparkles")
-                            .font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44)
+                            .font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44)
                     }
-                    if let status { Text(status).font(.subheadline).foregroundStyle(Color.mutedInk) }
+                    if let status { Text(status).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk) }
                 }
                 .onChange(of: answers.state) {
                     if let status { AccessibilityNotification.Announcement(status).post() }
@@ -85,16 +85,16 @@ struct AnswerPrompt: View {
         }
         ForEach(orderedSources) { source in
             let selected = answers.state == .excerpt(source)
-            NavigationLink(value: SourceRoute(source: source, query: query)) {
+            DestinationLink(value: SourceRoute(source: source, query: query)) {
                 VStack(alignment: .leading, spacing: 8) {
                     if selected {
-                        Label("On-device selection", systemImage: "sparkles").font(.headline)
+                        Label("On-device selection", systemImage: "sparkles").font(.beach(.headline))
                             .foregroundStyle(Color.lagoon)
                     }
                     attribution(source.origin)
-                        .font(.subheadline.bold()).foregroundStyle(Color.lagoon).monospacedDigit()
+                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon).monospacedDigit()
                     Text(verbatim: source.text).lineSpacing(3)
-                    Text(action(source.origin)).font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+                    Text(action(source.origin)).font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(17).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))

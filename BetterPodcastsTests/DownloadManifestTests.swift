@@ -3,7 +3,7 @@ import AVFoundation
 import CryptoKit
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 func openDownloads(_ services: AppServices, catalog: Data) async throws -> (LibraryStore, Downloads) {
@@ -300,6 +300,117 @@ final class DownloadManifestTests: XCTestCase {
         await downloads.waitForIdle()
         XCTAssertEqual(downloads.localURL(for: episode), blocked)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: services.downloadsDirectory.path), ["clip.m4a"])
+    }
+
+    func testShortcutCountsRestoredAndPlayedAudioAndRechecksOnForeground() async throws {
+        let services = try sandbox()
+        let fixture = try await LegacyLibraryFixture.write(to: XCTUnwrap(services.databaseURL))
+        let history = fixture.library.history
+        let played = try XCTUnwrap(history.first { fixture.library.records[$0.id]?.finished == true })
+        let files = AudioFiles(directory: services.downloadsDirectory)
+        for item in history { try FileManager.default.copyItem(at: clip, to: files.final(item, ext: "m4a")) }
+
+        services.policy.setOffline(true)
+        defer { services.policy.setOffline(false) }
+        let app = AppModel(services: services)
+        await app.load()
+        let downloads = app.downloads
+        let initial = try XCTUnwrap(downloads.countCheck)
+        await initial.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)))
+        XCTAssertEqual(downloads.verifiedCount, 2)
+        app.tripDraft.choice = .playlist("list")
+        app.setOffline(false)
+        app.setOffline(true)
+        try await waitUntilOffline(app)
+        XCTAssertEqual(downloads.countCheck, initial)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)))
+        XCTAssertEqual(downloads.verifiedCount, 2)
+
+        try FileManager.default.removeItem(at: files.final(played, ext: "m4a"))
+        downloads.refreshVerifiedCount()
+        await downloads.countCheck?.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, Set(history.map(\.id)).subtracting([played.id]))
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        await downloads.waitForIdle()
+        XCTAssertEqual(downloads.manifest[played.id]?.state, .missing)
+        XCTAssertEqual(downloads.manifest[played.id]?.pins, [.manual])
+        await app.checkpoint()
+        XCTAssertEqual(services.fixtures?.dispatched, [:])
+    }
+
+    func testShortcutIgnoresPendingProgressAndPinEdits() async throws {
+        let services = try sandbox()
+        let (_, downloads) = try await openDownloads(services, catalog: catalog)
+        downloads.connect { _ in }
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        let check = try XCTUnwrap(downloads.countCheck)
+        await check.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        downloads.start(episode, pin: .playlist("queue"))
+        await downloads.waitForIdle()
+
+        let pending = FixtureServices.tripEpisodes(count: 1, showID: episode.showID)[0]
+        let transfer = FixtureTransfer(id: 8)
+        transfer.taskDescription = String(decoding: try JSONEncoder().encode(pending), as: UTF8.self)
+        try await downloads.reconcile(tasks: [transfer])
+        downloads.progress(pending.id, taskID: 8, written: 40, expected: 100)
+        await downloads.waitForIdle()
+        XCTAssertEqual(downloads.progress(for: pending), 0.4)
+        XCTAssertEqual(downloads.countCheck, check)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        downloads.remove(episode)
+        await downloads.waitForIdle()
+        XCTAssertEqual(downloads.manifest[episode.id]?.pins, [.playlist("queue")])
+        XCTAssertEqual(downloads.countCheck, check)
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        downloads.remove(episode, pin: .playlist("queue"))
+        await downloads.waitForIdle()
+        await downloads.countCheck?.value
+        XCTAssertTrue(downloads.verifiedEpisodeIDs.isEmpty)
+        XCTAssertEqual(downloads.verifiedCount, 0)
+    }
+
+    func testShortcutDiscardsLateResultAfterSameIDReplacement() async throws {
+        let services = try sandbox()
+        let (_, downloads) = try await openDownloads(services, catalog: catalog)
+        downloads.setTransfersAllowed(true)
+        downloads.start(episode)
+        await downloads.waitForIdle()
+        let original = try XCTUnwrap(downloads.manifest[episode.id]?.audio)
+        let file = try XCTUnwrap(downloads.localURL(for: episode))
+        try Data(contentsOf: clip).write(to: file, options: .atomic)
+
+        // The first check finds the old stamp missing. Let local recovery
+        // verify and publish the replacement before releasing that zero.
+        var held: CheckedContinuation<Void, Never>?
+        services.fixtures?.beforePublishingDownloadCount = {
+            if held == nil { await withCheckedContinuation { held = $0 } }
+        }
+        downloads.connect { _ in }
+        let old = try XCTUnwrap(downloads.countCheck)
+        try await waitUntil { held != nil }
+        defer { held?.resume() }
+        await downloads.waitForIdle()
+        XCTAssertNotEqual(downloads.manifest[episode.id]?.audio, original)
+        XCTAssertEqual(downloads.manifest[episode.id]?.pins, [.manual])
+        guard let replacement = downloads.countCheck, replacement != old else {
+            return XCTFail("A new recording under the same ID needs its own check")
+        }
+        await replacement.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        held?.resume()
+        held = nil
+        await old.value
+        XCTAssertEqual(downloads.verifiedEpisodeIDs, [episode.id])
+        XCTAssertEqual(downloads.verifiedCount, 1)
+        XCTAssertEqual(services.fixtures?.dispatched, [.backgroundTransfer: 1])
     }
 
     func testShowAudioSnapshotRechecksFilesWithoutChangingManualPins() async throws {

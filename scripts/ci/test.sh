@@ -5,20 +5,20 @@ out=${2:?Provide a result directory}
 lane=${3:-isolated}
 selectors=()
 simulator=${4:-"iPhone 17"}
-if [[ $lane == live && $scheme == BetterPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
-  selectors=(-only-testing:BetterPodcastsTests/LiveMediaTests
-             -only-testing:BetterPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
-elif [[ $lane == isolated || ( $scheme == BetterPodcasts && $lane =~ ^(baseline|core|library)$ ) ]]; then
+if [[ $lane == live && $scheme == RelatedPodcasts && ${TEST_RUNNER_BP_LIVE_TESTS:-} == 1 ]]; then
+  selectors=(-only-testing:RelatedPodcastsTests/LiveMediaTests
+             -only-testing:RelatedPodcastsUITests/NavigationTests/testAddLiveEpisodeToPlaylist)
+elif [[ $lane == isolated || ( $scheme == RelatedPodcasts && $lane =~ ^(baseline|core|library)$ ) ]]; then
   if [[ $lane == baseline ]]; then
     simulator=${4:?Provide a simulator model}
-    selectors=(-only-testing:BetterPodcastsTests/LaunchBaselineTests
-               -only-testing:BetterPodcastsUITests/LaunchBaselineUITests)
+    selectors=(-only-testing:RelatedPodcastsTests/LaunchBaselineTests
+               -only-testing:RelatedPodcastsUITests/LaunchBaselineUITests)
     if [[ ${TEST_RUNNER_BP_RANKING_MATRIX:-} == 1 ]]; then
-      selectors+=(-only-testing:BetterPodcastsTests/SearchBenchmarkTests
-                  -only-testing:BetterPodcastsTests/HybridSearchTests/testJudgedOfflineSearch
-                  -only-testing:BetterPodcastsTests/IndexJobTests/testExpirationAndPressureKeepVerifiedAudioAndListenerState
-                  -only-testing:BetterPodcastsTests/TranscriptRecoveryTests
-                  -only-testing:BetterPodcastsTests/RankingEvaluationTests)
+      selectors+=(-only-testing:RelatedPodcastsTests/SearchBenchmarkTests
+                  -only-testing:RelatedPodcastsTests/HybridSearchTests/testJudgedOfflineSearch
+                  -only-testing:RelatedPodcastsTests/IndexJobTests/testExpirationAndPressureKeepVerifiedAudioAndListenerState
+                  -only-testing:RelatedPodcastsTests/TranscriptRecoveryTests
+                  -only-testing:RelatedPodcastsTests/RankingEvaluationTests)
     fi
   elif [[ $lane == core || $lane == library ]]; then
     # One list defines both halves. New suites run in core automatically.
@@ -30,7 +30,7 @@ elif [[ $lane == isolated || ( $scheme == BetterPodcasts && $lane =~ ^(baseline|
     filter=skip
     if [[ $lane == library ]]; then filter=only; fi
     for suite in "${library_suites[@]}"; do
-      selectors+=("-${filter}-testing:BetterPodcastsUITests/$suite")
+      selectors+=("-${filter}-testing:RelatedPodcastsUITests/$suite")
     done
   fi
   unset TEST_RUNNER_BP_LIVE_TESTS TEST_RUNNER_BP_FAIL_PUBLISHER BP_LIVE_TESTS BP_FAIL_PUBLISHER
@@ -39,20 +39,20 @@ elif [[ $lane == isolated || ( $scheme == BetterPodcasts && $lane =~ ^(baseline|
   if [[ $lane != baseline ]]; then unset TEST_RUNNER_BP_RANKING_MATRIX BP_RANKING_MATRIX; fi
   unset TEST_RUNNER_BP_TEST_MODE TEST_RUNNER_BP_TEST_LIBRARY BP_TEST_MODE BP_TEST_LIBRARY
 else
-  echo "Use isolated for either scheme, or core, library, baseline or live for BetterPodcasts." >&2
+  echo "Use isolated for either scheme, or core, library, baseline or live for RelatedPodcasts." >&2
   echo "The live lane requires TEST_RUNNER_BP_LIVE_TESTS=1." >&2
   exit 1
 fi
 mkdir -p "$out"
 case "$scheme" in
-  BetterPodcasts)
-    project=BetterPodcasts.xcodeproj
+  RelatedPodcasts)
+    project=RelatedPodcasts.xcodeproj
     lock="$project/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
     jq -e '.pins[] | select(.identity == "relate" and .state.version == "1.6.0" and
       .state.revision == "2b535825d8217c709bbf6ce0a199e62317afa9b7") | .state' "$lock" ||
       { echo "Missing or changed Relate 1.6.0 pin in $lock" >&2; exit 1; }
     ;;
-  BetterPodcastsDesign) project=DesignSpike/BetterPodcastsDesign.xcodeproj ;;
+  RelatedPodcastsDesign) project=DesignSpike/RelatedPodcastsDesign.xcodeproj ;;
   *) echo "Unknown scheme $scheme" >&2; exit 1 ;;
 esac
 
@@ -94,7 +94,7 @@ if [[ $lane == library && $status == 0 ]]; then
     { echo "Missing a passing library UI suite" >&2; status=1; }
 fi
 
-if [[ ( $lane == isolated || $lane == core ) && $scheme == BetterPodcasts && $status == 0 ]]; then
+if [[ ( $lane == isolated || $lane == core ) && $scheme == RelatedPodcasts && $status == 0 ]]; then
   xcrun xcresulttool get test-results tests --path "$bundle" |
     jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .nodeIdentifier] |
       index("AnswerSafetyTests/testAnswerCorpusV1()") != null and
@@ -160,7 +160,7 @@ fi
         "\(.result) \(.nodeIdentifier)"'
   fi
 } | tee "$out/$scheme.log"
-if [[ $scheme == BetterPodcasts ]]; then
+if [[ $scheme == RelatedPodcasts ]]; then
   git diff --exit-code HEAD -- "$lock"
 fi
 exit "$status"

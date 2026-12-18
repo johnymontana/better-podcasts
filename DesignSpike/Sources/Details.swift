@@ -19,9 +19,9 @@ struct ShowScreen: View {
                 layout {
                     Cover(episode: first, size: 116).shadow(color: .black.opacity(0.1), radius: 9, y: 5)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(first.category.uppercased()).font(.caption.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                        Text(first.category.uppercased()).font(.beach(.caption)).tracking(1.2).foregroundStyle(Color.lagoon)
                         Text(name).font(.beach(.title)).accessibilityAddTraits(.isHeader)
-                        Text(first.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        Text(first.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                     }.fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
@@ -47,9 +47,9 @@ struct ShowScreen: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Also recommended").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
                     RelatedShow(episode: other)
-                    NavigationLink { DiscussionScreen(name: name) } label: {
+                    StudyLink(route: .evidence) {
                         Label("See who recommended both", systemImage: "person.2")
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                            .font(.beach(.subheadline)).frame(minHeight: 44)
                     }.foregroundStyle(Color.lagoon)
                 }
             }
@@ -82,14 +82,14 @@ struct EpisodeScreen: View {
                 Cover(episode: episode, size: 156).shadow(color: .black.opacity(0.14), radius: 12, y: 6)
                 Text(episode.title).font(.beach(.title)).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: ShowLink(name: episode.show)) {
+                StudyLink(route: .show(episode.show)) {
                     HStack(spacing: 5) {
                         Text(episode.show)
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }
-                }.font(.headline).foregroundStyle(Color.lagoon).frame(minHeight: 44).padding(.vertical, -8)
+                }.font(.beach(.headline)).foregroundStyle(Color.lagoon).frame(minHeight: 44).padding(.vertical, -8)
                 Text("\(episode.date)  ·  \(episode.minutes) min  ·  \(local ? "Downloaded" : "\(episode.mb) MB")")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }.frame(maxWidth: .infinity)
             HStack(spacing: 10) {
                 Button {
@@ -104,16 +104,16 @@ struct EpisodeScreen: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text(episode.summary).lineSpacing(3)
-                NavigationLink { TranscriptScreen(episode: episode) } label: {
-                    Label("Transcript", systemImage: "text.alignleft").font(.headline).frame(minHeight: 44)
+                StudyLink(route: .transcript(episode, "")) {
+                    Label("Transcript", systemImage: "text.alignleft").font(.beach(.headline)).frame(minHeight: 44)
                 }.foregroundStyle(Color.lagoon)
             }
             if let source = Sources.forShow(episode.show) { SourceLink(source: source) }
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("More like this").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
-                    Text(reason).font(.subheadline).foregroundStyle(Color.mutedInk)
-                    Toggle("On this device", isOn: $localOnly)
+                    Text(reason).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                    Toggle("On this device", isOn: $localOnly).tint(nil)
                     let matches = suggestions.filter { !localOnly || demo.isLocal($0) }
                     ForEach(matches) { EpisodeRow(episode: $0) }
                     if matches.isEmpty { Text("No matching downloads.").foregroundStyle(Color.mutedInk) }
@@ -144,18 +144,89 @@ struct EpisodeScreen: View {
 private struct SourceLink: View {
     let source: Sources
     var body: some View {
-        NavigationLink { DiscussionScreen(name: source.name) } label: {
+        StudyLink(route: .thread(source.name)) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.subheadline.bold())
+                    Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill").font(.beach(.subheadline))
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }.foregroundStyle(Color.lagoon)
                 Text(source.excerpt).foregroundStyle(Color.ink).lineSpacing(2)
-                Text("@\(source.handle)  ·  Read discussion").font(.footnote.weight(.medium))
+                Text("HN \(String(source.post)) · Read discussion").font(.code())
                     .foregroundStyle(Color.mutedInk)
             }.padding(17).background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain)
+    }
+}
+
+struct MentionedEpisodes: View {
+    var body: some View {
+        DetailPage(title: "Episodes mentioned on HN") {
+            Label("Confirmed mention", systemImage: "quote.bubble").font(.beach(.title2))
+            EpisodeRow(episode: Episode.samples[0])
+            PostLink(id: 50877348, title: "Source")
+            Label("Possible matches", systemImage: "questionmark.circle").font(.beach(.title2))
+            Text("An uncertain reference stays separate from confirmed mentions. No possible listings in this sample.")
+                .foregroundStyle(Color.mutedInk)
+        }
+    }
+}
+
+struct PairEvidence: View {
+    var body: some View {
+        DetailPage(title: "Recommended together") {
+            Text("Acquired and Dan Carlin’s Hardcore History").font(.beach(.title))
+                .accessibilityAddTraits(.isHeader)
+            Text("2 people recommended both shows. Open their posts to see the discussion.")
+            PostLink(id: 50877348, title: "Contributor 7")
+            Divider()
+            PostLink(id: 50876509, title: "Contributor 2")
+        }
+    }
+}
+
+private struct PostLink: View {
+    let id: Int
+    let title: String
+
+    var body: some View {
+        StudyLink(route: .post(id)) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.beach(.headline))
+                Text("HN \(String(id))").font(.code())
+            }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("post.\(id)")
+    }
+}
+
+// Only the two positive pairs contribute. A reply has its own position, never an inferred vote.
+struct PostScreen: View {
+    let id: Int
+
+    var body: some View {
+        DetailPage(title: "Hacker News") {
+            Text("HN \(String(id))").font(.code(.headline)).accessibilityAddTraits(.isHeader)
+            Text("Comment text withheld. These links use the local discussion snapshot.")
+                .foregroundStyle(Color.mutedInk)
+            if id == 50880627 {
+                Text("Reply by contributor 8").font(.beach(.title2))
+                PostLink(id: 50877348, title: "Parent post")
+            } else {
+                Text(id == 50877348 ? "Contributor 7 recommended" : "Contributor 2 recommended")
+                    .font(.beach(.title2))
+                RelatedShow(episode: Episode.samples[0])
+                RelatedShow(episode: Episode.samples[7])
+                if id == 50877348 {
+                    PostLink(id: 50880627, title: "Reply by contributor 8")
+                    PostLink(id: 50876509, title: "Parent post")
+                    Text("Confirmed episode mention").font(.beach(.headline))
+                    EpisodeRow(episode: Episode.samples[0])
+                } else {
+                    PostLink(id: 50877348, title: "Reply by contributor 7")
+                }
+            }
+        }
     }
 }
 
@@ -167,11 +238,12 @@ struct DiscussionScreen: View {
         DetailPage(title: "Hacker News") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Ask HN: Best podcasts of 2026?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
-                Text("Discussion highlights · Paraphrased").font(.subheadline).foregroundStyle(Color.mutedInk)
+                Text("Discussion highlights · Paraphrased").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }
             if let source = Sources.forShow(name) {
                 comment(source.handle, source.post, source.excerpt)
                 if source.post == 50876509 {
+                    PostLink(id: 50877348, title: "Open post and replies")
                     VStack(alignment: .leading, spacing: 16) {
                         comment("joebates", 50877348, "The Visa episode got this listener hooked on Acquired. For Hardcore History, it was the series about the Mongols.")
                         if let visa = demo.episodes.first(where: { $0.id == "visa" }) { EpisodeRow(episode: visa) }
@@ -196,7 +268,7 @@ struct DiscussionScreen: View {
     private func comment(_ author: String, _ id: Int, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("@\(author)").font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                Text("@\(author)").font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                 Spacer()
                 if let url = URL(string: "https://news.ycombinator.com/item?id=\(id)") {
                     ShareLink(item: url) {
@@ -212,12 +284,12 @@ struct DiscussionScreen: View {
 private struct RelatedShow: View {
     let episode: Episode
     var body: some View {
-        NavigationLink(value: ShowLink(name: episode.show)) {
+        StudyLink(route: .show(episode.show)) {
             HStack(spacing: 14) {
                 Cover(episode: episode, size: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.show).font(.headline)
-                    Text(episode.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text(episode.show).font(.beach(.headline))
+                    Text(episode.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.mutedInk)

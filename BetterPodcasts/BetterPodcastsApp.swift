@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct BetterPodcastsApp: App {
+struct RelatedPodcastsApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var app = DownloadAppDelegate.model
@@ -16,14 +16,17 @@ struct BetterPodcastsApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(app).tint(.lagoon)
-                #if DEBUG
+            RootView()
+                .modifier(PostcardStyle())
+                .environment(app)
                 .defaultAppStorage(AppServices.current.preferences)
-                #endif
                 .environment(\.openURL, app.authorizedLinks(using: openURL))
                 .task { await app.load() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { app.answers.refresh() }
+                    if phase == .active {
+                        app.answers.refresh()
+                        app.downloads.refreshVerifiedCount()
+                    }
                     if phase == .background {
                         app.answers.cancel()
                         app.cancelSpeech()
@@ -47,11 +50,67 @@ extension AppModel {
     }
 }
 
-struct RootView: View {
-    private enum Tab { case discover, library, offline, search }
+@MainActor @Observable
+final class ListeningNavigation {
+    var selection = Destination.home
+    private var paths: [Destination: NavigationPath] = [:]
+    var settings = false
+    let search = SearchSession()
+    let catalog = CatalogSession()
+    let discover = DiscoverSession()
+    var shelves: [Destination: String] = [:]
 
-    @State private var selection = Tab.discover
+    subscript(path tab: Destination) -> NavigationPath {
+        get { paths[tab] ?? NavigationPath() }
+        set { paths[tab] = newValue }
+    }
+
+    func push<Value: Hashable>(_ value: Value) {
+        var path = self[path: selection]
+        if !path.isEmpty {
+            var replacement = path
+            replacement.removeLast()
+            replacement.append(value)
+            if replacement == path { return }
+        }
+        path.append(value)
+        self[path: selection] = path
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var detailSelection: Binding<NavigationPath>?
+    @Entry var activeDestination = true
+}
+
+// A new selection in the middle column replaces the detail stack. Inside
+// a detail, a sheet or a compact tab, keep the native push and Back behavior.
+struct DestinationLink<Value: Hashable, Label: View>: View {
+    @Environment(\.detailSelection) private var selection
+    let value: Value
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if let selection {
+            Button {
+                var path = NavigationPath()
+                path.append(value)
+                selection.wrappedValue = path
+            } label: { label }
+        } else {
+            NavigationLink(value: value) { label }
+        }
+    }
+}
+
+struct RootView: View {
+    @State private var navigation = ListeningNavigation()
     @Environment(AppModel.self) private var app
+
+    private var foreground: Bool {
+        !app.showingPlayer && !navigation.settings &&
+            app.error == nil && app.missingDownload == nil && app.playbackError == nil && !app.saveFailed
+    }
 
     var body: some View {
         @Bindable var app = app
@@ -60,23 +119,48 @@ struct RootView: View {
         } else if app.catalog.isEmpty {
             let opening = String(localized: "Opening library…")
             ProgressView(opening)
+                .foregroundStyle(Color.ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.sand.ignoresSafeArea())
                 .onAppear { AccessibilityNotification.Announcement(opening).post() }
         } else {
-            TabView(selection: $selection) {
-                tab(.discover) { BrowseView() }
-                    .tabItem { Label("Discover", systemImage: "safari") }
-                tab(.library) { LibraryView() }
-                    .tabItem { Label("Library", systemImage: "books.vertical") }
-                tab(.offline) { DownloadsView() }
-                    .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
-                tab(.search) { SearchView() }
-                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
+            PostcardNavigation(
+                selection: $navigation.selection,
+                openOffline: { navigation.push(LibraryRoute.offline) },
+                openQueue: { navigation.push(LibraryRoute.playlist(app.library.queue.id)) }
+            ) {
+                TabView(selection: $navigation.selection) {
+                    ForEach(Destination.allCases) { tab in
+                        NavigationStack(path: $navigation[path: tab]) {
+                            root(tab).toolbar(.hidden, for: .navigationBar)
+                                .catalogDestinations(app)
+                        }
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if #unavailable(iOS 26), navigation.selection == tab { insetPlayer }
+                        }
+                        .environment(\.activeDestination, navigation.selection == tab)
+                        .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+                        .tag(tab)
+                    }
+                }
+                .modifier(PlayerAccessory(player: miniPlayer))
+            } content: { tab in
+                root(tab).environment(\.detailSelection, $navigation[path: tab])
+            } detail: { tab in
+                NavigationStack(path: $navigation[path: tab]) {
+                    ContentUnavailableView("Choose an item in \(tab.rawValue)", systemImage: tab.symbol)
+                        .background(Color.sand.ignoresSafeArea())
+                        .catalogDestinations(app)
+                }
+            } inset: {
+                insetPlayer
             }
-            .modifier(PlayerAccessory(player: miniPlayer))
-            .sheet(isPresented: $app.showingPlayer) {
-                PlayerView().errorAlert(app)
-            }
+            .modifier(LibraryPresenter())
+            .environment(\.showsArchie, foreground)
+            .sheet(isPresented: $app.showingPlayer) { PlayerView().modifier(LibraryPresenter()).errorAlert(app) }
+            .sheet(isPresented: $navigation.settings) { SettingsView() }
             .errorAlert(app)
+            .environment(navigation)
         }
     }
 
@@ -85,22 +169,24 @@ struct RootView: View {
         return MiniPlayer(episode: episode, show: show)
     }
 
-    private func tab<Content: View>(_ id: Tab, @ViewBuilder content: () -> Content) -> some View {
-        NavigationStack {
-            // A little space keeps scroll views from extending under the status bar or iPad tabs.
-            // Discover clips its scrolling text separately so the coast can fill the top edge.
-            content()
-                .padding(.top, id == .discover ? 0 : 4)
-                .background(Color.sand.ignoresSafeArea())
-                .catalogDestinations(app)
+    @ViewBuilder private var insetPlayer: some View {
+        if let miniPlayer {
+            miniPlayer.frame(maxWidth: .infinity).padding(.vertical, 6).background(.regularMaterial)
         }
-        // Inset the selected stack so the player sits above the system tab bar.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if #unavailable(iOS 26), selection == id, let miniPlayer {
-                miniPlayer.padding(.vertical, 6).background(.regularMaterial)
+    }
+
+    private func root(_ tab: Destination) -> some View {
+        Group {
+            switch tab {
+            case .home: HomeView()
+            case .discover: BrowseView()
+            case .library: LibraryView()
+            case .search: SearchView(session: navigation.search)
             }
         }
-        .tag(id)
+        .padding(.top, tab == .home ? 0 : 4)
+        .background(Color.sand.ignoresSafeArea())
+        .transformEnvironment(\.showsArchie) { $0 = $0 && navigation[path: tab].isEmpty }
     }
 }
 
@@ -117,8 +203,28 @@ struct DetailRoute<Item: Identifiable>: Hashable {
 
 extension View {
     func catalogDestinations(_ app: AppModel) -> some View {
-        navigationDestination(for: DetailRoute<Podcast>.self) { route in
-            ShowView(show: app.shows[route.item.id] ?? route.item)
+        navigationDestination(for: LibraryRoute.self) { route in
+            switch route {
+            case .offline: DownloadsView()
+            case .saved: CollectionView(saved: true)
+            case .history: CollectionView(saved: false)
+            case .guests: GuestsView()
+            case .playlists: PlaylistsView()
+            case .playlist(let entry): PlaylistView(editor: entry.item).environment(\.cachedArtworkOnly, true)
+            }
+        }
+        .navigationDestination(for: OfflineEpisode.self) { route in
+            EpisodeView(id: route.id).id(app.listingVersion).environment(\.cachedArtworkOnly, true)
+        }
+        .navigationDestination(for: BrowseRoute.self) { route in
+            switch route {
+            case .catalog: CatalogGrid()
+            case .mentions: EpisodeMentions().id(app.discussionVersion)
+            case .evidence(let seed, let other): RecommendationEvidence(seed: seed, other: other)
+            }
+        }
+        .navigationDestination(for: DetailRoute<ShowSession>.self) { route in
+            ShowView(show: app.shows[route.item.id] ?? route.item.show, session: route.item)
         }
         .navigationDestination(for: DetailRoute<Episode>.self) { route in
             EpisodeView(id: route.item.id).id(app.listingVersion)
@@ -131,11 +237,8 @@ extension View {
         .navigationDestination(for: TranscriptRoute.self) { route in
             TranscriptReader(episode: route.episode, match: route.match)
         }
-        .navigationDestination(for: SimilarRoute.self) { route in
-            SearchView(seed: route.episode)
-        }
-        .navigationDestination(for: LibrarySearchRoute.self) { route in
-            SearchView(phrase: route.phrase)
+        .navigationDestination(for: DetailRoute<SearchSession>.self) { route in
+            SearchView(session: route.item)
         }
         .navigationDestination(for: GuestRoute.self) { route in
             GuestsView(person: route.id, topicID: route.topicID)
@@ -177,7 +280,7 @@ extension View {
         } message: {
             Text("The last saved library is still available. Check device storage and try again.")
         }
-        .alert("Better Podcasts", isPresented: Binding(
+        .alert("Related Podcasts", isPresented: Binding(
             get: { app.error != nil }, set: { if !$0 { app.error = nil } })
         ) {
             Button("OK", role: .cancel) {}

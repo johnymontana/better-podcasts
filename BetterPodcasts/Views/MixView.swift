@@ -10,7 +10,7 @@ struct MixView: View {
     @State var query = SearchRepository.Query(unfinished: true)
     @State private var preview: MixPreview?
     @State private var excluded: [Episode] = []
-    @State private var showingOffline = false
+    @State private var path = NavigationPath()
     @State private var pending: MixPreview?
     @State private var saving = false
     @State private var replacing = false
@@ -39,7 +39,7 @@ struct MixView: View {
 
     var body: some View {
         let request = currentRequest
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("How long have you got?").font(.beach(.title)).accessibilityAddTraits(.isHeader)
@@ -75,9 +75,8 @@ struct MixView: View {
                 }
             }
             .navigationTitle("Build a mix").navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showingOffline) {
-                DownloadsView(isTabRoot: false).catalogDestinations(app).errorAlert(app)
-            }
+            .catalogDestinations(app)
+            .errorAlert(app)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .playlistNameAlert(isPresented: $saving) { confirm(.playlist($0)) }
             .alert("Replace Up Next?", isPresented: $replacing) {
@@ -117,14 +116,14 @@ struct MixView: View {
                 EpisodeChips(query: $query)
                 Divider()
             }
-            if !query.term.isEmpty { Text(verbatim: query.term).font(.subheadline) }
-            if query.requireShared { Text("Shared recommendation required").font(.subheadline) }
+            if !query.term.isEmpty { Text(verbatim: query.term).font(.reading(.subheadline)) }
+            if query.requireShared { Text("Shared recommendation required").font(.reading(.subheadline)) }
             DisclosureGroup("Keyword and recommendations") {
                 TextField("Episode keyword or phrase", text: $query.term)
                     .textFieldStyle(.roundedBorder).submitLabel(.done)
                 SeedShowButton(query: $query)
                 Text("Favor shows recommended by the same people on Hacker News.")
-                    .font(.footnote).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
             }
             .frame(minHeight: 44)
         }
@@ -147,11 +146,18 @@ struct MixView: View {
 
     private func results(_ request: MixPreview.Request) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Your mix").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let preview, preview.request == request, !preview.mix.items.isEmpty,
+                   !failed, !saving, !replacing, issue == nil, path.isEmpty {
+                    Archie(width: 44)
+                }
+            }
             if let last = excluded.last {
                 Button { _ = excluded.popLast() } label: {
                     Label("Undo exclusion of \(last.title)", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.lagoon)
+                        .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                         .multilineTextAlignment(.leading).frame(minHeight: 44)
                 }
             }
@@ -163,52 +169,70 @@ struct MixView: View {
                 if let reason = preview.emptyReason {
                     emptyMix(reason)
                 } else {
-                    ProgressView(value: mix.seconds, total: mix.budget).tint(Color.lagoon)
-                        .accessibilityLabel("Listening time")
-                        .accessibilityValue("\(mix.seconds.rounded(.up).clock) of \(minutes) minutes")
-                        .animation(reduceMotion ? nil : .easeInOut, value: mix.seconds)
-                    Text("\(mix.seconds.rounded(.up).clock) at \(request.library.rate.formatted())× · \(Int(mix.unused / 60)) min \(Int(mix.unused) % 60) sec unused")
-                        .monospacedDigit().font(.subheadline)
-                    Text("Downloads only. Excluding an episode keeps its download.")
-                        .font(.footnote).foregroundStyle(Color.mutedInk)
-                    if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.footnote) }
-                    if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.footnote) }
+                    budget(mix, rate: request.library.rate)
+                    Text("Excluding an episode keeps its download.")
+                        .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
+                    if mix.unknown > 0 { Text("Unknown or outdated timing · \(mix.unknown)").font(.reading(.footnote)) }
+                    if mix.tooLong > 0 { Text("Over a time limit · \(mix.tooLong)").font(.reading(.footnote)) }
                 }
                 ForEach(mix.items) { item in
-                    HStack(spacing: 12) {
-                        if let show = app.shows[item.episode.showID], !typeSize.isAccessibilitySize {
-                            Cover(show: show).frame(width: 54)
+                    VStack(alignment: .leading, spacing: 4) {
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                        layout {
+                            Text(item.episode.title).font(.beach(.headline))
+                            Spacer(minLength: 0)
+                            Text(item.seconds.rounded(.up).clock).font(.code())
+                                .accessibilityLabel("\(item.seconds.spokenDuration) remaining")
                         }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.episode.title).font(.headline)
-                            Text(app.shows[item.episode.showID]?.title ?? "").font(.subheadline).foregroundStyle(Color.mutedInk)
-                            if typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock) }
-                            Button { excluded.append(item.episode) } label: {
-                                Text("Exclude from this mix").font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
-                                    .frame(minHeight: 44).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Exclude \(item.episode.title) from this mix")
+                        Text(app.shows[item.episode.showID]?.title ?? "").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+                        Button { excluded.append(item.episode) } label: {
+                            Text("Exclude from this mix").font(.beach(.subheadline))
+                                .foregroundStyle(Color.lagoon).multilineTextAlignment(.leading)
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
-                        Spacer()
-                        if !typeSize.isAccessibilitySize { Text(item.seconds.rounded(.up).clock).font(.footnote.monospacedDigit()) }
+                        .accessibilityLabel("Exclude \(item.episode.title) from this mix")
                     }
-                    .padding(.vertical, 4)
+                    Divider()
                 }
             } else { ProgressView("Checking downloads…") }
         }
+    }
+
+    private func budget(_ mix: MixBuilder, rate: Float) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let downloads = mix.items.count == 1 ? "1 download" : "\(mix.items.count) downloads"
+        let unused = mix.unused.rounded(.down)
+        return VStack(alignment: .leading, spacing: 10) {
+            layout {
+                Text("\(mix.seconds.rounded(.up).clock) of \(minutes) min").font(.beach(.title2))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Text("\(rate.formatted())×").font(.reading(.subheadline))
+                    .accessibilityLabel("\(rate.formatted()) times speed")
+            }
+            ProgressView(value: mix.seconds, total: mix.budget).tint(PostcardColor.lightForest.color)
+                .accessibilityLabel("Listening time")
+                .accessibilityValue("\(mix.seconds.spokenDuration) of \(minutes) minutes")
+                .animation(reduceMotion ? nil : .easeInOut, value: mix.seconds)
+            Text("\(downloads) · \(unused.clock) unused")
+                .font(.reading(.subheadline))
+                .accessibilityLabel("\(downloads), \(unused.spokenDuration) unused")
+        }
+        .foregroundStyle(PostcardColor.lightGray.color)
+        .padding(16).background(Color.navy, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
     private func emptyMix(_ reason: MixPreview.EmptyReason) -> some View {
         switch reason {
         case .noDownloads:
-            Text("No playable downloads").font(.headline)
+            Text("No playable downloads").font(.beach(.headline))
             Text("Mixes need downloaded audio. While connected, prepare Up Next, a playlist or a show.")
-            Button { showingOffline = true } label: {
-                Label("Open Offline", systemImage: "arrow.down.circle").foregroundStyle(.white)
+            NavigationLink(value: LibraryRoute.offline) {
+                Label("Open Offline", systemImage: "arrow.down.circle")
             }
-            .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+            .primaryAction().controlSize(.large)
         case .finished:
             Text("You’ve finished every download. Turn off Unfinished only to include replays.")
         case .filtered:
@@ -227,13 +251,13 @@ struct MixView: View {
         if let preview, preview.request == request, !failed, !preview.mix.items.isEmpty {
             VStack(spacing: 0) {
                 Button { pending = preview; saving = true } label: {
-                    Label("Save as playlist", systemImage: "plus").foregroundStyle(.white).frame(maxWidth: .infinity)
+                    Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+                .primaryAction().controlSize(.large)
                 Button("Replace Up Next") { pending = preview; replacing = true }
                     .foregroundStyle(Color.lagoon).frame(minHeight: 48)
             }
-            .font(.headline)
+            .font(.beach(.headline))
         }
     }
 

@@ -92,14 +92,14 @@ struct MentionCertainty: View {
     var body: some View {
         switch source.certainty {
         case .confirmed:
-            Text("This episode").font(.footnote.bold()).foregroundStyle(Color.lagoon)
+            Text("This episode").font(.beach(.footnote)).foregroundStyle(Color.lagoon)
         case .possible:
-            Text("Possible match").font(.footnote.bold()).foregroundStyle(Color.coral)
+            Label("Possible match", systemImage: "questionmark.circle").font(.beach(.footnote)).foregroundStyle(Color.ink)
             if let explanation = source.explanation {
-                Text(explanation).font(.footnote).foregroundStyle(Color.ink)
+                Text(explanation).font(.reading(.footnote)).foregroundStyle(Color.ink)
             }
         case nil:
-            Text("Show only").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
+            Text("Show only").font(.beach(.footnote)).foregroundStyle(Color.mutedInk)
         }
     }
 }
@@ -134,14 +134,14 @@ private struct MentionedEpisodeRow: View {
     private var unavailable: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let show = app.shows[item.id.show] {
-                Text(show.title).font(.caption.bold()).foregroundStyle(Color.lagoon)
+                Text(show.title).font(.beach(.caption)).foregroundStyle(Color.lagoon)
             }
-            Text(item.title).font(.headline)
+            Text(item.title).font(.beach(.headline))
             if let date = item.published {
-                Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption)
+                Text(date.formatted(date: .abbreviated, time: .omitted)).font(.reading(.caption))
             }
             MentionCertainty(source: item.primary)
-            Text("Listing unavailable").font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+            Text("Listing unavailable").font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
         }.multilineTextAlignment(.leading)
     }
 }
@@ -190,7 +190,7 @@ private struct SourceLinks: View {
         VStack(alignment: .leading, spacing: 10) {
             if sources.count == 1, let source = sources.first {
                 let action = "Read discussion"
-                link(source, action: action, identifier: action) { heading }
+                link(source, action: Text("Read discussion"), identifier: action) { heading }
             } else {
                 heading.accessibilityAddTraits(.isHeader)
                 ForEach(sources) { source in
@@ -204,9 +204,9 @@ private struct SourceLinks: View {
         .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 20))
     }
 
-    private func link(_ source: DiscussionRepository.Source, action: String, identifier: String,
+    private func link(_ source: DiscussionRepository.Source, action: Text, identifier: String,
                       @ViewBuilder heading: () -> some View) -> some View {
-        NavigationLink(value: DiscussionRoute(id: source.id)) {
+        DestinationLink(value: DiscussionRoute(id: source.id)) {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     heading()
@@ -217,7 +217,7 @@ private struct SourceLinks: View {
                         Text("The local discussion includes recommendation links and contributor counts. There’s no comment text to quote.")
                             .foregroundStyle(Color.ink).lineSpacing(2)
                     }
-                    Text(action).font(.footnote.weight(.medium)).foregroundStyle(Color.mutedInk)
+                    action.font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
@@ -230,15 +230,15 @@ private struct SourceLinks: View {
 
     private var heading: some View {
         Label("From Hacker News", systemImage: "bubble.left.and.bubble.right.fill")
-            .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+            .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
     }
 }
 
-private func itemMetadata(_ id: Int, _ created: Int?) -> String {
-    let item = "Item \(id)"
+private func itemMetadata(_ id: Int, _ created: Int? = nil) -> Text {
+    let item = Text("Item \(String(id))").font(.code())
     guard let created else { return item }
     let date = Date(timeIntervalSince1970: Double(created))
-    return item + " · " + date.formatted(date: .abbreviated, time: .omitted)
+    return Text("\(item) · \(date.formatted(date: .abbreviated, time: .omitted))")
 }
 
 private extension DiscussionRepository.Post {
@@ -279,13 +279,13 @@ struct DiscussionView: View {
                         NavigationLink(value: DiscussionRoute(id: parent)) {
                             Label(parent == DiscussionRepository.story ? "Parent · Original post" : "Parent comment",
                                   systemImage: "arrow.turn.up.left")
-                                .font(.subheadline.bold()).frame(minHeight: 44)
+                                .font(.beach(.subheadline)).frame(minHeight: 44)
                         }.accessibilityIdentifier("parent.\(parent)")
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(post.heading).font(.headline).foregroundStyle(Color.lagoon)
+                        Text(post.heading).font(.beach(.headline)).foregroundStyle(Color.lagoon)
                             .accessibilityAddTraits(.isHeader)
-                        Text(itemMetadata(post.id, post.created)).font(.subheadline).foregroundStyle(Color.mutedInk)
+                        itemMetadata(post.id, post.created).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                         Text(post.bodyText).lineSpacing(3).textSelection(.enabled)
                     }
                     ForEach(thread.associations) { item in
@@ -298,7 +298,7 @@ struct DiscussionView: View {
                                 NavigationLink(value: DiscussionRoute(id: reply.id)) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 6) {
-                                            Text(reply.heading).font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                                            Text(reply.heading).font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
                                             Text(reply.bodyText).lineSpacing(3)
                                         }
                                         Spacer()
@@ -337,7 +337,7 @@ struct DiscussionView: View {
                 if app.policy.allowsNetwork {
                     Link(destination: Podcast.discussionURL(id)) {
                         Label("Open item on Hacker News", systemImage: "arrow.up.right.square")
-                            .font(.subheadline).frame(minHeight: 44)
+                            .font(.reading(.subheadline)).frame(minHeight: 44)
                     }.accessibilityHint("Opens a website. Requires a connection.")
                 }
             }
@@ -378,12 +378,12 @@ private struct DiscussionShowLink: View {
     let detail: String
 
     var body: some View {
-        NavigationLink(value: DetailRoute(show)) {
+        NavigationLink(value: DetailRoute(ShowSession(show))) {
             HStack(spacing: 14) {
                 Cover(show: show, radius: 9).frame(width: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(show.title).font(.headline).foregroundStyle(Color.ink)
-                    Text(detail).font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text(show.title).font(.beach(.headline)).foregroundStyle(Color.ink)
+                    Text(detail).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.lagoon)
@@ -392,44 +392,99 @@ private struct DiscussionShowLink: View {
     }
 }
 
+// Share the same published rankings between Discover, show details and the
+// supporting posts. The optional Discover section never holds up the shelf.
+struct RecommendationResults<Content: View>: View {
+    @Environment(AppModel.self) private var app
+    let seed: String
+    var quiet = false
+    @ViewBuilder let content: ([DiscussionRepository.Recommendation]) -> Content
+
+    private struct Request: Hashable {
+        let seed: String
+        let version: LibraryStore.Revision?
+    }
+    @State private var loaded: Request?
+    @State private var results: [DiscussionRepository.Recommendation]?
+
+    var body: some View {
+        let request = Request(seed: seed, version: app.discussionVersion)
+        VStack(alignment: .leading, spacing: 12) {
+            if request.version?.discussion != nil {
+                if loaded == request {
+                    if let results {
+                        content(results)
+                    } else if !quiet {
+                        Button("Couldn’t read recommendations. Try again") { Task { await load(request) } }
+                    }
+                } else if !quiet {
+                    ProgressView("Loading recommendations…")
+                }
+            }
+        }
+        .task(id: request) { await load(request) }
+    }
+
+    private func load(_ request: Request) async {
+        guard request.version?.discussion != nil, app.discussionVersion == request.version,
+              loaded != request || results == nil else { return }
+        loaded = nil
+        let rows = try? await app.readDiscussion {
+            try await $0.recommendations(for: request.seed, at: request.version)
+        }
+        guard !Task.isCancelled, request.version == app.discussionVersion else { return }
+        results = rows
+        loaded = request
+    }
+}
+
 struct RecommendedShows: View {
     @Environment(AppModel.self) private var app
     let show: Podcast
-    @State private var results: [DiscussionRepository.Recommendation]?
-    @State private var loadedRevision: String?
 
     var body: some View {
-        let revision = app.discussionRevision
-        VStack(alignment: .leading, spacing: 12) {
-            if let revision, loadedRevision == revision, let results {
-                Text("Also recommended").font(.beach(.title2)).foregroundStyle(Color.ink)
-                    .accessibilityAddTraits(.isHeader)
-                if results.isEmpty {
-                    Text("No shared recommendations in this discussion yet.")
-                        .font(.subheadline).foregroundStyle(Color.mutedInk)
+        RecommendationResults(seed: show.id) { results in
+            Text("Also recommended").font(.beach(.title2)).foregroundStyle(Color.ink)
+                .accessibilityAddTraits(.isHeader)
+            if results.isEmpty {
+                Text("No shared recommendations in this discussion yet.")
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+            }
+            ForEach(results) { result in
+                if let other = app.shows[result.id] {
+                    DiscussionShowLink(show: other, detail: SupporterEvidence.reason(result.supporters.count))
+                        .accessibilityIdentifier("recommended." + other.id)
+                    SupporterEvidence(show: show, other: other, supporters: result.supporters)
                 }
-                ForEach(results) { result in
-                    if let other = app.shows[result.id] {
-                        DiscussionShowLink(show: other, detail: SupporterEvidence.reason(result.supporters.count))
-                            .accessibilityIdentifier("recommended." + other.id)
-                        SupporterEvidence(show: show, other: other, supporters: result.supporters)
-                    }
-                }
-            } else if let revision, loadedRevision == revision {
-                Button("Couldn’t read recommendations. Try again") { Task { await load(revision) } }
             }
         }
-        .task(id: revision) { await load(revision) }
     }
+}
 
-    private func load(_ revision: String?) async {
-        guard let repository = app.discussion, let revision, revision == app.discussionRevision else { return }
-        if loadedRevision == revision, results != nil { return }
-        loadedRevision = nil
-        let rows = try? await repository.recommendations(for: show.id)
-        guard !Task.isCancelled, revision == app.discussionRevision else { return }
-        results = rows
-        loadedRevision = revision
+struct RecommendationEvidence: View {
+    @Environment(AppModel.self) private var app
+    let seed: String
+    let other: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                DiscussionPreparation()
+                RecommendationResults(seed: seed) { results in
+                    if let result = results.first(where: { $0.id == other }),
+                       let show = app.shows[seed], let partner = app.shows[other] {
+                        Text("\(show.title) and \(partner.title)").font(.beach(.title)).accessibilityAddTraits(.isHeader)
+                        Text(SupporterEvidence.reason(result.supporters.count))
+                        SupporterEvidence(show: show, other: partner, supporters: result.supporters).posts
+                    } else {
+                        Text("These shows no longer have a shared recommendation in this discussion.")
+                    }
+                }
+            }
+            .padding(20).frame(maxWidth: 660, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Color.ink).background(Color.sand.ignoresSafeArea())
+        .navigationTitle("Recommended together").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -440,33 +495,43 @@ struct SupporterEvidence: View {
 
     var body: some View {
         DisclosureGroup {
-            ForEach(supporters) { supporter in
-                evidence(for: supporter)
-            }
+            posts
         } label: {
             Label("See who recommended both", systemImage: "person.2")
-                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .font(.beach(.subheadline)).frame(minHeight: 44)
                 .foregroundStyle(Color.lagoon)
                 .accessibilityLabel("See who recommended both \(show.title) and \(other.title)")
         }
     }
 
+    var posts: some View {
+        ForEach(supporters) { supporter in
+            evidence(for: supporter)
+        }
+    }
+
     nonisolated static func reason(_ count: Int) -> String {
-        count == 1 ? "1 person recommended both shows" : "\(count) people recommended both shows"
+        count == 1 ? String(localized: "1 person recommended both shows")
+                   : String(localized: "\(count) people recommended both shows")
     }
 
     private func evidence(for supporter: DiscussionRepository.Supporter) -> some View {
         let posts = Set(supporter.seedPosts).union(supporter.candidatePosts).sorted()
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Contributor \(supporter.id)").font(.headline).foregroundStyle(Color.ink)
+            Text("Contributor \(supporter.id)").font(.beach(.headline)).foregroundStyle(Color.ink)
                 .accessibilityAddTraits(.isHeader)
             ForEach(posts, id: \.self) { id in
                 let seed = supporter.seedPosts.contains(id)
                 let candidate = supporter.candidatePosts.contains(id)
                 let title = seed && candidate ? "Both shows" : seed ? show.title : other.title
-                NavigationLink(value: DiscussionRoute(id: id)) {
-                    Label("\(title) · Item \(String(id))", systemImage: "bubble.left")
-                        .font(.subheadline).multilineTextAlignment(.leading).frame(minHeight: 44)
+                DestinationLink(value: DiscussionRoute(id: id)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.beach(.subheadline))
+                        itemMetadata(id).foregroundStyle(Color.mutedInk)
+                    }
+                    .multilineTextAlignment(.leading).foregroundStyle(Color.lagoon)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }.accessibilityIdentifier("evidence.\(id)")
             }
         }

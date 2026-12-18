@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import Observation
 import os
 import SwiftUI
 
@@ -26,18 +27,36 @@ final class FixtureServices: Sendable {
             var isEpisodeReview: Bool { self == .episodes || self == .withdrawal }
         }
 
+        enum DownloadMode: String, Sendable {
+            case normal, pages, hanging, partial, vanished
+            case beforeTransfer = "before-transfer"
+
+            struct InvalidMode: LocalizedError {
+                var errorDescription: String? { "Unsupported BP_TEST_DOWNLOAD fixture mode." }
+            }
+
+            init(setting: String?) throws {
+                guard let setting else { self = .normal; return }
+                guard let mode = Self(rawValue: setting) else { throw InvalidMode() }
+                self = mode
+            }
+        }
+
         let review: Review?
         let isBaseline: Bool
         let feed: Response
         let transcript: TranscriptFixture?
         let forbidStreaming: Bool
         let adAudio: Bool
+        let download: DownloadMode
 
         init(environment: [String: String]) {
             isBaseline = environment["BP_TEST_MODE"] == "baseline"
             transcript = environment["BP_TEST_TRANSCRIPT"].flatMap(TranscriptFixture.init(rawValue:))
             forbidStreaming = environment["BP_TEST_FORBID_STREAMING"] == "1"
             adAudio = environment["BP_TEST_AUDIO"] == "ad"
+            do { download = try DownloadMode(setting: environment["BP_TEST_DOWNLOAD"]) }
+            catch { preconditionFailure(error.localizedDescription) }
             let requested = environment["BP_TEST_DISCUSSION"].flatMap(Review.init(rawValue:))
             // Baseline uses its own generated listings but also exercises the pair discussion.
             review = isBaseline && requested?.isEpisodeReview == true ? nil : requested
@@ -82,10 +101,9 @@ final class FixtureServices: Sendable {
     private let failDiscussionRead: OSAllocatedUnfairLock<Bool>
     private let openFailures: [Substring]
     @MainActor private(set) var openAttempts = 0
-    let holdTransfers: Bool
-    private let failSecondTransfer: Bool
     private let forbidRequests: Bool
     @MainActor var transfers: [FixtureTransfer] = []
+    @MainActor var beforePublishingDownloadCount: (@MainActor () async -> Void)?
     private let starts = OSAllocatedUnfairLock(initialState: [Service: Int]())
     var dispatched: [Service: Int] { starts.withLock { $0 } }
     private let attempts = OSAllocatedUnfairLock(initialState: [Service: Int]())
@@ -93,16 +111,13 @@ final class FixtureServices: Sendable {
     var blocked: [Service: Int] { attempts.withLock { $0 } }
 
     init(variant: Variant = .init(environment: [:]), failDiscussionRead: Bool = false,
-         openFailures: String? = nil, holdTransfers: Bool = false,
-         failSecondTransfer: Bool = false,
+         openFailures: String? = nil,
          forbidRequests: Bool = false,
          onBlocked: @escaping @Sendable (Service) -> Void = { fatalError($0.localizedDescription) }) {
         self.variant = variant
         let eligible = variant.isEpisodeReview || variant.review == .retracted
         self.failDiscussionRead = .init(initialState: eligible && failDiscussionRead)
         self.openFailures = openFailures?.split(separator: ",") ?? []
-        self.holdTransfers = holdTransfers
-        self.failSecondTransfer = failSecondTransfer
         self.forbidRequests = forbidRequests
         self.onBlocked = onBlocked
     }
@@ -156,6 +171,20 @@ final class FixtureServices: Sendable {
     @MainActor func releasePreparation() {
         waitingForFollow?.forEach { $0.resume() }
         waitingForFollow = nil
+    }
+
+    // Hold the first eligible queue transfer until it is cancelled or no longer needed.
+    @MainActor private(set) var heldQueue = false
+
+    @MainActor func beforeTransfer(pin: DownloadManifest.Pin, queueID: String, eligible: @MainActor () -> Bool) async {
+        guard variant.download == .beforeTransfer, !heldQueue, pin == .playlist(queueID), eligible() else { return }
+        heldQueue = true
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        var iterator = changes.makeAsyncIterator()
+        while withObservationTracking(eligible, onChange: { signal.yield(()) }) {
+            guard await iterator.next() != nil else { return }
+        }
     }
 
     private func record(_ service: Service) throws {
@@ -286,7 +315,7 @@ final class FixtureServices: Sendable {
         } else if url.absoluteString != "https://fixtures.invalid/clip.m4a" {
             throw deny(service)
         }
-        if failSecondTransfer, service == .backgroundTransfer, dispatched[service] == 2 {
+        if variant.download == .partial, service == .backgroundTransfer, dispatched[service] == 2 {
             throw URLError(.notConnectedToInternet)
         }
         return try file("FixtureClip", "m4a")

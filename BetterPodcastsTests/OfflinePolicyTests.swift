@@ -2,7 +2,7 @@
 import AVFoundation
 import SwiftUI
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 @MainActor
 extension XCTestCase {

@@ -3,23 +3,27 @@ import SwiftUI
 struct IntentReview: View {
     @Environment(AppModel.self) private var app
     let controls: SearchRepository.Query
+    let session: SearchSession
     let apply: (SearchRepository.Query) -> Void
-    @State private var draft: SearchIntent?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let binding = Binding($draft) {
+            if let draft = session.draft {
+                // SwiftUI can read the outgoing controls after typing has cleared their draft.
+                let binding = Binding(
+                    get: { session.draft ?? draft },
+                    set: { if session.query == controls { session.draft = $0 } })
                 ReviewControls(intent: binding, request: controls.term, apply: apply)
             } else {
                 ProgressView("Reading filters…")
             }
         }
         .task {
-            guard draft == nil else { return }
+            guard session.draft == nil else { return }
             let result = await interpret(controls, topics: app.selectableTopics, catalog: app.catalog)
-            if !Task.isCancelled { draft = result }
+            if !Task.isCancelled, session.query == controls { session.draft = result }
         }
-        .onChange(of: draft) { app.answers.cancel() }
+        .onChange(of: session.draft) { app.answers.cancel() }
         .onDisappear { app.answers.cancel() }
     }
 
@@ -31,23 +35,23 @@ struct IntentReview: View {
 
 private struct ReviewControls: View {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryPresentation.self) private var presentation
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var intent: SearchIntent
     let request: String
     let apply: (SearchRepository.Query) -> Void
-    @State private var preview = false
 
     var body: some View {
         let mix = intent.minutes != nil
         Text(mix ? "Your listening mix" : "Review filters").font(.beach(.title2)).accessibilityAddTraits(.isHeader)
         if let warning = intent.warning {
-            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral)
-            Text(verbatim: request).font(.subheadline)
+            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Color.ink)
+            Text(verbatim: request).font(.reading(.subheadline))
         }
         TextField("Episode keyword or phrase", text: $intent.query.term)
             .textFieldStyle(.roundedBorder).submitLabel(.done)
         if !SearchIntent.fits(intent.query.term) {
-            Text("Shorten the keyword phrase.").foregroundStyle(Color.coral)
+            Text("Shorten the keyword phrase.").foregroundStyle(Color.ink)
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150))], alignment: .leading) {
             Menu {
@@ -71,7 +75,7 @@ private struct ReviewControls: View {
             Text(intent.query.requireShared ? "Shared recommendations with \(show.title)" : "Prefer recommendations with \(show.title)")
         }
         Text("Times use remaining audio at \(app.library.rate.formatted())×. Mixes use verified downloads.")
-            .font(.footnote).foregroundStyle(Color.mutedInk)
+            .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
         if intent.warning != nil {
             Button("Use only the filters shown") { intent.warning = nil }.frame(minHeight: 44)
         } else if app.answers.readiness == .ready, !intent.query.term.isEmpty, intent.canApply {
@@ -79,18 +83,17 @@ private struct ReviewControls: View {
         }
         Button {
             app.answers.cancel()
-            if mix { preview = true } else { apply(intent.query) }
+            if let minutes = intent.minutes {
+                presentation.present(.sheet(.mix(.init(minutes: minutes, query: intent.query))))
+            } else {
+                apply(intent.query)
+            }
         } label: {
             Label(mix ? "Preview mix" : "Apply filters", systemImage: mix ? "music.note.list" : "magnifyingglass")
-                .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity)
         }
         .disabled(!intent.canApply)
-        .sheet(isPresented: $preview) {
-            if intent.canApply, let minutes = intent.minutes {
-                MixView(minutes: minutes, query: intent.query)
-            }
-        }
-        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule).tint(.action)
+        .primaryAction().controlSize(.large)
     }
 
     @ViewBuilder private var suggestions: some View {

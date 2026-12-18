@@ -15,6 +15,7 @@ final class CachedBrowseTests: XCTestCase {
 
     private func open(_ id: String, in app: XCUIApplication) {
         app.launch()
+        showDiscover(app)
         let link = app.buttons["show." + id]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.tap()
@@ -52,7 +53,7 @@ final class CachedBrowseTests: XCTestCase {
             format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Morning ferry'"
         )).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 10))
-        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Show"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Acquired"].exists)
         XCTAssertTrue(app.buttons["Following"].exists)
@@ -114,7 +115,7 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertFalse(app.buttons["More episodes"].exists)
         reset.tap()
         XCTAssertTrue(app.buttons["More episodes"].waitForExistence(timeout: 6))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         app.switches["Offline mode"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Only downloads can play. Network activity is paused."].waitForExistence(timeout: 8))
         app.terminate()
@@ -174,6 +175,57 @@ final class CachedBrowseTests: XCTestCase {
         XCTAssertTrue(app.buttons["Play Voyage 1 Beacon revised"].waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, "voyage")
         XCTAssertTrue(more.exists)
+    }
+
+    func testDownloadedShowKeepsLaterPageAcrossWidth() {
+        let app = application(feed: "offline")
+        app.launchEnvironment["BP_TEST_DOWNLOAD"] = "pages"
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchArguments = ["-offlineMode", "YES", "-appearance", "dark"]
+        app.launch()
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        if pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        waitForSnapshot(app)
+        openAcquiredFromDiscover(app)
+        let show = app.scrollViews["show.scroll"]
+        let local = show.buttons["On this device"]
+        tapShowControl(local, in: app)
+        let field = show.textFields["Search episodes"]
+        tapShowControl(field, in: app)
+        field.typeText("ferry\n")
+        show.buttons["Newest first"].tap()
+        app.buttons["Oldest first"].tap()
+        XCTAssertTrue(show.buttons["episode.ferry-1"].waitForExistence(timeout: 6))
+        let more = show.buttons["More episodes"]
+        XCTAssertTrue(more.waitForExistence(timeout: 6))
+        more.tap()
+        for _ in 0..<10 where !more.isHittable { show.swipeUp(velocity: .fast) }
+        let row = show.buttons["episode.ferry-58"]
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(row.label.contains("Downloaded"))
+        captureShow("Downloaded row 58 at \(app.frame.width) pt")
+        row.tap()
+        let detail = app.navigationBars["Episode"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 6))
+        if pad {
+            XCTAssertTrue(app.buttons["sidebar.queue"].exists)
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertLessThan(app.frame.width, app.frame.height)
+            if app.frame.width < 760 {
+                XCTAssertFalse(app.buttons["sidebar.queue"].exists)
+                XCTAssertFalse(app.scrollViews["discover.scroll"].exists)
+                captureShow("Episode in tabs at \(app.frame.width) pt")
+            }
+            XCTAssertTrue(detail.waitForExistence(timeout: 6))
+        }
+        detail.buttons["BackButton"].tap()
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(local.isSelected)
+        XCTAssertEqual(field.value as? String, "ferry")
+        XCTAssertTrue(show.buttons["Oldest first"].exists)
+        XCTAssertTrue(more.exists)
+        captureShow("Returned to row 58 at \(app.frame.width) pt")
     }
 
     func testFreshAndReusedLibraryAreUsableWhileRefreshHangs() {

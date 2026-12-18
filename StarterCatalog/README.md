@@ -2,7 +2,7 @@
 
 [Issue #4, work item 1D](https://github.com/johnymontana/better-podcasts/issues/4)
 supports [D1](../DesignSpike/UserStories.md#d1-browse-the-local-catalog).
-On the [Discover](../DesignSpike/Previews/home.png) → See all →
+On the [Discover](../DesignSpike/Previews/discover.png) → See all →
 [show](../DesignSpike/Previews/show.png) → All episodes route, the title,
 category and cover placeholder belong to the show. A listing supplies a label,
 publication time when known and a duration. It makes no claim about local audio.

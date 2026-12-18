@@ -3,7 +3,7 @@ import AVFoundation
 import CryptoKit
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 // MARK: - File moves, verification and interrupted commits
 

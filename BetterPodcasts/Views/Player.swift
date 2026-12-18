@@ -30,9 +30,9 @@ struct MiniPlayer: View {
                     Cover(show: show, radius: 8).frame(width: 37)
                         .scaleEffect(reduceMotion || player.isPlaying ? 1 : 0.88)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(episode.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(episode.title).font(.beach(.subheadline)).lineLimit(1)
                         if !typeSize.isAccessibilitySize {
-                            Text(player.isBuffering ? "Buffering…" : show.title).font(.caption)
+                            Text(player.isBuffering ? "Buffering…" : show.title).font(.reading(.caption))
                                 .foregroundStyle(Color.mutedInk).lineLimit(1)
                         }
                     }
@@ -41,14 +41,16 @@ struct MiniPlayer: View {
             }
             .accessibilityLabel("Now playing, \(episode.title), \(show.title)")
             .accessibilityValue(player.isBuffering ? "Buffering" : player.position.clock)
+            .accessibilityHint("Opens Now Playing")
             .accessibilityIdentifier("Open player")
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
-                    .font(.title3).frame(width: 44, height: 44)
+                    .font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(player.controlLabel)
                 .accessibilityIdentifier("Mini player play or pause")
             Button { player.skip(30) } label: {
                 Image(systemName: "goforward.30").font(.title2).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }.accessibilityLabel("Forward 30 seconds").disabled(player.seekSession == nil)
         }
         .buttonStyle(.plain).foregroundStyle(Color.ink)
@@ -60,8 +62,6 @@ struct MiniPlayer: View {
 }
 
 struct PlayerView: View {
-    private enum Route: Hashable { case queue }
-
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -88,20 +88,16 @@ struct PlayerView: View {
                                 PlayerTimeline(player: player).id(player.seekSession).padding(.top, 16)
                                 transport.padding(.vertical, 18)
                                 footer(episode)
-                                NavigationLink(value: TranscriptRoute(episode: episode)) {
-                                    Label("Transcript", systemImage: "text.alignleft")
-                                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(Color.seaGlass, in: Capsule())
-                                }.padding(.top, 8)
                                 if let until = player.sleepUntil {
                                     Label {
                                         Text("Pauses at \(until, style: .time)")
                                     } icon: { Image(systemName: "moon.fill") }
-                                    .font(.caption.bold()).foregroundStyle(Color.lagoon).padding(.top, 12)
+                                    .font(.beach(.caption)).foregroundStyle(Color.lagoon).padding(.top, 12)
                                 }
                                 if !episode.summary.isEmpty {
                                     Divider().padding(.vertical, 24)
-                                    Text(episode.summary).lineSpacing(4).textSelection(.enabled)
+                                    Text(episode.summary).font(.reading()).foregroundStyle(Color.ink)
+                                        .lineSpacing(5).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -118,7 +114,6 @@ struct PlayerView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) { EpisodeMenu(episode: episode) }
                 }
-                .navigationDestination(for: Route.self) { _ in PlaylistView(id: app.library.queue.id) }
                 .catalogDestinations(app)
             }
         }
@@ -131,10 +126,11 @@ struct PlayerView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.title).font(.beach(.title)).foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                NavigationLink(value: DetailRoute(show)) {
+                NavigationLink(value: DetailRoute(ShowSession(show))) {
                     HStack(spacing: 5) {
-                        Text(show.title).font(.body.weight(.medium))
+                        Text(show.title).font(.reading())
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }.frame(minHeight: 44)
                 }.accessibilityLabel("View \(show.title)")
@@ -163,18 +159,19 @@ struct PlayerView: View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             Button { player.skip(-15) } label: {
-                Image(systemName: "gobackward.15").frame(width: 48, height: 54)
+                Image(systemName: "gobackward.15").frame(width: 48, height: 54).contentShape(Rectangle())
             }.accessibilityLabel("Back 15 seconds").disabled(player.seekSession == nil)
             Spacer(minLength: 5)
             Button { player.toggle() } label: {
                 Image(systemName: player.controlIcon)
-                    .font(.system(size: 27, weight: .bold)).foregroundStyle(Color.sand)
-                    .frame(width: 72, height: 72).background(Color.ink, in: Circle())
+                    .font(.system(size: 27, weight: .bold)).foregroundStyle(Color.actionInk)
+                    .offset(x: !player.isPlaying && player.startingID == nil ? 2 : 0)
+                    .frame(width: 72, height: 72).background(Color.action, in: Circle())
             }.accessibilityLabel(player.controlLabel)
             .accessibilityIdentifier("Player play or pause")
             Spacer(minLength: 5)
             Button { player.skip(30) } label: {
-                Image(systemName: "goforward.30").frame(width: 48, height: 54)
+                Image(systemName: "goforward.30").frame(width: 48, height: 54).contentShape(Rectangle())
             }.accessibilityLabel("Forward 30 seconds").disabled(player.seekSession == nil)
             Spacer(minLength: 0)
         }.buttonStyle(.plain).font(.system(size: 27, weight: .medium)).foregroundStyle(Color.ink)
@@ -186,7 +183,7 @@ struct PlayerView: View {
                 ForEach(Playback.rates, id: \.self) { speed in Text(speed.formatted() + "×").tag(speed) }
             }
         } label: {
-            Text(player.rate.formatted() + "×").font(.subheadline.bold().monospacedDigit())
+            Text(player.rate.formatted() + "×").font(.code(.subheadline))
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Playback speed").accessibilityValue(player.rate.formatted() + " times")
@@ -209,24 +206,29 @@ struct PlayerView: View {
         .disabled(player.startingID != nil)
     }
 
-    private func footer(_ episode: Episode) -> some View {
+    @ViewBuilder private func footer(_ episode: Episode) -> some View {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            NavigationLink(value: Route.queue) {
-                Label("Up Next", systemImage: "list.bullet")
+        layout {
+            NavigationLink(value: TranscriptRoute(episode: episode)) {
+                Label("Transcript", systemImage: "text.alignleft")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.seaGlass, in: Capsule())
             }
-            HStack(spacing: 12) {
-                DownloadButton(episode: episode)
-                Button { app.playNext() } label: {
-                    Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(app.library.queue.episodeIDs.isEmpty || player.startingID != nil)
-                .accessibilityLabel("Next episode")
-                AudioRoutePicker().frame(width: 46, height: 46).accessibilityLabel("Audio output")
+            NavigationLink(value: LibraryRoute.playlist(app.library.queue.id)) {
+                Label("Up Next", systemImage: "list.bullet")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Color.seaGlass, in: Capsule())
+            }.accessibilityIdentifier("player.queue")
+            AudioRoutePicker().frame(width: 46, height: 46).accessibilityLabel("Audio output")
+        }.font(.beach(.subheadline))
+        HStack(spacing: 20) {
+            DownloadButton(episode: episode)
+            Button { app.playNext() } label: {
+                Image(systemName: "forward.end.fill").frame(width: 44, height: 44).contentShape(Rectangle())
             }
-        }.font(.subheadline.weight(.semibold))
+            .disabled(app.library.queue.episodeIDs.isEmpty || player.startingID != nil)
+            .accessibilityLabel("Next episode")
+        }.padding(.top, 8)
     }
 }
 
@@ -249,19 +251,21 @@ private struct PlayerTimeline: View {
             if let session = player.seekSession {
                 TideScrubber(fraction: min(1, time / duration), duration: duration,
                              scrub: $scrub, playing: player.isPlaying && !player.isBuffering,
-                             value: "\(time.clock) of \(duration.clock)") { fraction in
+                             value: "\(spokenTime(time.clockSeconds)) of \(spokenTime(duration.clockSeconds))") { fraction in
                     player.seek(to: fraction * duration, session: session)
                 }
             } else if !player.isBuffering {
                 Text(player.isPlaying ? "Seeking unavailable" : "Press Play to load audio")
             }
-            HStack {
-                Text(time.clock).accessibilityIdentifier("Elapsed time")
-                Spacer()
-                Text(duration > 0 ? "−" + (duration - time).clock : "Duration unknown")
-                    .accessibilityIdentifier("Remaining time")
-            }.font(.caption.monospacedDigit().weight(.medium))
-        }.font(.subheadline).foregroundStyle(Color.mutedInk)
+            let elapsed = Text(time.clock).accessibilityIdentifier("Elapsed time")
+            let remaining = Text(duration > 0 ? "−" + (duration - time).clock : "Duration unknown")
+                .accessibilityIdentifier("Remaining time")
+            ViewThatFits(in: .horizontal) {
+                HStack { elapsed; Spacer(); remaining }
+                VStack(alignment: .leading) { elapsed; remaining }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.code())
+        }.font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
     }
 }
 

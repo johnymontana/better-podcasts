@@ -1,6 +1,6 @@
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 extension EpisodeFixtureTests {
     func counts(_ store: LibraryStore) async throws -> [String: Int] {

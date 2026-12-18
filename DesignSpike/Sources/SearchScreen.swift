@@ -5,23 +5,22 @@ struct SearchScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var editing: Bool
-    @State private var query = ""
-    @State private var localOnly = false
 
-    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    private var available: [Episode] { demo.episodes.filter { !localOnly || demo.isLocal($0) } }
+    private var term: String { demo.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var available: [Episode] { demo.episodes.filter { !demo.localOnly || demo.isLocal($0) } }
 
     var body: some View {
+        @Bindable var demo = demo
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 14) {
                         heading("Search", .largeTitle)
                         searchField
                         if typeSize.isAccessibilitySize {
-                            Toggle("On this device", isOn: $localOnly)
+                            Toggle("On this device", isOn: $demo.localOnly).tint(nil)
                         } else {
-                            Picker("Availability", selection: $localOnly) {
+                            Picker("Availability", selection: $demo.localOnly) {
                                 Text("All results").tag(false)
                                 Text("On this device").tag(true)
                             }
@@ -30,24 +29,37 @@ struct SearchScreen: View {
                     }
                     .id("searchStart")
 
-                    if term.isEmpty && !localOnly {
+                    if term.isEmpty && !demo.localOnly {
                         suggestions
                     } else {
                         results
                     }
                 }
+                .scrollTargetLayout()
                 .frame(maxWidth: 760, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
                 .padding(.bottom, 34)
                 .frame(maxWidth: .infinity)
             }
+            .scrollPosition(id: Binding(
+                get: { demo.searchPosition },
+                set: { position in
+                    // Ignore the outgoing column's empty layout while changing width.
+                    if let position { demo.searchPosition = position }
+                }
+            ), anchor: .top)
+            .onAppear {
+                if let position = demo.searchPosition { proxy.scrollTo(position, anchor: .top) }
+            }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: query) { proxy.scrollTo("searchStart", anchor: .top) }
+            .onChange(of: demo.query) {
+                demo.searchPosition = "searchStart"
+                proxy.scrollTo("searchStart", anchor: .top)
+            }
         }
         .foregroundStyle(Color.ink)
         .background(Color.sand.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
     }
 
     private func heading(_ title: String, _ style: Font.TextStyle = .title2) -> some View {
@@ -55,17 +67,18 @@ struct SearchScreen: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 10) {
+        @Bindable var demo = demo
+        return HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.mutedInk)
                 .accessibilityHidden(true).onTapGesture { editing = true }
-            TextField("Shows, episodes, guests", text: $query)
+            TextField("Shows, episodes, guests", text: $demo.query)
                 .focused($editing)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onSubmit { editing = false }
-            if !query.isEmpty {
-                Button { query = ""; editing = false } label: {
+            if !demo.query.isEmpty {
+                Button { demo.query = ""; editing = false } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Color.mutedInk)
                         .frame(width: 44, height: 44)
@@ -85,7 +98,7 @@ struct SearchScreen: View {
             heading(demo.intelligence ? "Ask your library" : "Try a search")
             if !demo.intelligence {
                 Text("On-device answers are off. You can still search and build a mix.")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
             }
             suggestion("bubble.left.and.bubble.right", "Why do people like Acquired?")
             Divider()
@@ -99,7 +112,7 @@ struct SearchScreen: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 150), spacing: 12)], spacing: 12) {
                 ForEach(Set(demo.episodes.map(\.category)).sorted(), id: \.self) { topic in
                     Button { suggest(topic) } label: {
-                        Label(topic, systemImage: topicSymbol(topic)).font(.subheadline.bold())
+                        Label(topic, systemImage: topicSymbol(topic)).font(.beach(.subheadline))
                             .padding(.horizontal, 14).padding(.vertical, 8)
                             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                             .background(Color.seaGlass, in: RoundedRectangle(cornerRadius: 15))
@@ -112,7 +125,7 @@ struct SearchScreen: View {
 
     private func suggest(_ phrase: String) {
         editing = false
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { query = phrase }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { demo.query = phrase }
     }
 
     private func topicSymbol(_ topic: String) -> String {
@@ -134,7 +147,7 @@ struct SearchScreen: View {
                     .frame(width: 28).foregroundStyle(Color.lagoon).accessibilityHidden(true)
                 Text(text).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up.left")
-                    .font(.subheadline).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
+                    .font(.reading(.subheadline)).foregroundStyle(Color.mutedInk).accessibilityHidden(true)
             }
             .frame(minHeight: 46).contentShape(Rectangle())
         }
@@ -143,9 +156,7 @@ struct SearchScreen: View {
     }
 
     private var guestLink: some View {
-        NavigationLink {
-            GuestScreen(localOnly: localOnly)
-        } label: {
+        StudyLink(route: .guests(demo.localOnly)) {
             HStack(spacing: 14) {
                 ZStack {
                     ForEach(Array(available.filter(\.isGuestSample).prefix(2).enumerated()), id: \.element.id) { offset, ep in
@@ -156,9 +167,9 @@ struct SearchScreen: View {
                 }
                 .frame(width: 72, height: 66).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("GUEST SPOTLIGHT").font(.caption2.bold()).tracking(1.2).foregroundStyle(Color.lagoon)
+                    Text("GUEST SPOTLIGHT").font(.beach(.caption2)).tracking(1.2).foregroundStyle(Color.lagoon)
                     Text("Roman Mars").font(.beach(.title3))
-                    Text("Sample appearances").font(.subheadline).foregroundStyle(Color.mutedInk)
+                    Text("Sample appearances").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.mutedInk)
@@ -190,6 +201,13 @@ struct SearchScreen: View {
                 || [ep.title, ep.show, ep.summary, ep.category].contains { $0.localizedStandardContains(term) }
         }
 
+        if !hits.isEmpty {
+            heading(term.isEmpty ? "On this device" : "Episodes")
+            if payments, visa != nil {
+                Text("Related to payment networks").font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
+            }
+            ForEach(hits) { ep in EpisodeRow(episode: ep).id(ep.id) }
+        }
         if mix {
             mixPreview
         }
@@ -206,12 +224,12 @@ struct SearchScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 heading("Shows")
                 ForEach(shows) { ep in
-                    NavigationLink(value: ShowLink(name: ep.show)) {
+                    StudyLink(route: .show(ep.show)) {
                         HStack(spacing: 12) {
                             Cover(episode: ep, size: 52).accessibilityHidden(true)
                             VStack(alignment: .leading) {
-                                Text(ep.show).font(.headline)
-                                Text(ep.author).font(.subheadline).foregroundStyle(Color.mutedInk)
+                                Text(ep.show).font(.beach(.headline))
+                                Text(ep.author).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.mutedInk)
@@ -221,26 +239,15 @@ struct SearchScreen: View {
                 }
             }
         }
-        if !hits.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                heading(term.isEmpty ? "On this device" : "Episodes")
-                if payments, visa != nil {
-                    Text("Related to payment networks").font(.subheadline).foregroundStyle(Color.mutedInk)
-                }
-                ForEach(hits) { ep in EpisodeRow(episode: ep) }
-            }
-        }
         if passage && !asksHN && hasSource { discussion }
         if !sources.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
                 heading("Discussion matches")
                 ForEach(sources, id: \.post) { source in
-                    NavigationLink {
-                        DiscussionScreen(name: source.name)
-                    } label: {
+                    StudyLink(route: .thread(source.name)) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Label(source.name, systemImage: "text.bubble").font(.headline)
-                            Text(source.excerpt).font(.subheadline).foregroundStyle(Color.mutedInk)
+                            Label(source.name, systemImage: "text.bubble").font(.beach(.headline))
+                            Text(source.excerpt).font(.reading(.subheadline)).foregroundStyle(Color.mutedInk)
                         }
                     }
                     .buttonStyle(.plain).multilineTextAlignment(.leading)
@@ -249,14 +256,17 @@ struct SearchScreen: View {
         }
         if hits.isEmpty && shows.isEmpty && sources.isEmpty && !mix {
             ContentUnavailableView {
-                Label(localOnly ? "No downloads found" : "No matches", systemImage: "magnifyingglass")
-            } description: {
-                Text(localOnly ? "Try including episodes without local audio." : "Try a show name, a topic or a shorter phrase.")
-            } actions: {
-                Button(localOnly ? "Search all results" : "Clear search") {
-                    if localOnly { localOnly = false } else { suggest("") }
+                HStack(spacing: 12) {
+                    Text(demo.localOnly ? "No downloads found" : "No matches").font(.beach(.title2))
+                    Archie(width: 42)
                 }
-                .buttonStyle(.bordered)
+            } description: {
+                Text(demo.localOnly ? "Try including episodes without local audio." : "Try a show name, a topic or a shorter phrase.")
+            } actions: {
+                Button(demo.localOnly ? "Search all results" : "Clear search") {
+                    if demo.localOnly { demo.localOnly = false } else { suggest("") }
+                }
+                .buttonStyle(.bordered).frame(minHeight: 44)
             }
         }
     }
@@ -293,16 +303,14 @@ struct SearchScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             if demo.intelligence && (term.contains("why") || term.contains("?")) {
                 Label("On-device answer · Example", systemImage: "sparkles")
-                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
-                Text("A reader recommended Acquired alongside Hardcore History. In the replies, another listener singled out Visa as the episode that got them hooked.")
+                    .font(.beach(.subheadline)).foregroundStyle(Color.lagoon)
+                Text("Two contributors recommended Acquired and Hardcore History. One also mentioned the Visa episode.")
             } else {
                 heading("From Hacker News")
-                Text("The Visa episode comes up in a reply about Acquired and Hardcore History.")
+                Text("Original comment text is withheld. Check the local post and its links to Acquired and Hardcore History.")
             }
-            NavigationLink {
-                DiscussionScreen(name: "Acquired")
-            } label: {
-                Label("Read the post and reply", systemImage: "text.bubble").font(.headline)
+            StudyLink(route: .post(50877348)) {
+                Label("Read the post and reply", systemImage: "text.bubble").font(.beach(.headline))
                     .frame(minHeight: 44)
             }
             .foregroundStyle(Color.lagoon)
@@ -313,14 +321,12 @@ struct SearchScreen: View {
     }
 
     private func transcript(_ episode: Episode) -> some View {
-        NavigationLink {
-            TranscriptScreen(episode: episode, query: "network effects")
-        } label: {
+        StudyLink(route: .transcript(episode, "network effects")) {
             VStack(alignment: .leading, spacing: 8) {
                 heading("In the transcript")
                 Text("“The network effects work both ways. More places to pay bring more cardholders…”")
                 Label("Visa · 12:40 · Sample passage", systemImage: "text.quote")
-                    .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                    .font(.code()).accessibilityLabel("Visa, 12 minutes 40 seconds, sample passage").foregroundStyle(Color.lagoon)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
@@ -349,7 +355,7 @@ struct GuestScreen: View {
                     .foregroundStyle(Color.mutedInk)
                 ForEach(credits) { ep in
                     Divider()
-                    NavigationLink(value: ShowLink(name: ep.show)) {
+                    StudyLink(route: .show(ep.show)) {
                         HStack {
                             Text(ep.show).font(.beach(.title2))
                             Image(systemName: "chevron.right").font(.footnote.bold())
@@ -359,7 +365,7 @@ struct GuestScreen: View {
                     .foregroundStyle(Color.ink)
                     EpisodeRow(episode: ep)
                     Label("Guest · Example episode credit", systemImage: "person.crop.circle")
-                        .font(.footnote).foregroundStyle(Color.mutedInk)
+                        .font(.reading(.footnote)).foregroundStyle(Color.mutedInk)
                 }
                 if credits.isEmpty {
                     ContentUnavailableView("No downloaded appearances", systemImage: "arrow.down.circle")

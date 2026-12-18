@@ -2,7 +2,7 @@
 import AVFoundation
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class RankingEvaluationTests: EpisodeFixtureTests {
     private struct Sample: Encodable {

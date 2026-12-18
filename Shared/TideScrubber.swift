@@ -1,19 +1,21 @@
 import SwiftUI
 
+func spokenTime(_ seconds: Int) -> String {
+    Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+}
+
 struct TideBackdrop: View {
     var body: some View {
         Canvas { context, size in
-            for row in 0..<11 {
-                let level = size.height * 0.48 + CGFloat(row) * size.height * 0.028
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: level))
-                line.addCurve(to: CGPoint(x: size.width, y: level + 15),
-                              control1: CGPoint(x: size.width * 0.35, y: level - 75 + CGFloat(row) * 2),
-                              control2: CGPoint(x: size.width * 0.67, y: level + 90 - CGFloat(row) * 3))
-                context.stroke(line, with: .color(Color.lagoon.opacity(0.15)), lineWidth: 1)
-            }
+            let y = size.height * 0.66
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addCurve(to: CGPoint(x: size.width, y: y),
+                          control1: CGPoint(x: size.width * 0.35, y: y - 36),
+                          control2: CGPoint(x: size.width * 0.67, y: y + 36))
+            context.stroke(line, with: .color(Color.lagoon.opacity(0.5)), lineWidth: 1.5)
         }
-        .background(LinearGradient(colors: [.sand, .seaGlass.opacity(0.84), .sand], startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
@@ -45,7 +47,7 @@ struct TideScrubber: View {
                 let amplitude = abs(carrier * 0.55 + sin(0.56 * t) * 0.38 + pulse)
                 let height = 4 + min(1, amplitude) * (size.height - 4)
                 let rect = CGRect(x: x - 1.5, y: (size.height - height) / 2, width: 3, height: height)
-                let color: Color = x <= head ? .lagoon : .mutedInk.opacity(0.38)
+                let color: Color = x <= head ? .lagoon : .mutedInk.opacity(0.72)
                 context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
             }
         }
@@ -59,7 +61,7 @@ struct TideScrubber: View {
                     waveform(at: timeline.date.timeIntervalSinceReferenceDate * 6, width: width)
                 }
                 Capsule()
-                    .fill(Color.coral)
+                    .fill(Color.ink)
                     .frame(width: 5, height: 40)
                     .scaleEffect(scrubbing ? 1.16 : 1)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: scrubbing)

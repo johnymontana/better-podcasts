@@ -1,6 +1,6 @@
 #if DEBUG
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 final class SearchEligibilityTests: EpisodeFixtureTests {
     // Synthetic corpus v1. Keep IDs, evidence, timing and expected sets

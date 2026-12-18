@@ -2,6 +2,49 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
+    func destination(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        let tab = app.buttons[title].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad && !tab.isHittable {
+            let sidebar = app.buttons["Show Sidebar"].firstMatch
+            if sidebar.isHittable { sidebar.tap() }
+        }
+        return tab
+    }
+
+    func showDiscover(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
+        selectTab("Discover", in: app, expecting: app.buttons["See all shows"])
+    }
+
+    func waitForSnapshot(_ app: XCUIApplication) {
+        showDiscover(app)
+        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+    }
+
+    // Keep Discover, Library and Search histories available while checking a trip.
+    func openOffline(_ app: XCUIApplication) {
+        selectTab("Home", in: app)
+        let status = app.descendants(matching: .any)["Offline audio"].firstMatch
+        if !status.exists {
+            let link = app.buttons["offline.open"]
+            if !link.exists, app.navigationBars.buttons["BackButton"].exists {
+                app.navigationBars.buttons["BackButton"].tap()
+            }
+            tap(link, in: app)
+        }
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+    }
+
+    func tapShowControl(_ control: XCUIElement, in app: XCUIApplication) {
+        let show = app.scrollViews["show.scroll"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        if !control.waitForExistence(timeout: 3) || !control.isHittable || control.frame.midY > show.frame.maxY {
+            show.swipeUp()
+        }
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        control.tap()
+    }
+
     func revealFirstEpisode(_ control: XCUIElement, in app: XCUIApplication) {
         // Compact screens can leave the first lazy row below the show controls.
         if !control.waitForExistence(timeout: 2) || !control.isHittable {
@@ -32,7 +75,7 @@ extension XCTestCase {
     }
 
     // Hold before lifting so screenshots capture a stopped offset, without a fling.
-    func dragContent(in app: XCUIApplication, by distance: CGFloat) {
+    func dragContent(in app: XCUIElement, by distance: CGFloat) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8))
         let end = start.withOffset(CGVector(dx: 0, dy: -distance))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
@@ -74,7 +117,7 @@ extension XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
-        XCTAssertTrue(app.buttons["See all shows"].waitForExistence(timeout: 10))
+        showDiscover(app)
         return app
     }
 
@@ -100,9 +143,10 @@ extension XCTestCase {
     }
 
     func createPlaylist(_ app: XCUIApplication, named name: String) {
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app)
         tap(app.buttons["Playlists"], in: app)
-        app.buttons["New Playlist"].tap()
+        let playlists = app.scrollViews["playlists.scroll"]
+        tap(playlists.buttons["New Playlist"], in: playlists)
         let alert = app.alerts.firstMatch
         alert.textFields.firstMatch.typeText(name)
         alert.buttons["Create"].tap()
@@ -115,7 +159,7 @@ extension XCTestCase {
     }
 
     func openPreparedPlaylist(_ app: XCUIApplication, named name: String) {
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Prepare Up Next"], in: app)
         app.buttons[name].firstMatch.tap()
     }
@@ -174,14 +218,14 @@ extension XCTestCase {
         checkOfflineMode(app, on: on)
     }
 
-    func tap(_ element: XCUIElement, in app: XCUIApplication) {
+    func tap(_ element: XCUIElement, in container: XCUIElement) {
         // At accessibility sizes a lazy row may not exist until its page scrolls.
         for _ in 0..<3 {
             if element.waitForExistence(timeout: 2), element.isHittable {
                 element.tap()
                 return
             }
-            app.swipeUp()
+            container.swipeUp()
         }
         XCTFail("Could not reach \(element)")
     }
@@ -204,13 +248,13 @@ extension XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         return app
     }
 
     func openOfflineCatalog() -> XCUIApplication {
         let app = openBaselineCatalog(largeText: false)
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
@@ -258,33 +302,44 @@ extension XCTestCase {
         }
     }
 
-    func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement) {
-        let tab = app.buttons[title].firstMatch
-        navigate(tab, in: app) { timeout in
-            tab.wait(for: \.isSelected, toEqual: true, timeout: timeout)
+    func selectTab(_ title: String, in app: XCUIApplication, expecting destination: XCUIElement? = nil) {
+        let wasHidden = UIDevice.current.userInterfaceIdiom == .pad && app.buttons["Show Sidebar"].exists
+        let tab = self.destination(title, in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        if !tab.isSelected {
+            navigate(tab, in: app) { timeout in
+                tab.wait(for: \.isSelected, toEqual: true, timeout: timeout)
+            }
         }
-        XCTAssertTrue(destination.waitForExistence(timeout: 10))
+        // Restore the original layout. A balanced split can keep the sidebar
+        // beside the content even in portrait, so tapping the detail is unsafe.
+        if wasHidden, tab.isHittable {
+            app.buttons["Hide Sidebar"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Show Sidebar"].waitForExistence(timeout: 5))
+        }
+        if let destination { XCTAssertTrue(destination.waitForExistence(timeout: 10)) }
     }
 
     func queueLocalEpisodes(_ count: Int, download: String = "normal") -> XCUIApplication {
         let app = openBaselineCatalog(largeText: UIDevice.current.userInterfaceIdiom == .pad, download: download)
         openAcquiredFromDiscover(app)
-        let options = app.buttons.matching(identifier: "Episode options")
+        let show = app.scrollViews["show.scroll"]
+        let options = show.buttons.matching(identifier: "Episode options")
         // A lazy show list can expose just one row at a time at larger sizes.
         for index in 0..<count {
             let label = "More actions for Local episode \(index + 1)"
-            tap(options.matching(NSPredicate(format: "label == %@", label)).firstMatch, in: app)
+            tap(options.matching(NSPredicate(format: "label == %@", label)).firstMatch, in: show)
             app.buttons["Play Last"].tap()
         }
         return app
     }
 
     func openListingOptions(_ app: XCUIApplication, query: String, hit: XCUIElement) {
-        app.buttons["Search"].firstMatch.tap()
+        selectTab("Search", in: app)
         let field = app.textFields["Shows, episodes, comments"]
         tap(field, in: app)
         field.typeText(query + "\n")
-        tap(hit, in: app)
+        tap(hit, in: app.scrollViews["search.scroll"])
         XCTAssertTrue(app.staticTexts["Offline mode · Audio unavailable"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Download episode"].exists)
         capture("Missing recording · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
@@ -299,7 +354,7 @@ extension XCTestCase {
     func localQueue(downloadAll: Bool = false) -> XCUIApplication {
         let app = queueLocalEpisodes(3)
         // Up Next keeps these three download controls together, independent of the lazy show list.
-        app.buttons["Library"].firstMatch.tap()
+        selectTab("Library", in: app)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up Next'")).firstMatch.tap()
         let download = app.buttons.matching(identifier: "Download episode")
         download.firstMatch.tap()
@@ -311,9 +366,9 @@ extension XCTestCase {
             download.firstMatch.tap()
             XCTAssertTrue(downloaded.element(boundBy: 2).waitForExistence(timeout: 5))
         }
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Up Next"].buttons["BackButton"].tap()
 
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         return app
     }
@@ -326,18 +381,19 @@ extension XCTestCase {
         let item = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'episode.' AND label CONTAINS 'Who Owns the Ocean?'"
         )).firstMatch
-        tap(item, in: app)
+        tap(item, in: app.scrollViews["show.scroll"])
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
     }
 
     func saveSignalAndRelaunchOffline(_ app: XCUIApplication, download: Bool = true, largeText: Bool) {
         if download {
-            tap(app.buttons["Download episode"], in: app)
-            XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
+            let detail = app.scrollViews["episode.scroll"]
+            tap(detail.buttons["Download episode"], in: app)
+            XCTAssertTrue(detail.buttons["Remove download"].waitForExistence(timeout: 5))
         }
         tap(app.buttons["Save text for offline reading"], in: app)
         XCTAssertTrue(app.buttons["Read transcript"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"

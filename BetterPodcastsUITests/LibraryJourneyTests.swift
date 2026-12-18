@@ -7,7 +7,7 @@ final class LibraryJourneyTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment = ["BP_TEST_LIBRARY": UUID().uuidString, "BP_TEST_MODE": "baseline", "BP_TEST_FEED": "offline"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Episode snapshot · 2026-12-14"].waitForExistence(timeout: 30))
+        waitForSnapshot(app)
         openAcquiredFromDiscover(app)
         tap(app.buttons["Follow"], in: app)
         openNewPlaylistPicker(app, named: "Long queue")
@@ -75,7 +75,7 @@ final class LibraryJourneyTests: XCTestCase {
         app.launch()
         app.buttons["show.1050462261"].tap()
         app.buttons["Follow"].tap()
-        app.buttons["Download episode"].tap()
+        tapShowControl(app.scrollViews["show.scroll"].buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         let options = app.buttons["Episode options"].firstMatch
         options.tap()
@@ -185,6 +185,8 @@ final class LibraryReopenTests: XCTestCase {
 
         // Stop after launch and migration but before any listings are imported.
         app.launch()
+        XCTAssertTrue(app.staticTexts["Continue listening"].waitForExistence(timeout: 15))
+        showDiscover(app)
         XCTAssertTrue(show.waitForExistence(timeout: 15))
         checkPlayer()
         XCTAssertFalse(published.exists)
@@ -194,6 +196,8 @@ final class LibraryReopenTests: XCTestCase {
         for _ in 0..<3 {
             app.terminate()
             app.launch()
+            XCTAssertTrue(app.staticTexts["Continue listening"].waitForExistence(timeout: 15))
+            showDiscover(app)
             XCTAssertTrue(show.waitForExistence(timeout: 15))
             XCTAssertTrue(show.isHittable)
             XCTAssertTrue(published.waitForExistence(timeout: 30))
@@ -209,11 +213,11 @@ final class LibraryReopenTests: XCTestCase {
             checkList("Saved episodes", ["Second"])
             checkList("Up Next", ["Third", "Second"])
             checkList("Road", ["Second", "First", "Third"])
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             checkOfflineMode(app, on: true)
             let audio = app.descendants(matching: .any)["Offline audio"]
             XCTAssertTrue(audio.label.contains("1 downloaded ·"))
-            XCTAssertTrue(audio.label.contains("1.25×"))
+            XCTAssertTrue(audio.label.contains("1.25 times speed"))
         }
     }
 }

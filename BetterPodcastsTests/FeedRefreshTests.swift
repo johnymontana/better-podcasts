@@ -2,7 +2,7 @@ import Observation
 import os
 import Relate
 import XCTest
-@testable import BetterPodcasts
+@testable import RelatedPodcasts
 
 private actor Publisher {
     struct Reply: Sendable {

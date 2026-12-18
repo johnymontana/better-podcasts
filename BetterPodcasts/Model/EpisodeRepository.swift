@@ -295,6 +295,16 @@ struct EpisodeRepository: Sendable {
         "CASE WHEN e.pendingSeed = s.seed AND e.seedOwned = true THEN " + pending + " ELSE e END"
     )
 
+    // The global publication is distinct from a show's pagination cursor.
+    func newestEpisodes(showID: String, limit: Int) async throws
+        -> (publication: LibraryStore.Revision, episodes: [Episode]) {
+        try await store.db.read { tx in
+            let publication = try LibraryStore.Revision(in: tx)
+            let selection = try Self.showSelection(showID, filter: ShowFilter(), in: tx)
+            return (publication, try selection.read(in: tx, after: nil, count: limit))
+        }
+    }
+
     func page(showID: String, filter: ShowFilter = ShowFilter(),
               after: Cursor? = nil, limit: Int = 30) async throws -> Page {
         try await page(scope: .show(showID, filter), after: after, limit: limit)

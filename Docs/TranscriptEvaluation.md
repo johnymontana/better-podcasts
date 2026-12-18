@@ -23,9 +23,9 @@ and [ADR-0017](adr/0017-guest-credits.md).
 ## Reproduce offline
 
 Use the [production command](../AGENTS.md#build-and-verify) on phone and tablet
-with `-only-testing:BetterPodcastsTests/TranscriptRecoveryTests`,
-`-only-testing:BetterPodcastsTests/GuestCreditTests` and
-`-only-testing:BetterPodcastsTests/SpeechJobTests`. Require a positive count
+with `-only-testing:RelatedPodcastsTests/TranscriptRecoveryTests`,
+`-only-testing:RelatedPodcastsTests/GuestCreditTests` and
+`-only-testing:RelatedPodcastsTests/SpeechJobTests`. Require a positive count
 per selector with zero failures and skips. [PR CI](../scripts/ci/test.sh)
 requires both recovery tests, guest identity and exclusion cases, speech
 expiration and the existing [single-download journey](CI.md#local-speech).
@@ -108,12 +108,12 @@ codec, duration, locale, route, volume, brightness and library fixed per pair.
 
 1. Run the signed matrix selectors at each size and the production flow
    separately. Start disconnected after reboot and first unlock. Measure
-   cold launch to a tappable Discover tile. Repeat connected in Offline mode
+   cold launch to a tappable show on Home. Repeat connected in Offline mode
    with the [flight trace](FlightTest.md#traffic-and-recovery) covering the
    app, player, background transfers and speech services. Try a weak connection
    during explicit installation before disconnecting.
 2. In [Postcard](../DesignSpike/README.md#postcard-design-system) use
-   [the project](../DesignSpike/BetterPodcastsDesign.xcodeproj) with
+   [the project](../DesignSpike/RelatedPodcastsDesign.xcodeproj) with
    `-preview player`. Compare [Now Playing](../DesignSpike/Previews/player.png)
    → [Transcript](../DesignSpike/Previews/transcript.png),
    [Library](../DesignSpike/Previews/library.png) → Guests and Offline →

@@ -31,6 +31,8 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertLessThanOrEqual(second.frame.maxY, bottom)
         for match in [first, second] {
             XCTAssertTrue(match.isHittable)
+            XCTAssertTrue(match.label.contains("Episode from Acquired"))
+            XCTAssertTrue(match.label.contains("Nvidia and the rise of parallel computing, part"))
             XCTAssertTrue(match.label.contains("How did Nvidia take graphics chips beyond games?"))
             XCTAssertTrue(match.label.contains("data centers, in part"))
             XCTAssertTrue(match.label.hasSuffix("Listing only"))
@@ -46,15 +48,18 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Nvidia")
         XCTAssertTrue(second.waitForExistence(timeout: 5))
 
-        app.terminate()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        search()
-        XCTAssertGreaterThan(first.frame.height, height)
-        XCTAssertTrue(first.label.contains("data centers, in part"))
-        app.swipeUp()
-        capture("Nvidia at accessibility large · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        for size in ["L", "XXXL"] {
+            app.terminate()
+            app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibility" + size]
+            app.launch()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+            search()
+            XCTAssertGreaterThan(first.frame.height, height)
+            XCTAssertTrue(first.label.contains("data centers, in part"))
+            capture("Nvidia field at accessibility " + size)
+            app.swipeUp()
+            capture("Nvidia at accessibility \(size) · Reduce Motion \(UIAccessibility.isReduceMotionEnabled)")
+        }
     }
 
     func testEligibleAcquiredQuestionNeedsAskAndEditsClearSelection() {
@@ -78,6 +83,27 @@ final class SearchNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Read discussion"].exists)
         XCTAssertFalse(ask.exists)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'On-device selection'")).firstMatch.exists)
+        let clear = app.buttons["search.miss.clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        capture("Completed keyword miss")
+        tap(clear, in: app)
+        XCTAssertTrue(app.staticTexts["Try a search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No matches"].exists)
+    }
+
+    func testEditingListeningRequestReplacesVisibleDraft() {
+        let app = openDiscover()
+        let field = app.textFields["Shows, episodes, comments"]
+        selectTab("Search", in: app, expecting: field)
+        field.tap()
+        field.typeText("45 minutes")
+        let phrase = app.textFields["Episode keyword or phrase"]
+        XCTAssertTrue(phrase.waitForExistence(timeout: 5))
+        field.typeText(" on ferry\n")
+        XCTAssertTrue(phrase.waitForExistence(timeout: 5))
+        XCTAssertEqual(phrase.value as? String, "ferry")
+        XCTAssertTrue(app.buttons["Preview mix"].exists)
+        XCTAssertFalse(app.buttons["Replace Up Next"].exists)
     }
 
     func testRapidEditsFilterRecoveryAndComment() {
@@ -180,6 +206,48 @@ final class ManualFilterTests: XCTestCase {
     func testFilterAndRemoveWhileDisconnected() { exercise(strict: false) }
     func testFilterAndRemoveWhileConnectedWithOfflineMode() { exercise(strict: true) }
 
+    func testDiscoverRemovesLastDownloadWithLocalFilterActive() {
+        let app = openDiscover()
+        let discover = app.scrollViews["discover.scroll"]
+        tap(discover.buttons["Download episode"], in: discover)
+        XCTAssertTrue(discover.buttons["Remove download"].waitForExistence(timeout: 6))
+        openOffline(app)
+        toggleOfflineMode(app, on: true)
+
+        app.terminate()
+        app.launchEnvironment["BP_TEST_FORBID_REQUESTS"] = "1"
+        app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
+        app.launch()
+        showDiscover(app)
+        selectEpisodeTopic("Business", in: app)
+        let local = discover.buttons["On this device"]
+        let episode = discover.buttons[ferry]
+        tap(local, in: discover)
+        XCTAssertTrue(local.isSelected)
+        XCTAssertTrue(episode.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(episode.label.contains("Downloaded"))
+        capture("Verified download in Discover")
+
+        tap(discover.buttons["Remove download"], in: discover)
+        app.buttons["Remove Download"].tap()
+        XCTAssertTrue(discover.staticTexts["No matching downloads"].waitForExistence(timeout: 8))
+        XCTAssertFalse(episode.exists)
+        XCTAssertTrue(local.isSelected)
+        XCTAssertTrue(discover.buttons["Filter episodes, Business"].exists)
+        capture("Last download removed in Discover")
+
+        tap(discover.buttons["All results"], in: discover)
+        XCTAssertTrue(episode.waitForExistence(timeout: 8))
+        XCTAssertFalse(episode.label.contains("Downloaded"))
+        XCTAssertTrue(discover.buttons["Download episode"].exists)
+        capture("Cached listing in Discover")
+        openOffline(app)
+        checkOfflineMode(app, on: true)
+        selectTab("Search", in: app)
+        tap(app.buttons["Filters"], in: app)
+        XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
+    }
+
     private func exercise(strict: Bool) {
         let app = openDiscover(feed: "normal", discussion: "pair")
         let history = app.buttons["show.173001861"]
@@ -195,14 +263,14 @@ final class ManualFilterTests: XCTestCase {
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
         if strict {
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             toggleOfflineMode(app, on: true)
         }
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = strict ? "normal" : "offline"
         app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
         app.launch()
-
+        showDiscover(app)
         tap(local, in: app)
         XCTAssertTrue(hit.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons[ferry].exists)
@@ -233,7 +301,7 @@ final class ManualFilterTests: XCTestCase {
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'See who recommended both'")).firstMatch, in: app)
         tap(app.buttons["evidence.50876509"], in: app)
         XCTAssertTrue(app.staticTexts["A listener recommends both shows."].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
         XCTAssertTrue(app.staticTexts["No downloads"].waitForExistence(timeout: 6))
@@ -261,7 +329,7 @@ final class ManualFilterTests: XCTestCase {
             tap(app.buttons["Filters"], in: app)
             XCTAssertTrue(app.staticTexts["Fixture requests 0, blocked 0"].waitForExistence(timeout: 5))
             app.buttons["Done"].tap()
-            app.buttons["Offline"].firstMatch.tap()
+            openOffline(app)
             checkOfflineMode(app, on: true)
         }
         app.buttons["Discover"].firstMatch.tap()
@@ -289,7 +357,8 @@ final class SimilarityJourneyTests: XCTestCase {
         let app = openDiscover(feed: "transcripts")
         openSignalEpisode(app)
         saveSignalAndRelaunchOffline(app, largeText: UIDevice.current.userInterfaceIdiom == .pad)
-        tap(app.buttons[ferry], in: app)
+        showDiscover(app)
+        tap(app.buttons[ferry], in: app.scrollViews["discover.scroll"])
         tap(app.buttons["More like this"], in: app)
         let field = app.textFields["Filter similar episodes"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -322,7 +391,7 @@ final class SimilarityJourneyTests: XCTestCase {
         tap(hit, in: app)
         let high = app.buttons["transcript.play.1"]
         XCTAssertTrue(high.waitForExistence(timeout: 6))
-        XCTAssertTrue(high.label.contains("Play from 0:13"))
+        XCTAssertTrue(high.label.contains("Play from 13 seconds"))
         XCTAssertTrue(high.label.contains("High harbor tone"))
         XCTAssertTrue(high.isSelected)
         XCTAssertFalse(app.buttons["Open player"].exists)
@@ -340,13 +409,14 @@ final class SimilarityJourneyTests: XCTestCase {
         tap(app.buttons["show.173001861"], in: app)
         tap(app.buttons["Download episode"], in: app)
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 5))
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         toggleOfflineMode(app, on: true)
         app.terminate()
         app.launchEnvironment["BP_TEST_FEED"] = "offline"
         app.launchEnvironment["BP_TEST_FORBID_STREAMING"] = "1"
         app.launchEnvironment["BP_TEST_REQUEST_COUNTS"] = "1"
         app.launch()
+        showDiscover(app)
         tap(app.buttons[ferry], in: app)
         XCTAssertTrue(app.navigationBars["Episode"].waitForExistence(timeout: 5))
         return app
@@ -391,7 +461,7 @@ final class SimilarityJourneyTests: XCTestCase {
         let pause = app.buttons["Pause Crossing the bay"].firstMatch
         XCTAssertTrue(pause.waitForExistence(timeout: 8))
         pause.tap()
-        app.buttons["Offline"].firstMatch.tap()
+        openOffline(app)
         checkOfflineMode(app, on: true)
         tap(app.buttons["Remove download"], in: app)
         app.buttons["Remove Download"].tap()
